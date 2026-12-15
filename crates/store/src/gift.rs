@@ -10,6 +10,7 @@
 use crate::{Result, StoreClient};
 use model::AppId;
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// The friend's price may be at most this much lower than yours.
 pub const LIMIT: f64 = 0.10;
@@ -50,9 +51,23 @@ impl StoreClient {
         Ok(p["initial"].as_u64().zip(p["currency"].as_str().map(str::to_string)))
     }
 
-    /// Units of each currency per US dollar (free public rates, no key).
+    /// Units of each currency per US dollar (free public rates, no key). The second
+    /// source serves the same JSON (ECB currencies only) and is asked only when the
+    /// first fails or returns no rates.
     pub async fn usd_rates(&self) -> Result<HashMap<String, f64>> {
-        let v: serde_json::Value = self.http.get("https://open.er-api.com/v6/latest/USD").send().await?.error_for_status()?.json().await?;
+        let first = Self::rates_from(self.http.get("https://open.er-api.com/v6/latest/USD")).await;
+        if matches!(&first, Ok(rates) if !rates.is_empty()) {
+            return first;
+        }
+        let second = self.http.get("https://allratestoday.com/api/open/latest/USD").timeout(Duration::from_secs(10));
+        match Self::rates_from(second).await {
+            Ok(rates) if !rates.is_empty() => Ok(rates),
+            _ => first,
+        }
+    }
+
+    async fn rates_from(request: reqwest::RequestBuilder) -> Result<HashMap<String, f64>> {
+        let v: serde_json::Value = request.send().await?.error_for_status()?.json().await?;
         Ok(v["rates"].as_object().map(|m| m.iter().filter_map(|(k, r)| r.as_f64().map(|r| (k.clone(), r))).collect()).unwrap_or_default())
     }
 
