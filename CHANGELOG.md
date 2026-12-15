@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.1](https://github.com/madonchik123/SteamInRust/compare/v0.18.0...v0.18.1) (2026-12-15)
+
+
+### Fixes
+
+* a failed game download reports the error right away instead of running on ([#181](https://github.com/madonchik123/SteamInRust/issues/181)) ([e4c0f8a](https://github.com/madonchik123/SteamInRust/commit/e4c0f8a94709b2be143f1d411575019d043fd7ac))
+* gift check still converts prices when the main exchange-rate source is down ([#177](https://github.com/madonchik123/SteamInRust/issues/177)) ([6cf8874](https://github.com/madonchik123/SteamInRust/commit/6cf8874c97005946ad2e9d97bb28576c961d4c2f))
+
+
+### Look and feel
+
+* Apply zoom changes when the slider drag stops ([#172](https://github.com/madonchik123/SteamInRust/issues/172)) ([19905be](https://github.com/madonchik123/SteamInRust/commit/19905be6840ad0511551ae0f7b36fece3cce4892))
+
 ## [0.18.0](https://github.com/madonchik123/SteamInRust/compare/v0.17.1...v0.18.0) (2026-12-01)
 
 
