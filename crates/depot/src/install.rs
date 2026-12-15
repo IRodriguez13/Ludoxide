@@ -14,7 +14,7 @@ use crate::cdn::Cdn;
 use crate::manifest::{Chunk, FileEntry, Manifest};
 use crate::resume::{self, FileState, Fingerprint, Record};
 use crate::{Error, Result, chunk};
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -490,33 +490,34 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
     let reused = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
     let concurrency = progress.concurrency.load(Ordering::Relaxed).clamp(1, 64) as usize;
-    let results: Vec<Result<()>> = futures_util::stream::iter(work.into_iter().map(|w| {
+    let result: Result<()> = futures_util::stream::iter(work.into_iter().map(|w| {
         let (cdn, files, remaining, progress, reused, checkpoint) = (cdn.clone(), files.clone(), remaining.clone(), progress.clone(), reused.clone(), checkpoint.clone());
         async move {
-            loop {
-                if progress.cancel.load(Ordering::Relaxed) {
-                    return Err(Error::Cancelled);
+            wait_while_paused(&progress).await?;
+            let reusable = w
+                .reuse_from
+                .as_ref()
+                .and_then(|(src, off)| read_range(src, *off, w.chunk.size as usize))
+                .filter(|d| chunk::verify(d, &w.chunk.sha));
+            let data = match reusable {
+                Some(d) => {
+                    reused.fetch_add(d.len() as u64, Ordering::Relaxed);
+                    d
                 }
-                if progress.stop.load(Ordering::Relaxed) {
-                    return Err(Error::Stopped);
-                }
-                if !progress.paused.load(Ordering::Relaxed) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-            let data = match &w.reuse_from {
-                Some((src, off)) => match read_range(src, *off, w.chunk.size as usize) {
-                    Some(d) if chunk::verify(&d, &w.chunk.sha) => {
-                        reused.fetch_add(d.len() as u64, Ordering::Relaxed);
-                        d
-                    }
-                    _ => {
+                None => {
+                    if w.reuse_from.is_some() {
                         progress.download_total.fetch_add(w.chunk.compressed as u64, Ordering::Relaxed);
-                        download(&cdn, &w, &progress, started).await?
                     }
-                },
-                None => download(&cdn, &w, &progress, started).await?,
+                    loop {
+                        match download(&cdn, &w, &progress, started).await {
+                            Ok(d) => break d,
+                            // Paused meanwhile (the connection dropped, say):
+                            // try again once the download resumes.
+                            Err(_) if progress.paused.load(Ordering::Relaxed) => wait_while_paused(&progress).await?,
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
             };
             let (path, _, _) = &files[w.file];
             write_at(&part_path(path), w.chunk.offset, &data)?;
@@ -532,10 +533,12 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
         }
     }))
     .buffer_unordered(concurrency)
-    .collect()
+    // The first failure ends the download: the chunks still waiting are
+    // never started.
+    .try_collect()
     .await;
     saver.abort();
-    if let Some(e) = results.into_iter().find_map(|r| r.err()) {
+    if let Err(e) = result {
         // Keep what made it to disk for the next attempt (a cancelled
         // download is cleaned up by the caller instead).
         if !matches!(e, Error::Cancelled) {
@@ -660,6 +663,23 @@ async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant) ->
         }
     }
     Err(last.unwrap_or(Error::NoServers))
+}
+
+/// Hold here while the download is paused; an error once it's cancelled or
+/// set aside.
+async fn wait_while_paused(progress: &Progress) -> Result<()> {
+    loop {
+        if progress.cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        if progress.stop.load(Ordering::Relaxed) {
+            return Err(Error::Stopped);
+        }
+        if !progress.paused.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 /// Keep the average rate under the user's limit.
@@ -991,5 +1011,84 @@ mod security_tests {
         assert!(res.is_err(), "expected symlink ancestor write to be rejected");
         assert!(!outside.join("pwn.txt").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    use crate::cdn::Server;
+    use std::net::TcpListener;
+
+    /// A content server that hangs up on every connection, and counts them.
+    fn broken_server() -> (Arc<Cdn>, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let count = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                count.fetch_add(1, Ordering::Relaxed);
+                drop(stream);
+            }
+        });
+        (Arc::new(Cdn::new(vec![Server { host, https: true, load: 0.0 }])), hits)
+    }
+
+    /// One file made of `chunks` one-byte chunks.
+    fn job(chunks: u64) -> DepotJob {
+        let file = FileEntry {
+            name: "game.bin".into(),
+            size: chunks,
+            sha: vec![1; 20],
+            chunks: (0..chunks).map(|i| Chunk { sha: vec![i as u8; 20], offset: i, size: 1, compressed: 1 }).collect(),
+            directory: false,
+            executable: false,
+            install_script: false,
+            link: None,
+        };
+        DepotJob { depot: 1, manifest: Manifest { files: vec![file], ..Default::default() }, key: vec![0; 32], old: None }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sir-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[tokio::test]
+    async fn gives_up_at_the_first_failed_chunk() {
+        let (cdn, hits) = broken_server();
+        let dir = temp_dir("fail-fast");
+        let progress = Arc::new(Progress::default());
+        progress.concurrency.store(4, Ordering::Relaxed);
+        let started = Instant::now();
+        let result = install(cdn, &dir, vec![job(40)], progress).await;
+        let hits = hits.load(Ordering::Relaxed);
+        println!("{hits} connections in {:.1?}", started.elapsed());
+        let _ = fs::remove_dir_all(&dir);
+        assert!(matches!(result, Err(Error::Http(_))), "{result:?}");
+        // 4 chunks in flight, 5 attempts each; the other 36 are never started.
+        assert!(hits <= 24, "kept downloading after a failure: {hits} connections");
+    }
+
+    #[tokio::test]
+    async fn a_failure_while_paused_is_retried_not_fatal() {
+        let (cdn, _) = broken_server();
+        let dir = temp_dir("paused");
+        let progress = Arc::new(Progress::default());
+        progress.concurrency.store(4, Ordering::Relaxed);
+        let (at, shared) = (dir.clone(), progress.clone());
+        let task = tokio::spawn(async move { install(cdn, &at, vec![job(8)], shared).await });
+        // Paused (as on a lost connection) while the first requests still run.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        progress.paused.store(true, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        let finished_while_paused = task.is_finished();
+        progress.cancel.store(true, Ordering::Relaxed);
+        let result = task.await.unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!finished_while_paused, "failed while paused: {result:?}");
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
     }
 }
