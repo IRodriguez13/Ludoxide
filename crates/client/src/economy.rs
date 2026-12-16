@@ -217,7 +217,7 @@ fn profile(web: &Web) -> String {
 // ---- Buying ----
 
 pub async fn purchase_info(web: &Web) -> Result<PurchaseInfo, String> {
-    let v: Value = web.http.get(format!("{COMMUNITY}/market/userbillinginfo")).send().await.map_err(|e| e.to_string())?.json().await.map_err(|_| NO_WALLET.to_string())?;
+    let v = crate::market::user_billing_info(web).await.map_err(|_| NO_WALLET.to_string())?;
     parse_purchase_info(&v)
 }
 

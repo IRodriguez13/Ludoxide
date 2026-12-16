@@ -47,8 +47,18 @@ fn action_url(action: &str, args: &[Value]) -> Result<reqwest::Url, String> {
 }
 
 async fn query_action(http: &reqwest::Client, action: &str, args: &[Value]) -> Result<Value, String> {
+    query_action_in(http, action, args, "").await
+}
+
+/// [`query_action`] with item names in `language` (Steam's name for it, like
+/// "french"; "" = Steam's choice).
+async fn query_action_in(http: &reqwest::Client, action: &str, args: &[Value], language: &str) -> Result<Value, String> {
+    let mut url = action_url(action, args)?;
+    if !language.is_empty() {
+        url.query_pairs_mut().append_pair("l", language);
+    }
     let resp = http
-        .get(action_url(action, args)?)
+        .get(url)
         .header("x-valve-request-type", "queryAction")
         .header("Referer", format!("{COMMUNITY}/market/"))
         .send()
@@ -609,97 +619,92 @@ pub async fn my_listings(web: &Web) -> Result<model::MyListings, String> {
 /// A page of your Community Market history (newest first) and how many
 /// rows there are in all.
 pub async fn history(web: &Web, start: u32, language: &str) -> Result<(Vec<model::HistoryRow>, u32), String> {
-    let v: Value = web
-        .http
-        .get(format!("{COMMUNITY}/market/myhistory/render/"))
-        .query(&[("query", String::new()), ("start", start.to_string()), ("count", "50".to_string()), ("l", language.to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|_| "Couldn't read your market history. Is the market available on your account?".to_string())?;
-    if v.get("success").and_then(|s| s.as_bool()) != Some(true) {
-        return Err("Steam didn't return your market history".into());
-    }
-    let html = v.get("results_html").and_then(|h| h.as_str()).unwrap_or_default();
-    let total = v.get("total_count").and_then(num).unwrap_or(0) as u32;
-    Ok((parse_history(html), total))
+    const UNREADABLE: &str = "Couldn't read your market history. Is the market available on your account?";
+    let v = query_action_in(&web.http, "QueryMyHistory", &[start.into(), 50.into()], language).await.map_err(|e| if e == MARKET_BUSY { e } else { UNREADABLE.to_string() })?;
+    let (items, total) = action_items(&v).ok_or(UNREADABLE)?;
+    Ok((items.iter().filter_map(|x| history_row(x, this_year())).collect(), total as u32))
 }
 
-/// The rows of Steam's market history table.
-pub fn parse_history(html: &str) -> Vec<model::HistoryRow> {
-    fn between<'a>(s: &'a str, a: &str, b: &str) -> Option<&'a str> {
-        let i = s.find(a)? + a.len();
-        let j = s[i..].find(b)? + i;
-        Some(&s[i..j])
+/// A list reply of Steam's new Market: its items and how many there are in all.
+fn action_items(v: &Value) -> Option<(&Vec<Value>, u64)> {
+    if v.get("eResult").and_then(num) != Some(1) {
+        return None;
     }
-    /// The inside of the element whose opening tag contains `marker`.
-    fn inner<'a>(s: &'a str, marker: &str) -> Option<&'a str> {
-        let at = s.find(marker)?;
-        let open = s[at..].find('>')? + at + 1;
-        let tag_start = if s[at..].starts_with('<') { at } else { s[..at].rfind('<')? };
-        let tag: String = s[tag_start + 1..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        // Count nested tags of the same name to find the matching close.
-        let (open_tag, close_tag) = (format!("<{tag}"), format!("</{tag}>"));
-        let mut depth = 1;
-        let mut i = open;
-        while depth > 0 {
-            let next_close = s[i..].find(&close_tag)? + i;
-            match s[i..].find(&open_tag).map(|o| o + i).filter(|o| *o < next_close) {
-                Some(o) => {
-                    depth += 1;
-                    i = o + open_tag.len();
-                }
-                None => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(&s[open..next_close]);
-                    }
-                    i = next_close + close_tag.len();
-                }
-            }
-        }
-        None
+    Some((v.get("rgItems")?.as_array()?, v.get("cTotal").and_then(num).unwrap_or(0)))
+}
+
+/// One event of `QueryMyHistory`: {event_type, time_event, time_listing,
+/// listing: {listingid, asset}, purchase: {paid_amount, paid_fee,
+/// currencyid}, description}. Event types, as Steam numbers them: 1 listed,
+/// 2 listing canceled, 3 sold, 4 bought.
+fn history_row(x: &Value, year_now: i64) -> Option<model::HistoryRow> {
+    let d = x.get("description");
+    let listing = x.get("listing").and_then(|l| l.get("listingid")).and_then(num).unwrap_or(0);
+    let kind = match x.get("event_type").and_then(num) {
+        Some(1) => model::HistoryKind::Listed,
+        Some(2) => model::HistoryKind::Canceled,
+        Some(3) => model::HistoryKind::Sold,
+        Some(4) => model::HistoryKind::Bought,
+        _ => model::HistoryKind::Other,
+    };
+    // Steam sends these times in milliseconds; older replies used seconds.
+    let secs = |k: &str| x.get(k).and_then(num).map(|t| if t > 100_000_000_000 { t / 1000 } else { t });
+    let acted = secs("time_event").unwrap_or(0);
+    let price = x.get("purchase").map(|p| {
+        let paid = p.get("paid_amount").and_then(num).unwrap_or(0);
+        let fee = p.get("paid_fee").and_then(num).unwrap_or(0);
+        let tax = p.get("added_tax").and_then(num).unwrap_or(0);
+        let currency = p.get("currencyid").and_then(num).map(|c| (c as i32) - 2000).filter(|c| *c > 0).unwrap_or(1);
+        // You receive the amount; the buyer pays it plus the fees and any
+        // tax added on them.
+        let cents = if kind == model::HistoryKind::Sold { paid } else { paid + fee + tax };
+        model::format_money(cents as i64, currency)
+    });
+    let icon = d.map(|d| str_of(d, "icon_url")).unwrap_or_default();
+    Some(model::HistoryRow {
+        id: format!("{listing}_{acted}"),
+        kind,
+        name: d.map(|d| str_of(d, "name")).filter(|n| !n.is_empty()).or_else(|| d.map(|d| str_of(d, "market_hash_name")))?,
+        name_color: d.map(|d| str_of(d, "name_color")).filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit())),
+        game: d.map(|d| str_of(d, "type")).unwrap_or_default(),
+        image: if icon.is_empty() { String::new() } else { format!("https://community.fastly.steamstatic.com/economy/image/{icon}/62fx62f") },
+        price: price.unwrap_or_default(),
+        acted: day_text(acted, year_now),
+        listed: secs("time_listing").map(|t| day_text(t, year_now)).unwrap_or_default(),
+        other: String::new(),
+        note: String::new(),
+    })
+}
+
+/// "17 Nov", or "17 Nov 2025" in another year (seconds since 1970, UTC).
+fn day_text(secs: u64, year_now: i64) -> String {
+    if secs == 0 {
+        return String::new();
     }
-    let text = |s: Option<&str>| s.map(|x| crate::hub::decode(&crate::hub::strip_tags(x)).split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
-    html.split("<div class=\"market_listing_row market_recent_listing_row")
-        .skip(1)
-        .filter_map(|row| {
-            let id = between(row, "id=\"", "\"")?.trim_start_matches("history_row_").to_string();
-            let sign = text(inner(row, "market_listing_gainorloss"));
-            let who = inner(row, "market_listing_whoactedwith").unwrap_or_default();
-            // The name block: "Seller: <a>name</a>", or just "Listing canceled".
-            let block = inner(who, "market_listing_whoactedwith_name_block").unwrap_or(who);
-            let other = text(block.rfind("<a ").and_then(|i| inner(&block[i..], "<a ")));
-            let note = if other.is_empty() { text(Some(block)) } else { String::new() };
-            let lower = note.to_lowercase();
-            let kind = match sign.as_str() {
-                "+" => model::HistoryKind::Bought,
-                "-" | "\u{2212}" => model::HistoryKind::Sold,
-                _ if lower.contains("cancel") => model::HistoryKind::Canceled,
-                _ if lower.contains("creat") || lower.contains("listed") => model::HistoryKind::Listed,
-                _ => model::HistoryKind::Other,
-            };
-            let dates: Vec<String> = row.match_indices("market_listing_listed_date can_combine").filter_map(|(i, _)| inner(&row[row[..i].rfind('<').unwrap_or(0)..], "market_listing_listed_date can_combine")).map(|d| text(Some(d))).collect();
-            let name_tag = row.find("class=\"market_listing_item_name\"").map(|i| &row[row[..i].rfind('<').unwrap_or(i)..]);
-            let name_color = name_tag.and_then(|t| between(t, "color: #", ";")).map(|c| c.trim().to_string()).filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()));
-            let image = between(row, "_image\" src=\"", "\"").map(|s| s.trim().to_string()).unwrap_or_default();
-            Some(model::HistoryRow {
-                id,
-                kind,
-                name: text(inner(row, "class=\"market_listing_item_name\"")),
-                name_color,
-                game: text(inner(row, "class=\"market_listing_game_name\"")),
-                image: if image.starts_with("https://") { image } else { String::new() },
-                price: text(inner(row, "class=\"market_listing_price\"")),
-                acted: dates.first().cloned().unwrap_or_default(),
-                listed: dates.get(1).cloned().unwrap_or_default(),
-                other,
-                note,
-            })
-        })
-        .collect()
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let m = MONTHS[(month - 1) as usize];
+    if year == year_now { format!("{day} {m}") } else { format!("{day} {m} {year}") }
+}
+
+fn this_year() -> i64 {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    day_text(secs, 0).rsplit(' ').next().and_then(|y| y.parse().ok()).unwrap_or(1970)
+}
+
+/// Your wallet and billing details, as the Market's own purchase window asks
+/// for them (the old `/market/userbillinginfo` answers 404).
+pub async fn user_billing_info(web: &Web) -> Result<Value, String> {
+    query_action(&web.http, "QueryUserBillingInfo", &[]).await
 }
 
 fn listing(x: &Value, status: model::ListingStatus) -> Option<model::MyListing> {
@@ -776,63 +781,25 @@ mod tests {
 
     #[test]
     fn reads_market_history() {
-        let html = r##"<div class="market_listing_table_header"></div>
-<div class="market_listing_row market_recent_listing_row" id="history_row_1_2">
-	<div class="market_listing_left_cell market_listing_gainorloss">
-		+			</div>
-	<img id="history_row_1_2_image" src="https://community.akamai.steamstatic.com/economy/image/abc/62fx62f" style="border-color: #D2D2D2;" class="market_listing_item_img" alt="" />
-	<div class="market_listing_right_cell market_listing_their_price">
-		<span class="market_table_value">
-			<span class="market_listing_price">
-				0,03&#8364;			</span>
-			<br/>
-		</span>
-	</div>
-	<div class="market_listing_right_cell market_listing_whoactedwith">
-		<span class="market_listing_owner_avatar"><span class="playerAvatar offline"><a href="https://steamcommunity.com/profiles/1"><img src="x.jpg"></a></span></span>
-		<div class="market_listing_whoactedwith_name_block">
-			Seller:<br/>
-			<a href="https://steamcommunity.com/profiles/1" class="market_whoactedwith_name">Some  Seller</a>
-		</div>
-	</div>
-	<div class="market_listing_right_cell market_listing_listed_date can_combine">
-		17 Nov	</div>
-	<div class="market_listing_right_cell market_listing_listed_date can_combine">
-		15 Nov	</div>
-	<div class="market_listing_item_name_block">
-		<span id="history_row_1_2_name" class="market_listing_item_name" style="color: #CF6A32;">Chroma Case</span>
-		<br/>
-		<span class="market_listing_game_name">Counter-Strike 2</span>
-	</div>
-	<div style="clear: both"></div>
-</div>
-<div class="market_listing_row market_recent_listing_row" id="history_row_3_4">
-	<div class="market_listing_left_cell market_listing_gainorloss">
-					</div>
-	<img id="history_row_3_4_image" src="https://community.akamai.steamstatic.com/economy/image/def/62fx62f" class="market_listing_item_img" alt="" />
-	<div class="market_listing_right_cell market_listing_their_price"><span class="market_table_value"><span class="market_listing_price">0,05&#8364;</span></span></div>
-	<div class="market_listing_right_cell market_listing_whoactedwith">
-		<div class="market_listing_whoactedwith_name_block">Listing canceled</div>
-	</div>
-	<div class="market_listing_right_cell market_listing_listed_date can_combine">12 Nov</div>
-	<div class="market_listing_right_cell market_listing_listed_date can_combine">10 Nov</div>
-	<div class="market_listing_item_name_block"><span class="market_listing_item_name">Card</span><br/><span class="market_listing_game_name">Dota 2 Trading Card</span></div>
-</div>"##;
-        let rows = super::parse_history(html);
-        assert_eq!(rows.len(), 2);
-        let r = &rows[0];
-        assert_eq!(r.id, "1_2");
+        // As QueryMyHistory answers (Steam's new Market).
+        let v: serde_json::Value = serde_json::from_str(r#"{"eResult":1,"cTotal":2,"rgItems":[
+            {"event_type":4,"time_event":1795392000000,"time_listing":1795219200000,"listing":{"listingid":"12","asset":{"appid":730}},
+             "purchase":{"added_tax":"0","currencyid":"2003","paid_amount":"3","paid_fee":"2"},
+             "description":{"appid":730,"name":"Chroma Case","market_hash_name":"Chroma Case","name_color":"CF6A32","type":"Base Grade Container","icon_url":"abc"}},
+            {"event_type":2,"time_event":1730000000,"time_listing":1729900000,"listing":{"listingid":"34"},
+             "description":{"appid":753,"name":"Card","market_hash_name":"570-Card","type":"Dota 2 Trading Card","icon_url":""}}]}"#).unwrap();
+        let (items, total) = super::action_items(&v).unwrap();
+        assert_eq!((items.len(), total), (2, 2));
+        let r = super::history_row(&items[0], 2026).unwrap();
         assert_eq!(r.kind, model::HistoryKind::Bought);
-        assert_eq!((r.name.as_str(), r.game.as_str(), r.price.as_str()), ("Chroma Case", "Counter-Strike 2", "0,03\u{20ac}"));
+        assert_eq!((r.name.as_str(), r.game.as_str(), r.price.as_str()), ("Chroma Case", "Base Grade Container", "0,05\u{20ac}"));
         assert_eq!(r.name_color.as_deref(), Some("CF6A32"));
-        assert_eq!((r.acted.as_str(), r.listed.as_str()), ("17 Nov", "15 Nov"));
-        assert_eq!(r.other, "Some Seller");
+        assert_eq!((r.acted.as_str(), r.listed.as_str()), ("23 Nov", "21 Nov"));
         assert!(r.image.ends_with("abc/62fx62f"));
-        let r = &rows[1];
+        let r = super::history_row(&items[1], 2026).unwrap();
         assert_eq!(r.kind, model::HistoryKind::Canceled);
-        assert_eq!(r.note, "Listing canceled");
-        assert_eq!(r.other, "");
-        assert_eq!((r.acted.as_str(), r.listed.as_str()), ("12 Nov", "10 Nov"));
+        assert_eq!((r.price.as_str(), r.image.as_str()), ("", ""));
+        assert_eq!(r.acted, "27 Oct 2024");
     }
 
     #[test]
