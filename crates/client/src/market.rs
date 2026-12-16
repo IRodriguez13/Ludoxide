@@ -32,6 +32,58 @@ pub type WebCache = Arc<tokio::sync::Mutex<Option<(Arc<Web>, Instant)>>>;
 
 const COMMUNITY: &str = "https://steamcommunity.com";
 const STEAM_WEB_HOSTS: [&str; 3] = ["steamcommunity.com", "store.steampowered.com", "help.steampowered.com"];
+const MARKET_BUSY: &str = "The Market is busy. Try again in a minute.";
+
+/// Steam's newer market frontend talks to these action endpoints instead of
+/// the old `/market/search/render/` pages (which now answer 404 HTML).
+/// Queries are GET `/market/actions?q=<Action>&qp=<JSON args>` and mutations
+/// are POST `/market/actions` with `{"m": <Action>, "mp": [args...]}`; both
+/// wrap their result in `{"data": ...}`.
+fn action_url(action: &str, args: &[Value]) -> Result<reqwest::Url, String> {
+    let qp = serde_json::to_string(args).map_err(|e| e.to_string())?;
+    let mut url = reqwest::Url::parse(&format!("{COMMUNITY}/market/actions")).map_err(|e| e.to_string())?;
+    url.query_pairs_mut().append_pair("q", action).append_pair("qp", &qp);
+    Ok(url)
+}
+
+async fn query_action(http: &reqwest::Client, action: &str, args: &[Value]) -> Result<Value, String> {
+    let resp = http
+        .get(action_url(action, args)?)
+        .header("x-valve-request-type", "queryAction")
+        .header("Referer", format!("{COMMUNITY}/market/"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(MARKET_BUSY.into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Steam answered {}", resp.status()));
+    }
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(v.get("data").cloned().unwrap_or(v))
+}
+
+async fn mutation_action(http: &reqwest::Client, action: &str, args: &[Value]) -> Result<Value, String> {
+    let body = serde_json::json!({"m": action, "mp": args});
+    let resp = http
+        .post(format!("{COMMUNITY}/market/actions"))
+        .header("x-valve-request-type", "mutationAction")
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header("Referer", format!("{COMMUNITY}/market/"))
+        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(MARKET_BUSY.into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Steam answered {}", resp.status()));
+    }
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(v.get("data").cloned().unwrap_or(v))
+}
 
 /// The signed-in web session, made on first use and renewed every 20 minutes.
 pub async fn web(conn: &Connection, me: SteamId, refresh: &str, cache: &WebCache) -> Result<Arc<Web>, String> {
@@ -494,64 +546,60 @@ pub async fn sell(web: &Web, app: AppId, context: u64, asset: u64, amount: u64, 
 }
 
 pub async fn cancel_listing(web: &Web, listing: u64) -> Result<(), String> {
-    let r = web
-        .http
-        .post(format!("{COMMUNITY}/market/removelisting/{listing}"))
-        .header("Referer", format!("{COMMUNITY}/market/"))
-        .form(&[("sessionid", web.session_id.clone())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if r.status().is_success() { Ok(()) } else { Err(format!("Steam answered {}", r.status())) }
+    let v = mutation_action(&web.http, "CancelSellListing", &[serde_json::json!(listing)]).await?;
+    if num(&v) == Some(1) { Ok(()) } else { Err("Steam didn't cancel the listing".into()) }
 }
 
 pub async fn cancel_buy_order(web: &Web, order: u64) -> Result<(), String> {
-    let v: Value = web
-        .http
-        .post(format!("{COMMUNITY}/market/cancelbuyorder/"))
-        .header("Referer", format!("{COMMUNITY}/market/"))
-        .form(&[("sessionid", web.session_id.clone()), ("buy_orderid", order.to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
-    if num(v.get("success").unwrap_or(&Value::Null)) == Some(1) { Ok(()) } else { Err("Steam didn't cancel the order".into()) }
+    let v = mutation_action(&web.http, "CancelBuyOrder", &[serde_json::json!(order)]).await?;
+    if num(&v) == Some(1) { Ok(()) } else { Err("Steam didn't cancel the order".into()) }
 }
 
 /// Your active listings, ones waiting for confirmation, and buy orders.
 pub async fn my_listings(web: &Web) -> Result<model::MyListings, String> {
     let mut out = model::MyListings::default();
+    for (category, status) in [
+        ("active", model::ListingStatus::Active),
+        ("onhold", model::ListingStatus::OnHold),
+        ("pendingconfirmation", model::ListingStatus::NeedsConfirmation),
+    ] {
+        let mut start = 0u64;
+        loop {
+            let args = [
+                serde_json::json!(start),
+                serde_json::json!(100u64),
+                serde_json::json!({"category": category, "bGetAllData": true}),
+            ];
+            let v = query_action(&web.http, "QueryMyListings", &args)
+                .await
+                .map_err(|_| "Couldn't read your listings. Is the market available on your account?".to_string())?;
+            if v.get("eResult").and_then(num).is_some_and(|r| r != 1) {
+                return Err("Steam didn't return your listings".into());
+            }
+            let items = v.get("rgItems").and_then(|l| l.as_array()).map(|l| l.as_slice()).unwrap_or_default();
+            out.listings.extend(items.iter().filter_map(|x| listing(x, status)));
+            let total = v.get("cTotal").and_then(num).unwrap_or(0);
+            start += items.len() as u64;
+            if items.len() < 100 || start >= total || start >= 2000 {
+                break;
+            }
+        }
+    }
     let mut start = 0u64;
     loop {
-        let v: Value = web
-            .http
-            .get(format!("{COMMUNITY}/market/mylistings"))
-            .query(&[("norender", "1".to_string()), ("start", start.to_string()), ("count", "100".to_string())])
-            .send()
+        // Arguments are (start, count, bCountOnly): false asks for the rows.
+        let args = [serde_json::json!(start), serde_json::json!(100u64), serde_json::json!(false)];
+        let v = query_action(&web.http, "QueryMyBuyOrders", &args)
             .await
-            .map_err(|e| e.to_string())?
-            .json()
-            .await
-            .map_err(|_| "Couldn't read your listings. Is the market available on your account?".to_string())?;
-        if v.get("success").and_then(|s| s.as_bool()) != Some(true) {
-            return Err("Steam didn't return your listings".into());
+            .map_err(|_| "Couldn't read your buy orders. Is the market available on your account?".to_string())?;
+        if v.get("eResult").and_then(num).is_some_and(|r| r != 1) {
+            return Err("Steam didn't return your buy orders".into());
         }
-        let page = |key: &str, status: model::ListingStatus| -> Vec<model::MyListing> {
-            v.get(key).and_then(|l| l.as_array()).map(|l| l.iter().filter_map(|x| listing(x, status)).collect()).unwrap_or_default()
-        };
-        let active = page("listings", model::ListingStatus::Active);
-        let n = active.len() as u64;
-        out.listings.extend(active);
-        if start == 0 {
-            out.listings.extend(page("listings_to_confirm", model::ListingStatus::NeedsConfirmation));
-            out.listings.extend(page("listings_on_hold", model::ListingStatus::OnHold));
-            out.buy_orders = v.get("buy_orders").and_then(|l| l.as_array()).map(|l| l.iter().filter_map(buy_order).collect()).unwrap_or_default();
-        }
-        let total = v.get("total_count").and_then(num).unwrap_or(0);
-        start += 100;
-        if n < 100 || start >= total || start >= 2000 {
+        let items = v.get("rgItems").and_then(|l| l.as_array()).map(|l| l.as_slice()).unwrap_or_default();
+        out.buy_orders.extend(items.iter().filter_map(buy_order));
+        let total = v.get("cTotal").and_then(num).unwrap_or(0);
+        start += items.len() as u64;
+        if items.len() < 100 || start >= total || start >= 2000 {
             break;
         }
     }
@@ -655,15 +703,27 @@ pub fn parse_history(html: &str) -> Vec<model::HistoryRow> {
 }
 
 fn listing(x: &Value, status: model::ListingStatus) -> Option<model::MyListing> {
-    let a = x.get("asset")?;
+    // Current market responses wrap the row as {listing: {...}, description: {...}}.
+    // Older responses were flat with an `asset` object; accept both.
+    let l = x.get("listing").unwrap_or(x);
+    let a = x.get("description").or_else(|| x.get("asset")).or_else(|| l.get("asset"))?;
     if tracing::enabled!(tracing::Level::DEBUG) {
         let keys = ["price", "original_price", "fee", "steam_fee", "publisher_fee", "publisher_fee_percent", "converted_price", "converted_fee", "currencyid", "converted_currencyid", "original_amount_listed"];
-        tracing::debug!("listing fields: {:?}", keys.iter().map(|k| (*k, x.get(*k))).collect::<Vec<_>>());
+        tracing::debug!("listing fields: {:?}", keys.iter().map(|k| (*k, l.get(*k))).collect::<Vec<_>>());
     }
-    let receive = x.get("original_price").or_else(|| x.get("price")).and_then(num).unwrap_or(0);
-    let fee = x.get("fee").and_then(num).unwrap_or(0);
+    let receive = l.get("original_price").or_else(|| l.get("price")).and_then(num).unwrap_or(0);
+    let fee = match l.get("fee").and_then(num) {
+        Some(fee) => fee,
+        None => l.get("steam_fee").and_then(num).unwrap_or(0) + l.get("publisher_fee").and_then(num).unwrap_or(0),
+    };
+    let currency = l.get("currencyid").and_then(num).map(|c| {
+        let c = c as i32;
+        if c > 2000 { c - 2000 } else { c.max(1) }
+    }).unwrap_or(1);
+    // Status 17 is a listing waiting for mobile/email confirmation.
+    let status = if l.get("status").and_then(num) == Some(17) { model::ListingStatus::NeedsConfirmation } else { status };
     Some(model::MyListing {
-        listing_id: num(x.get("listingid")?)?,
+        listing_id: num(l.get("listingid").or_else(|| x.get("listingid"))?)?,
         app_id: a.get("appid").and_then(num).unwrap_or(0) as AppId,
         name: str_of(a, "name"),
         game: str_of(a, "type"),
@@ -671,26 +731,36 @@ fn listing(x: &Value, status: model::ListingStatus) -> Option<model::MyListing> 
         name_color: Some(str_of(a, "name_color")).filter(|c| !c.is_empty()),
         you_receive: receive,
         buyer_pays: receive + fee,
-        currency: x.get("currencyid").and_then(num).map(|c| (c as i32) - 2000).unwrap_or(1),
-        amount: a.get("amount").and_then(num).unwrap_or(1).max(1),
-        created: x.get("time_created").and_then(num).unwrap_or(0),
+        currency,
+        amount: a.get("amount").or_else(|| l.get("amount")).and_then(num).unwrap_or(1).max(1),
+        created: l.get("time_created").and_then(num).unwrap_or(0),
         status,
         market_hash_name: str_of(a, "market_hash_name"),
     })
 }
 
 fn buy_order(x: &Value) -> Option<model::BuyOrder> {
-    let d = x.get("description");
+    let o = x.get("order").unwrap_or(x);
+    let d = x.get("description").or_else(|| o.get("description"));
+    let app_id = o.get("appid").or_else(|| x.get("appid")).or_else(|| d.and_then(|d| d.get("appid"))).and_then(num).unwrap_or(0) as AppId;
+    let name = d.map(|d| str_of(d, "name")).filter(|n| !n.is_empty())
+        .or_else(|| Some(str_of(o, "hash_name")).filter(|n| !n.is_empty()))
+        .or_else(|| Some(str_of(x, "hash_name")).filter(|n| !n.is_empty()))
+        .unwrap_or_default();
+    let hash = [str_of(o, "hash_name"), str_of(x, "hash_name"), d.map(|d| str_of(d, "market_hash_name")).unwrap_or_default()]
+        .into_iter()
+        .find(|h| !h.is_empty())
+        .unwrap_or_default();
     Some(model::BuyOrder {
-        order_id: num(x.get("buy_orderid")?)?,
-        app_id: x.get("appid").and_then(num).unwrap_or(0) as AppId,
-        name: d.map(|d| str_of(d, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| str_of(x, "hash_name")),
+        order_id: num(o.get("buy_orderid").or_else(|| x.get("buy_orderid"))?)?,
+        app_id,
+        name,
         icon: d.map(|d| str_of(d, "icon_url")).unwrap_or_default(),
-        price: x.get("price").and_then(num).unwrap_or(0),
-        currency: x.get("wallet_currency").and_then(num).unwrap_or(1) as i32,
-        quantity: x.get("quantity").and_then(num).unwrap_or(0),
-        remaining: x.get("quantity_remaining").and_then(num).unwrap_or(0),
-        market_hash_name: str_of(x, "hash_name"),
+        price: o.get("price").or_else(|| x.get("price")).and_then(num).unwrap_or(0),
+        currency: o.get("wallet_currency").or_else(|| x.get("wallet_currency")).and_then(num).unwrap_or(1) as i32,
+        quantity: o.get("quantity").or_else(|| x.get("quantity")).and_then(num).unwrap_or(0),
+        remaining: o.get("quantity_remaining").or_else(|| x.get("quantity_remaining")).and_then(num).unwrap_or(0),
+        market_hash_name: hash,
     })
 }
 
@@ -799,28 +869,27 @@ pub async fn search(web: Option<&Web>, query: &str, app: Option<model::AppId>, s
         Some(_) => ("", Some(753)),
         None => (query, app),
     };
-    let mut url = reqwest::Url::parse(&format!("{COMMUNITY}/market/search/render/")).map_err(|e| e.to_string())?;
-    if let Some(game) = cards {
-        url.query_pairs_mut().append_pair("category_753_Game[]", &format!("tag_app_{game}")).append_pair("category_753_item_class[]", "tag_item_class_2");
+    let mut q = serde_json::json!({
+        "count": 30u32,
+        "filters": {},
+        "accessoryFilters": {},
+        "start": start,
+    });
+    if !query.is_empty() {
+        q["strQuery"] = serde_json::json!(query);
     }
-    url.query_pairs_mut()
-        .append_pair("query", query)
-        .append_pair("start", &start.to_string())
-        .append_pair("count", "30")
-        .append_pair("search_descriptions", "0")
-        .append_pair("sort_column", "popular")
-        .append_pair("sort_dir", "desc")
-        .append_pair("norender", "1");
-    if let Some(app) = app {
-        url.query_pairs_mut().append_pair("appid", &app.to_string());
+    if let Some(game) = cards {
+        q["appid"] = serde_json::json!(753u32);
+        q["filters"] = serde_json::json!({
+            "753_Game": [format!("tag_app_{game}")],
+            "753_item_class": ["tag_item_class_2"],
+        });
+    } else if let Some(app) = app {
+        q["appid"] = serde_json::json!(app);
     }
     let client = web.map(|w| w.http.clone()).unwrap_or_default();
-    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
-    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err("The Market is busy. Try again in a minute.".into());
-    }
-    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    parse_search(&v).ok_or_else(|| "The Market is busy. Try again in a minute.".into())
+    let v = query_action(&client, "Search", &[q]).await?;
+    parse_search(&v).ok_or_else(|| MARKET_BUSY.into())
 }
 
 /// Many prices at once, the way browser extensions get them: the market
@@ -841,12 +910,13 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
             }
         }
         for g in games.keys() {
-            queries.push((vec![("category_753_Game[]".into(), format!("tag_app_{g}")), ("sort_column".into(), "name".into()), ("sort_dir".into(), "asc".into())], 4));
+            queries.push((vec![("filter".into(), format!("tag_app_{g}")), ("sort_field".into(), "1".into()), ("sort_dir".into(), "1".into())], 4));
         }
     } else {
-        queries.push((vec![("sort_column".into(), "quantity".into()), ("sort_dir".into(), "desc".into())], 10));
+        queries.push((vec![("sort_field".into(), "2".into()), ("sort_dir".into(), "0".into())], 10));
     }
     let client = web.map(|w| w.http.clone()).unwrap_or_default();
+    let currency = if currency > 0 { currency } else { 1 };
     let mut first = true;
     for (extra, pages) in queries {
         let mut start = 0u32;
@@ -858,21 +928,23 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
                 tokio::time::sleep(Duration::from_millis(1300)).await;
             }
             first = false;
-            let mut url = reqwest::Url::parse(&format!("{COMMUNITY}/market/search/render/")).map_err(|e| e.to_string())?;
-            url.query_pairs_mut()
-                .append_pair("norender", "1")
-                .append_pair("appid", &app.to_string())
-                .append_pair("count", "100")
-                .append_pair("start", &start.to_string())
-                .append_pair("search_descriptions", "0");
-            for (k, v) in &extra {
-                url.query_pairs_mut().append_pair(k, v);
+            let mut filters = serde_json::Map::new();
+            if app == 753 {
+                let tag = extra.iter().find(|(k, _)| k == "filter").map(|(_, v)| v.clone()).unwrap_or_default();
+                filters.insert("753_Game".into(), serde_json::json!([tag]));
             }
-            let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
-            if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                return Err("The Market is busy. Try again in a minute.".into());
-            }
-            let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let sort_field = extra.iter().find(|(k, _)| k == "sort_field").and_then(|(_, v)| v.parse::<u32>().ok()).unwrap_or(0);
+            let sort_dir = extra.iter().find(|(k, _)| k == "sort_dir").and_then(|(_, v)| v.parse::<u32>().ok()).unwrap_or(0);
+            let q = serde_json::json!({
+                "appid": app,
+                "count": 100u32,
+                "start": start,
+                "filters": filters,
+                "accessoryFilters": {},
+                "price": {"eCurrency": currency},
+                "sort": {"field": sort_field, "direction": sort_dir},
+            });
+            let v = query_action(&client, "Search", &[q]).await?;
             let list = v.get("results").and_then(|r| r.as_array()).cloned().unwrap_or_default();
             let total = v.get("total_count").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
             let page: Vec<(String, model::MarketPrice)> = list.iter().filter_map(|r| search_price(r, currency)).collect();
@@ -891,11 +963,44 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
     Ok(())
 }
 
+fn search_hash_name(r: &Value) -> String {
+    let d = r.get("asset_description");
+    [str_of(r, "hash_name"), d.map(|d| str_of(d, "market_hash_name")).unwrap_or_default(), d.map(|d| str_of(d, "market_name")).unwrap_or_default(), str_of(r, "name")]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+fn search_price_text(r: &Value) -> String {
+    [str_of(r, "sell_price_text"), str_of(r, "strMinSellSubtotal")]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+fn search_listing_count(r: &Value) -> u64 {
+    r.get("sell_listings").and_then(num).or_else(|| r.get("cSellOrders").and_then(num)).unwrap_or(0)
+}
+
+fn search_icon(d: Option<&Value>) -> String {
+    let icon = d.map(|d| str_of(d, "icon_url")).unwrap_or_default();
+    if icon.is_empty() {
+        String::new()
+    } else if icon.starts_with("https://") {
+        icon
+    } else {
+        format!("https://community.fastly.steamstatic.com/economy/image/{icon}/120x120")
+    }
+}
+
 /// One market search result as a price.
 fn search_price(r: &Value, currency: i32) -> Option<(String, model::MarketPrice)> {
-    let name = r.get("hash_name")?.as_str()?.to_string();
-    let text = r.get("sell_price_text").and_then(|s| s.as_str()).unwrap_or_default().to_string();
-    let listings = r.get("sell_listings").and_then(|n| n.as_u64()).unwrap_or(0);
+    let name = search_hash_name(r);
+    if name.is_empty() {
+        return None;
+    }
+    let text = search_price_text(r);
+    let listings = search_listing_count(r);
     if listings == 0 || text.is_empty() {
         return None;
     }
@@ -911,15 +1016,25 @@ pub fn parse_search(v: &serde_json::Value) -> Option<(Vec<model::MarketResult>, 
         .filter_map(|r| {
             let d = r.get("asset_description");
             let s = |o: Option<&serde_json::Value>, k: &str| o.and_then(|o| o.get(k)).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+            let hash_name = search_hash_name(r);
+            if hash_name.is_empty() {
+                return None;
+            }
+            let name = Some(s(Some(r), "name")).filter(|n| !n.is_empty())
+                .or_else(|| d.map(|d| str_of(d, "name")).filter(|n| !n.is_empty()))
+                .unwrap_or_else(|| hash_name.clone());
+            let app_name = Some(s(Some(r), "app_name")).filter(|n| !n.is_empty())
+                .or_else(|| r.get("app").map(|a| str_of(a, "strName")).filter(|n| !n.is_empty()))
+                .unwrap_or_default();
             Some(model::MarketResult {
-                app_id: d.and_then(|d| d.get("appid")).and_then(|a| a.as_u64()).unwrap_or(0) as model::AppId,
-                app_name: s(Some(r), "app_name"),
-                name: s(Some(r), "name"),
-                hash_name: Some(s(Some(r), "hash_name")).filter(|h| !h.is_empty())?,
-                icon: Some(s(d, "icon_url")).filter(|i| !i.is_empty()).map(|i| format!("https://community.fastly.steamstatic.com/economy/image/{i}/120x120")).unwrap_or_default(),
+                app_id: d.and_then(|d| d.get("appid")).and_then(num).unwrap_or(0) as model::AppId,
+                app_name,
+                name,
+                hash_name: Some(hash_name)?,
+                icon: search_icon(d),
                 color: s(d, "name_color"),
-                listings: r.get("sell_listings").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
-                price: s(Some(r), "sell_price_text"),
+                listings: search_listing_count(r) as u32,
+                price: search_price_text(r),
             })
         })
         .collect();
@@ -938,6 +1053,52 @@ mod search_tests {
         assert_eq!((list[0].app_id, list[0].hash_name.as_str(), list[0].listings, list[0].price.as_str()), (730, "Revolution Case", 98765, "$0.45"));
         assert!(list[0].icon.ends_with("/abc/120x120"));
         assert!(super::parse_search(&serde_json::Value::Null).is_none());
+    }
+}
+
+#[cfg(test)]
+mod market_action_tests {
+    #[test]
+    fn reads_new_market_search_response() {
+        let v: serde_json::Value = serde_json::from_str(r#"{"eResult":1,"start":0,"total_count":1,"results":[
+            {"strHash":"Revolution Case","cSellOrders":406795,"strMinSellSubtotal":"$0.16",
+             "asset_description":{"appid":730,"icon_url":"abc","name":"Revolution Case","market_hash_name":"Revolution Case","name_color":"D2D2D2"},
+             "app":{"appid":730,"strName":"Counter-Strike 2"}}]}"#).unwrap();
+        let (list, total) = super::parse_search(&v).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!((list[0].app_id, list[0].name.as_str(), list[0].hash_name.as_str()), (730, "Revolution Case", "Revolution Case"));
+        assert_eq!((list[0].app_name.as_str(), list[0].price.as_str(), list[0].listings), ("Counter-Strike 2", "$0.16", 406795));
+        assert!(list[0].icon.ends_with("/abc/120x120"));
+        let price = super::search_price(&v["results"][0], 1).unwrap();
+        assert_eq!((price.0.as_str(), price.1.lowest.as_deref(), price.1.sell_count), ("Revolution Case", Some("$0.16"), Some(406795)));
+    }
+
+    #[test]
+    fn reads_new_wrapped_listings_and_buy_orders() {
+        let item: serde_json::Value = serde_json::from_str(r#"{
+            "listing":{"listingid":123,"price":"100","steam_fee":"5","publisher_fee":"10","currencyid":2001,"time_created":1700000000,"status":1},
+            "description":{"appid":730,"name":"Case","type":"Container","icon_url":"abc","name_color":"D2D2D2","market_hash_name":"Case","amount":"2"}
+        }"#).unwrap();
+        let l = super::listing(&item, model::ListingStatus::Active).unwrap();
+        assert_eq!((l.listing_id, l.app_id, l.you_receive, l.buyer_pays, l.currency, l.amount), (123, 730, 100, 115, 1, 2));
+        assert_eq!((l.name.as_str(), l.market_hash_name.as_str(), l.status), ("Case", "Case", model::ListingStatus::Active));
+
+        let order: serde_json::Value = serde_json::from_str(r#"{
+            "order":{"buy_orderid":77,"price":"250","wallet_currency":1,"quantity":"5","quantity_remaining":"3"},
+            "description":{"appid":570,"name":"Item","icon_url":"def","market_hash_name":"Item"}
+        }"#).unwrap();
+        let o = super::buy_order(&order).unwrap();
+        assert_eq!((o.order_id, o.app_id, o.price, o.quantity, o.remaining), (77, 570, 250, 5, 3));
+        assert_eq!((o.name.as_str(), o.market_hash_name.as_str(), o.icon.as_str()), ("Item", "Item", "def"));
+    }
+
+    #[test]
+    fn builds_action_urls() {
+        let url = super::action_url("Search", &[serde_json::json!({"strQuery":"Case"})]).unwrap();
+        assert_eq!(url.path(), "/market/actions");
+        let pairs: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        assert_eq!(pairs[0], ("q".into(), "Search".into()));
+        assert!(pairs[1].1.contains(r#""strQuery":"Case""#));
     }
 }
 

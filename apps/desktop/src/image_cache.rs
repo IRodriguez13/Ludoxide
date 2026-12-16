@@ -271,12 +271,15 @@ impl BytesLoader for ImageCache {
                 slot = Some(slots.acquire().await);
                 attempt += 1;
             };
-            match sent {
-                Ok(resp) if resp.remote_addr().is_some_and(|a| !is_public_ip(a.ip())) => {
-                    if saved.is_none() {
-                        done(failed(format!("{}blocked non-public image host", ui::widgets::GONE)));
-                    }
+            if let Ok(resp) = &sent {
+                // Through a local proxy (spoofDPI, Clash, …) the TCP peer is the
+                // proxy, not the public CDN. Direct connections are already
+                // guarded by URL validation and PublicDnsResolver.
+                if let Some(addr) = resp.remote_addr().filter(|a| !is_public_ip(a.ip())) {
+                    tracing::debug!("picture {uri}: response came through non-public peer {}", addr.ip());
                 }
+            }
+            match sent {
                 Ok(resp) if resp.status() == reqwest::StatusCode::NOT_MODIFIED => {
                     // Still current: mark it fresh again.
                     if let Ok(f) = std::fs::File::options().append(true).open(&path) {
@@ -507,7 +510,7 @@ impl reqwest::dns::Resolve for PublicDnsResolver {
     }
 }
 
-fn build_http_client() -> reqwest::Client {
+fn image_http_client(proxy: Option<reqwest::Proxy>) -> reqwest::Client {
     let redirect = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 5 {
             return attempt.error("too many redirects");
@@ -517,7 +520,7 @@ fn build_http_client() -> reqwest::Client {
         }
         attempt.follow()
     });
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(30))
         // Now and then a picture stalls; give up on it sooner and try
@@ -525,9 +528,16 @@ fn build_http_client() -> reqwest::Client {
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(10))
         .redirect(redirect)
-        .dns_resolver(Arc::new(PublicDnsResolver))
-        .build()
-        .unwrap_or_default()
+        .dns_resolver(Arc::new(PublicDnsResolver));
+    let builder = match proxy {
+        Some(proxy) => builder.proxy(proxy),
+        None => builder,
+    };
+    builder.build().unwrap_or_default()
+}
+
+fn build_http_client() -> reqwest::Client {
+    image_http_client(None)
 }
 
 fn validate_image_url(uri: &str) -> Result<reqwest::Url, String> {
@@ -645,5 +655,36 @@ mod ssrf_tests {
         assert!(validate_image_url("http://0177.0.0.1/a.png").is_err());
         assert!(resolve_public_addrs("127.0.0.1").is_err());
         assert!(resolve_public_addrs("169.254.169.254").is_err());
+    }
+
+    #[tokio::test]
+    async fn images_arrive_through_a_local_proxy() {
+        let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0xFF, 0xD9];
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = proxy.local_addr().unwrap();
+        let proxy_thread = std::thread::spawn(move || {
+            let (mut client, _) = proxy.accept().unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                match client.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => req.extend_from_slice(&buf[..n]),
+                }
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", jpeg.len());
+            let _ = client.write_all(head.as_bytes());
+            let _ = client.write_all(&jpeg);
+            let _ = client.flush();
+            let _ = client.shutdown(std::net::Shutdown::Write);
+        });
+
+        let http = image_http_client(Some(reqwest::Proxy::all(format!("http://{proxy_addr}")).unwrap()));
+        let resp = http.get("http://shared.fastly.steamstatic.com/test.jpg").send().await.unwrap();
+        assert!(resp.status().is_success());
+        assert!(resp.remote_addr().unwrap().ip().is_loopback(), "the test must actually go through the local proxy");
+        let bytes = read_image_bytes(resp).await.unwrap();
+        assert!(looks_like_picture(&bytes));
+        tokio::task::spawn_blocking(move || proxy_thread.join().unwrap()).await.unwrap();
     }
 }

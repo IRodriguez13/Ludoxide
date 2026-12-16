@@ -225,6 +225,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
     let width = list_w + if has_pane { pane_w } else { 0.0 };
     // Our own title bar, like the main window (no Windows frame).
     let mut builder = egui::ViewportBuilder::default()
+        .with_transparent(false)
         .with_title(t!("Friends & Chat"))
         .with_inner_size(size_flag().unwrap_or([width, 720.0]))
         .with_min_inner_size([if has_pane { list_w + t.dense(360.0) } else { list_w }, 420.0])

@@ -130,6 +130,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
         return;
     }
     let mut builder = egui::ViewportBuilder::default()
+        .with_transparent(false)
         .with_title(t!("Launching {name}", name = name))
         .with_inner_size(POPUP_SIZE)
         .with_resizable(false)

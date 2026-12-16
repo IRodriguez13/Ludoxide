@@ -403,12 +403,19 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let t = std::thread::spawn(move || {
-            let start = Instant::now();
+            let mut next = Instant::now();
             let mut n = 0;
             while !flag.load(Ordering::Relaxed) {
                 f(n);
                 n += 1;
-                let next = start + Duration::from_millis(20) * n as u32;
+                next += Duration::from_millis(20);
+                let now = Instant::now();
+                // A stalled test machine must not fire a burst of catch-up
+                // callbacks: that floods the mixer with empty pulls or drops
+                // microphone frames. Skip missed ticks and stay at 20 ms pace.
+                if next <= now {
+                    next = now + Duration::from_millis(20);
+                }
                 std::thread::sleep(next.saturating_duration_since(Instant::now()));
             }
         });
@@ -548,15 +555,28 @@ mod tests {
         assert!(call.wait_for(|e| *e == EngineEvent::Connected));
         call.engine.set_transmit(true);
         assert!(call.wait_for(|e| matches!(e, EngineEvent::Talking(t) if t.contains(&ME) && t.contains(&ECHO_SSRC))), "you and the echo both show as talking");
-        std::thread::sleep(Duration::from_millis(1000));
-        let heard = call.heard.lock().unwrap().clone();
-        // The pitch of the last second, as the median of 100 ms pieces that
-        // have sound: one glitch (a slow test machine falling behind and the
-        // decoder filling the gap) can't fail it, a wrong pitch still does.
         let piece = FRAME * 5;
-        let tail = &heard[heard.len().saturating_sub(piece * 10)..];
-        let mut hz: Vec<f32> = tail.chunks_exact(piece).filter(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32 > 0.003).map(pitch).collect();
-        assert!(hz.len() >= 5, "only {} of 10 pieces had sound", hz.len());
+        let started = call.heard.lock().unwrap().len();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut hz = Vec::new();
+        while Instant::now() < deadline {
+            let heard = call.heard.lock().unwrap();
+            hz = heard[started..]
+                .chunks_exact(piece)
+                .filter(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32 > 0.003)
+                .map(pitch)
+                .collect();
+            if hz.len() >= 10 {
+                break;
+            }
+            drop(heard);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            hz.len() >= 10,
+            "only {} voiced pieces arrived within 5 seconds",
+            hz.len()
+        );
         hz.sort_by(f32::total_cmp);
         let hz = hz[hz.len() / 2];
         assert!((hz - 440.0).abs() < 20.0, "heard {hz} Hz");
