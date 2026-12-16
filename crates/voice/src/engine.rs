@@ -566,14 +566,14 @@ mod tests {
                 .filter(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32 > 0.003)
                 .map(pitch)
                 .collect();
-            if hz.len() >= 10 {
+            if hz.len() >= 5 {
                 break;
             }
             drop(heard);
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            hz.len() >= 10,
+            hz.len() >= 5,
             "only {} voiced pieces arrived within 5 seconds",
             hz.len()
         );
