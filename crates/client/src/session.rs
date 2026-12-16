@@ -11,8 +11,10 @@ use tokio::sync::mpsc;
 
 const PROTOCOL_VERSION: u32 = 65580;
 const OS_TYPE_WIN11: u32 = 20;
-/// Status | PlayerName | Presence | LastSeen | GameExtraInfo | RichPresence
-const PERSONA_FLAGS: u32 = 1 | 2 | 16 | 64 | 256 | 4096;
+/// Status | PlayerName | QueryPort | SourceID | Presence | LastSeen |
+/// GameExtraInfo | GameDataBlob | RichPresence: the game details (server,
+/// lobby, query port) games use to find a friend's session, like Steam asks.
+const PERSONA_FLAGS: u32 = 1 | 2 | 4 | 8 | 16 | 64 | 256 | 512 | 4096;
 
 type Cmds = mpsc::UnboundedReceiver<Command>;
 
@@ -336,6 +338,12 @@ struct Online {
     friends: HashMap<SteamId, Relationship>,
     clans: HashMap<SteamId, crate::community_actions::ClanRelationship>,
     personas: HashMap<SteamId, Persona>,
+    /// Friends' rich presence as Steam last sent it (for the games we run).
+    friend_rich: HashMap<SteamId, Vec<(String, String)>>,
+    /// Games started with the 64-bit steamclient.dll, the one built with
+    /// friend updates (FriendChanged): an older steamclient32.dll would drop
+    /// the whole batch of events on a kind it doesn't know.
+    friend_updates: std::collections::HashSet<AppId>,
     apps: HashMap<AppId, OwnedApp>,
     playing: Option<AppId>,
     /// Process ids of games we started.
@@ -486,6 +494,8 @@ async fn online(
         friends: HashMap::new(),
         clans: HashMap::new(),
         personas: HashMap::new(),
+        friend_rich: HashMap::new(),
+        friend_updates: Default::default(),
         apps: HashMap::new(),
         playing: None,
         running: HashMap::new(),
@@ -1842,8 +1852,13 @@ impl Online {
                             (ip, port) if ip != 0 && port != 0 => Some(format!("{}:{port}", std::net::Ipv4Addr::from(ip))),
                             _ => None,
                         };
-                        entry.lobby = f.game_lobby_id.filter(|l| *l != 0);
+                        let lobby = f.game_lobby_id.filter(|l| *l != 0);
+                        if lobby.is_some() && lobby != entry.lobby {
+                            tracing::info!("friend {id} is in lobby {} of app {:?}", lobby.unwrap_or(0), entry.game_app_id);
+                        }
+                        entry.lobby = lobby;
                         entry.broadcasting = f.broadcast_id.is_some_and(|b| b != 0);
+                        self.friend_rich.insert(id, f.rich_presence.iter().map(|kv| (kv.key().to_string(), kv.value().to_string())).collect());
                     }
                     if let Some(nick) = self.nicknames.get(&id) {
                         entry.nickname = Some(nick.clone());
@@ -1873,6 +1888,17 @@ impl Online {
                     }
                     changed.push(entry.clone());
                 }
+                // Games we run see their friends' games and lobbies change, like with Steam.
+                let running: Vec<AppId> = self.ipc.running_apps().into_iter().filter(|a| self.friend_updates.contains(a)).collect();
+                if !running.is_empty() {
+                    for p in changed.iter().filter(|p| p.steam_id != self.me) {
+                        let Some(rel) = self.friends.get(&p.steam_id).copied() else { continue };
+                        let friend = self.game_friend(p.steam_id, rel);
+                        for app in &running {
+                            self.ipc.push(*app, crate::ipc::protocol::GameEvent::FriendChanged(friend.clone()));
+                        }
+                    }
+                }
                 sink(Event::Personas(changed));
                 self.cache_dirty = true;
                 // Names for games friends play that aren't in our library.
@@ -1893,6 +1919,9 @@ impl Online {
             | crate::ipc::EMSG_P2P_CONNECTION_INFO => {
                 // Lobby changes, lobby chat and P2P signals for running games.
                 if let Some((app_id, event)) = crate::ipc::game_event(&p) {
+                    if let crate::ipc::protocol::GameEvent::LobbyData(l) = &event {
+                        tracing::info!("lobby {} data for app {app_id}: {} key(s), {} member(s)", l.id, l.data.len(), l.members.len());
+                    }
                     self.ipc.push(app_id, event);
                 }
             }
@@ -2916,6 +2945,15 @@ impl Online {
             return Ok(());
         };
         if self.running.contains_key(&app_id) {
+            // "Join game" while it runs: hand the join to the game, like Steam
+            // (it said "already running" and nothing happened).
+            if !args.connect.trim().is_empty() && self.launch_tokens.contains_key(&app_id) {
+                let lobby = lobby_of(&args.connect);
+                let friend = self.personas.values().find(|p| lobby != 0 && p.lobby == Some(lobby)).map(|p| p.steam_id).unwrap_or(0);
+                tracing::info!("joining lobby {lobby} (friend {friend}) in the running game {app_id}");
+                self.ipc.push(app_id, crate::ipc::protocol::GameEvent::JoinRequested { lobby, friend, connect: args.connect.clone() });
+                return Ok(());
+            }
             sink(Event::Error(format!("{} is already running", app.name)));
             return Ok(());
         }
@@ -3023,6 +3061,11 @@ impl Online {
                 match started {
                     Ok(child) => {
                         self.launch_tokens.insert(app_id, token.clone());
+                        if is64 {
+                            self.friend_updates.insert(app_id);
+                        } else {
+                            self.friend_updates.remove(&app_id);
+                        }
                         // A game that never loads the DLL mustn't keep it in the registry.
                         tokio::spawn(async move {
                             tokio::time::sleep(Duration::from_secs(300)).await;
@@ -3088,6 +3131,23 @@ impl Online {
             let _ = tx.send(launch::wait_game(app_id, child, &dir));
         });
         Ok(())
+    }
+
+    /// A friend as the games we run see them: game, lobby, server, rich presence.
+    fn game_friend(&self, id: SteamId, rel: Relationship) -> crate::ipc::protocol::Friend {
+        let p = self.personas.get(&id);
+        let (server_ip, server_port) = p.and_then(|p| p.server.as_deref()).and_then(|s| s.parse::<std::net::SocketAddrV4>().ok()).map(|a| (u32::from(*a.ip()), a.port())).unwrap_or_default();
+        crate::ipc::protocol::Friend {
+            steam_id: id,
+            name: p.map(|p| p.name.clone()).unwrap_or_default(),
+            state: p.map(|p| p.state.as_u32()).unwrap_or(0),
+            relationship: relationship_code(rel),
+            game: p.and_then(|p| p.game_app_id).unwrap_or(0),
+            lobby: p.and_then(|p| p.lobby).unwrap_or(0),
+            server_ip,
+            server_port,
+            rich: self.friend_rich.get(&id).cloned().unwrap_or_default(),
+        }
     }
 
     /// A request from a game running with our steamclient DLL.
@@ -3431,7 +3491,7 @@ impl Online {
 
     /// What a game learns about the player at start-up.
     fn ipc_session(&self, app_id: AppId) -> crate::ipc::protocol::Session {
-        use crate::ipc::protocol::{Friend, Session};
+        use crate::ipc::protocol::Session;
         let install_dir = self.launched_dirs.get(&app_id).cloned().unwrap_or_default();
         let (language, beta, build_id) = crate::ipc::manifest_info(app_id, &install_dir);
         let ui_language = crate::ipc::steam_ui_language().unwrap_or_else(|| "english".into());
@@ -3455,20 +3515,7 @@ impl Online {
             level: 0,
             owned: self.apps.keys().copied().collect(),
             dlc: self.apps.values().filter(|a| a.parent == Some(app_id)).map(|a| (a.app_id, a.name.clone())).collect(),
-            friends: self
-                .friends
-                .iter()
-                .map(|(id, rel)| {
-                    let p = self.personas.get(id);
-                    Friend {
-                        steam_id: *id,
-                        name: p.map(|p| p.name.clone()).unwrap_or_default(),
-                        state: p.map(|p| p.state.as_u32()).unwrap_or(0),
-                        relationship: relationship_code(*rel),
-                        game: p.and_then(|p| p.game_app_id).unwrap_or(0),
-                    }
-                })
-                .collect(),
+            friends: self.friends.iter().map(|(id, rel)| self.game_friend(*id, *rel)).collect(),
             install_dir: path(&install_dir),
             steam_root: path(&steam_root),
             build_id,

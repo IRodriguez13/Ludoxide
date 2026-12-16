@@ -586,17 +586,46 @@ extern "C" fn fr_name(_t: This, id: u64) -> *const c_char {
     lock().intern(&name)
 }
 extern "C" fn fr_game_played(_t: This, id: u64, out: *mut u8) -> bool {
-    let game = with_session(|s| if id == s.steam_id { s.app_id } else { s.friends.iter().find(|f| f.steam_id == id).map(|f| f.game).unwrap_or(0) }).unwrap_or(0);
+    let (game, lobby, ip, port) = with_session(|s| {
+        if id == s.steam_id {
+            (s.app_id, 0, 0, 0)
+        } else {
+            s.friends.iter().find(|f| f.steam_id == id).map(|f| (f.game, f.lobby, f.server_ip, f.server_port)).unwrap_or_default()
+        }
+    })
+    .unwrap_or_default();
     if game == 0 {
         return false;
     }
+    crate::log!("friend {id} plays {game}: lobby {lobby}, server {ip:#x}:{port}");
     if !out.is_null() {
-        // FriendGameInfo_t: CGameID, IP, game port, query port, lobby.
-        let mut b = Bytes::new(24);
-        b.u64(0, game as u64);
-        unsafe { std::ptr::copy_nonoverlapping(b.0.as_ptr(), out, 24) };
+        unsafe { std::ptr::copy_nonoverlapping(friend_game_info(game, ip, port, lobby).as_ptr(), out, 24) };
     }
     true
+}
+
+/// FriendGameInfo_t: CGameID, IP, game port, query port, lobby.
+fn friend_game_info(game: u32, ip: u32, port: u16, lobby: u64) -> Vec<u8> {
+    let mut b = Bytes::new(24);
+    // Game port and query port side by side (Steam reports one port).
+    b.u64(0, game as u64).u32(8, ip).u32(12, port as u32 | (port as u32) << 16).u64(16, lobby);
+    b.0
+}
+
+/// A friend's game, lobby or rich presence changed: keep it and tell the
+/// game (PersonaStateChange_t: game played, game server, rich presence).
+pub(crate) fn friend_changed(friend: crate::protocol::Friend) {
+    let mut g = lock();
+    let id = friend.steam_id;
+    if let Some(s) = g.session.as_mut() {
+        match s.friends.iter_mut().find(|f| f.steam_id == id) {
+            Some(f) => *f = friend,
+            None => s.friends.push(friend),
+        }
+    }
+    let mut b = Bytes::new(16);
+    b.u64(0, id).u32(8, 0x10 | 0x20 | 0x4000);
+    g.post(cb::PERSONA_STATE_CHANGE, b.0);
 }
 extern "C" fn fr_level(_t: This, id: u64) -> i32 {
     with_session(|s| if id == s.steam_id { s.level as i32 } else { 0 }).unwrap_or(0)
@@ -664,17 +693,27 @@ extern "C" fn fr_clear_rich_presence(_t: This) {
 extern "C" fn fr_rich_presence(_t: This, id: u64, key: *const c_char) -> *const c_char {
     let k = unsafe { text(key) };
     let mut g = lock();
-    let v = if id == g.me() { g.rich.iter().find(|(kk, _)| kk.eq_ignore_ascii_case(&k)).map(|(_, v)| v.clone()).unwrap_or_default() } else { String::new() };
+    let v = rich_of(&g, id).iter().find(|(kk, _)| kk.eq_ignore_ascii_case(&k)).map(|(_, v)| v.clone()).unwrap_or_default();
+    if id != g.me() {
+        crate::log!("friend {id} rich presence {k:?} = {v:?}");
+    }
     g.intern(&v)
 }
 extern "C" fn fr_rich_presence_count(_t: This, id: u64) -> i32 {
     let g = lock();
-    if id == g.me() { g.rich.len() as i32 } else { 0 }
+    rich_of(&g, id).len() as i32
 }
 extern "C" fn fr_rich_presence_key(_t: This, id: u64, i: i32) -> *const c_char {
     let mut g = lock();
-    let k = if id == g.me() { g.rich.get(i.max(0) as usize).map(|(k, _)| k.clone()).unwrap_or_default() } else { String::new() };
+    let k = rich_of(&g, id).get(i.max(0) as usize).map(|(k, _)| k.clone()).unwrap_or_default();
     g.intern(&k)
+}
+/// Our own rich presence, or a friend's as Steam last sent it.
+fn rich_of(g: &Global, id: u64) -> Vec<(String, String)> {
+    if id == g.me() {
+        return g.rich.clone();
+    }
+    g.session.as_ref().and_then(|s| s.friends.iter().find(|f| f.steam_id == id)).map(|f| f.rich.clone()).unwrap_or_default()
 }
 
 /// Rich presence goes up in the background, newest state last.
@@ -1259,6 +1298,17 @@ mod ret {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn friend_game_info_carries_the_lobby() {
+        let b = friend_game_info(526870, 0x0A00_0001, 7777, 109775242473528898);
+        assert_eq!(b.len(), 24);
+        assert_eq!(u64::from_le_bytes(b[0..8].try_into().unwrap()), 526870);
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 0x0A00_0001);
+        assert_eq!(u16::from_le_bytes(b[12..14].try_into().unwrap()), 7777);
+        assert_eq!(u16::from_le_bytes(b[14..16].try_into().unwrap()), 7777);
+        assert_eq!(u64::from_le_bytes(b[16..24].try_into().unwrap()), 109775242473528898);
+    }
 
     #[test]
     fn friend_flags() {

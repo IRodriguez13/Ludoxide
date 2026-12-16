@@ -1300,6 +1300,14 @@ fn friend_row(app: &mut SteamApp, ui: &mut Ui, t: &Theme, p: &Persona, actions: 
             open_chat(app, p.steam_id, actions);
             ui.close();
         }
+        // In the game we're playing, in a lobby or match we can join: join
+        // them from here, like Steam's overlay (the game gets the join).
+        if let (Some(game), Some(args)) = (app.state.playing.filter(|g| p.game_app_id == Some(*g)), p.join_args()) {
+            if ui.button(format!("{}  {}", icons::PLAY, t!("Join game"))).on_hover_text(&args).clicked() {
+                app.client.send(Command::JoinRunningGame { app_id: game, friend: p.steam_id, connect: args });
+                ui.close();
+            }
+        }
         for (option, label) in &options {
             if ui.button(format!("{}  {}", icons::USER_PLUS, label)).clicked() {
                 invite = Some(option.clone());

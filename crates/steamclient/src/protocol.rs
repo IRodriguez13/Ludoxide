@@ -364,6 +364,9 @@ pub enum GameEvent {
     /// runs: GameLobbyJoinRequested_t for a lobby, else
     /// GameRichPresenceJoinRequested_t with the connect string.
     JoinRequested { lobby: u64, friend: u64, connect: String },
+    /// A friend's game, lobby, server or rich presence changed while the
+    /// game runs (PersonaStateChange_t).
+    FriendChanged(Friend),
     /// The game server's connection to Steam came back or went away.
     GsStatus { connected: bool, eresult: i32, steam_id: u64, public_ip: u32 },
     /// A SteamNetworkingSockets signal addressed to the game server.
@@ -455,6 +458,18 @@ pub struct Friend {
     pub relationship: u32,
     /// Game they're playing (0 = none).
     pub game: u32,
+    /// The lobby they're in (0 = none): FriendGameInfo_t's, which games
+    /// use to find a friend's session (Satisfactory's "join friend").
+    #[serde(default)]
+    pub lobby: u64,
+    /// Their game server (IPv4, host order) and its port, 0 when none.
+    #[serde(default)]
+    pub server_ip: u32,
+    #[serde(default)]
+    pub server_port: u16,
+    /// Their rich presence (key, value).
+    #[serde(default)]
+    pub rich: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

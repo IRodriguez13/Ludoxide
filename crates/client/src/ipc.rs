@@ -36,10 +36,93 @@ pub struct Server {
 }
 
 /// One running launch: its game and the events waiting for its next Poll.
+/// Events for one launch. A launch can be several processes polling on
+/// their own (Satisfactory's FactoryGameSteam.exe stays open while
+/// FactoryGameSteam-Win64-Shipping.exe runs): with one shared queue the
+/// launcher took the lobby data the game had asked for, and the game never
+/// found its friends' sessions. Each process now gets every event.
 struct Slot {
     app_id: AppId,
+    /// Events of the last minute, for a process that starts polling later.
+    recent: std::collections::VecDeque<(std::time::Instant, GameEvent)>,
+    procs: HashMap<u32, Proc>,
+    /// Last poll of every process that ever polled, kept after it's dropped
+    /// from `procs`: if it polls again (it was only stuck, on a long load)
+    /// it gets what came since, not events it already had.
+    polled: HashMap<u32, std::time::Instant>,
+}
+
+/// One process of a launch.
+struct Proc {
     events: std::collections::VecDeque<GameEvent>,
     notify: Arc<tokio::sync::Notify>,
+    last_poll: std::time::Instant,
+}
+
+/// Most events kept per queue.
+const QUEUE_CAP: usize = 4096;
+/// A process that starts polling gets the events of this last while.
+const RECENT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long events are kept: longer than `GONE`, so that a process dropped
+/// for not polling gets all it missed when it polls again.
+const KEEP: std::time::Duration = std::time::Duration::from_secs(150);
+/// A process that hasn't polled for this long is gone (polls wait 20 s).
+const GONE: std::time::Duration = std::time::Duration::from_secs(90);
+
+impl Slot {
+    fn new(app_id: AppId) -> Self {
+        Slot { app_id, recent: Default::default(), procs: HashMap::new(), polled: HashMap::new() }
+    }
+
+    fn push(&mut self, event: GameEvent) {
+        self.push_at(event, std::time::Instant::now());
+    }
+
+    fn push_at(&mut self, event: GameEvent, now: std::time::Instant) {
+        self.procs.retain(|_, p| now.saturating_duration_since(p.last_poll) < GONE);
+        for p in self.procs.values_mut() {
+            if p.events.len() < QUEUE_CAP {
+                p.events.push_back(event.clone());
+            }
+            p.notify.notify_one();
+        }
+        // Until the game's first poll everything waits for it, however long
+        // it takes to start (as with the single queue before).
+        if !self.polled.is_empty() {
+            self.recent.retain(|(t, _)| now.saturating_duration_since(*t) < KEEP);
+        }
+        if self.recent.len() < QUEUE_CAP {
+            self.recent.push_back((now, event));
+        }
+    }
+
+    /// This process's queue. A new process starts with the last minute's
+    /// events (all of them before the launch's first poll); one that was
+    /// dropped and polls again, with those that came after its last poll.
+    fn proc(&mut self, pid: u32) -> &mut Proc {
+        self.proc_at(pid, std::time::Instant::now())
+    }
+
+    fn proc_at(&mut self, pid: u32, now: std::time::Instant) -> &mut Proc {
+        let (recent, since, first) = (&self.recent, self.polled.get(&pid).copied(), self.polled.is_empty());
+        let p = self.procs.entry(pid).or_insert_with(|| Proc {
+            events: recent
+                .iter()
+                .filter(|(t, _)| match since {
+                    Some(s) => *t > s,
+                    // A new process: the last minute's (all of them before
+                    // the launch's first poll: nothing was trimmed yet).
+                    None => first || now.saturating_duration_since(*t) < RECENT,
+                })
+                .map(|(_, e)| e.clone())
+                .collect(),
+            notify: Arc::default(),
+            last_poll: now,
+        });
+        p.last_poll = now;
+        self.polled.insert(pid, now);
+        p
+    }
 }
 
 type Tokens = Arc<Mutex<HashMap<String, Slot>>>;
@@ -115,27 +198,21 @@ impl Server {
     /// A new token for a game about to start.
     pub fn register(&self, app_id: AppId) -> String {
         let token = random_hex();
-        self.tokens.lock().unwrap().insert(token.clone(), Slot { app_id, events: Default::default(), notify: Arc::default() });
+        self.tokens.lock().unwrap().insert(token.clone(), Slot::new(app_id));
         token
     }
 
     /// Queue an event for every running copy of `app_id`.
     pub fn push(&self, app_id: AppId, event: GameEvent) {
         for slot in self.tokens.lock().unwrap().values_mut().filter(|s| s.app_id == app_id) {
-            if slot.events.len() < 4096 {
-                slot.events.push_back(event.clone());
-            }
-            slot.notify.notify_one();
+            slot.push(event.clone());
         }
     }
 
     /// Queue an event for one launch only.
     pub fn push_to(&self, token: &str, event: GameEvent) {
         if let Some(slot) = self.tokens.lock().unwrap().get_mut(token) {
-            if slot.events.len() < 4096 {
-                slot.events.push_back(event);
-            }
-            slot.notify.notify_one();
+            slot.push(event);
         }
     }
 
@@ -178,10 +255,7 @@ pub struct Pusher {
 impl Pusher {
     pub fn push(&self, event: GameEvent) {
         if let Some(slot) = self.tokens.lock().unwrap().get_mut(&self.token) {
-            if slot.events.len() < 4096 {
-                slot.events.push_back(event);
-            }
-            slot.notify.notify_one();
+            slot.push(event);
         }
     }
 }
@@ -285,7 +359,7 @@ async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'sta
             let app_id = tokens.lock().unwrap().get(&env.token).map(|s| s.app_id);
             match app_id {
                 None => Reply::Err { message: "unknown launch".into() },
-                Some(_) if matches!(env.req, Request::Poll) => Reply::Events { events: poll(&tokens, &env.token).await },
+                Some(_) if matches!(env.req, Request::Poll) => Reply::Events { events: poll(&tokens, &env.token, env.pid).await },
                 Some(app_id) => {
                     let (rtx, rrx) = oneshot::channel();
                     // Workshop downloads can take long (big levels); the rest answer quickly.
@@ -307,17 +381,19 @@ async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'sta
     }
 }
 
-/// Hand over queued events, waiting up to 20 s for the first one.
-async fn poll(tokens: &Tokens, token: &str) -> Vec<GameEvent> {
+/// Hand over the events queued for this process, waiting up to 20 s for
+/// the first one.
+async fn poll(tokens: &Tokens, token: &str, pid: u32) -> Vec<GameEvent> {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let notify = {
             let mut t = tokens.lock().unwrap();
             let Some(slot) = t.get_mut(token) else { return Vec::new() };
-            if !slot.events.is_empty() {
-                return slot.events.drain(..).collect();
+            let p = slot.proc(pid);
+            if !p.events.is_empty() {
+                return p.events.drain(..).collect();
             }
-            slot.notify.clone()
+            p.notify.clone()
         };
         if tokio::time::timeout_at(deadline, notify.notified()).await.is_err() {
             return Vec::new();
@@ -1477,7 +1553,7 @@ mod tests {
     async fn localhost_port_checks_the_token() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let tokens: Tokens = Arc::default();
-        tokens.lock().unwrap().insert("good".into(), Slot { app_id: 7, events: Default::default(), notify: Arc::default() });
+        tokens.lock().unwrap().insert("good".into(), Slot::new(7));
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (addr, task) = start_tcp(tokens, tx);
         let addr = addr.expect("listening");
@@ -1504,6 +1580,55 @@ mod tests {
     }
 
     #[test]
+    fn every_process_of_a_launch_gets_the_events() {
+        let mut slot = Slot::new(526870);
+        // The launcher polls first, the game itself later: both see the lobby data.
+        slot.proc(100);
+        slot.push(GameEvent::Signal { from: 1, data: Vec::new() });
+        assert_eq!(slot.proc(200).events.len(), 1, "a process that starts later gets the last minute's events");
+        slot.push(GameEvent::Signal { from: 2, data: Vec::new() });
+        assert_eq!(slot.proc(100).events.drain(..).count(), 2);
+        assert_eq!(slot.proc(200).events.drain(..).count(), 2);
+        // A process that stopped polling is dropped.
+        slot.procs.get_mut(&100).unwrap().last_poll -= GONE;
+        slot.push(GameEvent::Signal { from: 3, data: Vec::new() });
+        assert!(!slot.procs.contains_key(&100));
+    }
+
+    #[test]
+    fn a_stuck_process_gets_no_event_twice() {
+        let t0 = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        let mut slot = Slot::new(526870);
+        slot.proc_at(100, t0);
+        slot.push_at(GameEvent::Signal { from: 1, data: Vec::new() }, t0 + s(1));
+        assert_eq!(slot.proc_at(100, t0 + s(2)).events.drain(..).count(), 1);
+        // A 95 s load: the process is dropped, then polls again.
+        slot.push_at(GameEvent::Signal { from: 2, data: Vec::new() }, t0 + s(96));
+        assert!(!slot.procs.contains_key(&100));
+        slot.push_at(GameEvent::Signal { from: 3, data: Vec::new() }, t0 + s(97));
+        let got: Vec<_> = slot.proc_at(100, t0 + s(97)).events.drain(..).collect();
+        assert_eq!(got.len(), 2, "what came since its last poll, not the first event again");
+        // Stuck 100 s: an invite sent 80 s before it polls again isn't lost.
+        slot.push_at(GameEvent::Signal { from: 4, data: Vec::new() }, t0 + s(117));
+        slot.push_at(GameEvent::Signal { from: 5, data: Vec::new() }, t0 + s(190));
+        assert!(!slot.procs.contains_key(&100));
+        assert_eq!(slot.proc_at(100, t0 + s(197)).events.len(), 2);
+        // A new process still gets only the last minute.
+        assert_eq!(slot.proc_at(300, t0 + s(197)).events.len(), 1);
+    }
+
+    #[test]
+    fn events_wait_for_a_game_slow_to_start() {
+        let t0 = std::time::Instant::now();
+        let mut slot = Slot::new(526870);
+        slot.push_at(GameEvent::Signal { from: 1, data: Vec::new() }, t0);
+        slot.push_at(GameEvent::Signal { from: 2, data: Vec::new() }, t0 + std::time::Duration::from_secs(150));
+        // First poll 3 minutes after launch: nothing was dropped.
+        assert_eq!(slot.proc_at(100, t0 + std::time::Duration::from_secs(180)).events.len(), 2);
+    }
+
+    #[test]
     fn push_to_caps_queue_at_4096() {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
@@ -1514,7 +1639,7 @@ mod tests {
         for _ in 0..5000 {
             server.push_to(&token, GameEvent::Signal { from: 1, data: Vec::new() });
         }
-        let queued = server.tokens.lock().unwrap().get(&token).unwrap().events.len();
+        let queued = server.tokens.lock().unwrap().get(&token).unwrap().recent.len();
         assert_eq!(queued, 4096, "push_to must cap queued events at 4096");
 
         let rt2 = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

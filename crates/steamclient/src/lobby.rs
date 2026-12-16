@@ -303,6 +303,7 @@ pub fn member_name(id: u64) -> Option<String> {
 extern "C" fn get_data(_t: This, lobby: u64, key: *const c_char) -> *const c_char {
     let k = unsafe { text(key) };
     let v = lobbies().known.get(&lobby).and_then(|x| find(&x.data, &k).cloned()).unwrap_or_default();
+    crate::log!("lobby {lobby}: game reads {k:?} = {} byte(s)", v.len());
     lock().intern(&v)
 }
 
@@ -419,6 +420,7 @@ extern "C" fn request_data(_t: This, lobby: u64) -> bool {
     if lobby == 0 {
         return false;
     }
+    crate::log!("lobby {lobby}: data requested");
     std::thread::spawn(move || crate::ipc::request(Request::LobbyRefresh { lobby }));
     true
 }
@@ -516,6 +518,7 @@ fn apply(e: GameEvent) {
     match e {
         GameEvent::LobbyData(new) => {
             let id = new.id;
+            crate::log!("lobby {id}: data from Steam, {} key(s), {} member(s)", new.data.len(), new.members.len());
             let mut changed_members = Vec::new();
             {
                 let mut l = lobbies();
@@ -595,6 +598,7 @@ fn apply(e: GameEvent) {
         GameEvent::Rendezvous { from, data } => crate::sns::rendezvous(from, &data),
         GameEvent::GsRendezvous { from, data } => crate::sns::server_rendezvous(from, &data),
         GameEvent::GsStatus { connected, eresult, steam_id, public_ip } => crate::gameserver::on_status(connected, eresult, steam_id, public_ip),
+        GameEvent::FriendChanged(friend) => crate::ifaces::friend_changed(friend),
         GameEvent::JoinRequested { lobby, friend, connect } => {
             crate::log!("join requested: lobby {lobby}, connect {connect:?}");
             if lobby != 0 {
