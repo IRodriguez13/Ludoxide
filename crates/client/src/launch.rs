@@ -698,6 +698,66 @@ pub fn swap_loaded(token: &str) {
     swap_loaded_registry(token);
 }
 
+/// The first process of a launch to load our DLL may only be a launcher:
+/// Satisfactory's FactoryGameSteam.exe loads it at once, then starts
+/// FactoryGameSteam-Win64-Shipping.exe, whose steam_api reads the registry
+/// again seconds later and found Valve's DLL (SteamAPI_Init failed, the game
+/// loaded forever). So the DLL path stays until no process of the launch
+/// has connected for `LOADED_GRACE`, or for `NEXT_GRACE` once a second one
+/// has (the launcher's game: it stays a little in case that one starts
+/// another). Kept short: while it stays, a game started from Valve's Steam
+/// would load our DLL too.
+pub const LOADED_GRACE: Duration = Duration::from_secs(20);
+/// See [`LOADED_GRACE`].
+pub const NEXT_GRACE: Duration = Duration::from_secs(8);
+
+/// Each launch's last hello and the processes that said it.
+struct Hello {
+    token: String,
+    at: Instant,
+    pids: Vec<u32>,
+}
+
+static HELLOS: Mutex<Vec<Hello>> = Mutex::new(Vec::new());
+
+/// Process `pid` of this launch loaded our DLL: call `swap_settle` after
+/// `NEXT_GRACE` and after `LOADED_GRACE`.
+pub fn swap_hello(token: &str, pid: u32) {
+    mark_hello(&mut HELLOS.lock().unwrap(), token, pid, Instant::now());
+}
+
+/// After a hello: put the DLL path back, unless another process of the
+/// launch connected since (its own settle comes later).
+pub fn swap_settle(token: &str) {
+    if settle_due(&mut HELLOS.lock().unwrap(), token, Instant::now()) {
+        swap_loaded(token);
+    }
+}
+
+fn mark_hello(hellos: &mut Vec<Hello>, token: &str, pid: u32, now: Instant) {
+    let Some(h) = hellos.iter_mut().find(|h| h.token == token) else {
+        hellos.push(Hello { token: token.to_string(), at: now, pids: vec![pid] });
+        return;
+    };
+    h.at = now;
+    if !h.pids.contains(&pid) {
+        h.pids.push(pid);
+    }
+}
+
+/// True (and forgets the launch) once its last hello is old enough:
+/// `NEXT_GRACE` when a second process has connected, else `LOADED_GRACE`.
+fn settle_due(hellos: &mut Vec<Hello>, token: &str, now: Instant) -> bool {
+    let grace = |h: &Hello| if h.pids.len() >= 2 { NEXT_GRACE } else { LOADED_GRACE };
+    match hellos.iter().position(|h| h.token == token) {
+        Some(i) if now.saturating_duration_since(hellos[i].at) >= grace(&hellos[i]) => {
+            hellos.swap_remove(i);
+            true
+        }
+        _ => false,
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn swap_loaded_registry(token: &str) {
     let mut swap = SWAP.lock().unwrap();
@@ -710,6 +770,7 @@ fn swap_loaded_registry(token: &str) {
 
 /// One of our games closed.
 pub fn swap_exited(token: &str) {
+    HELLOS.lock().unwrap().retain(|h| h.token != token);
     #[cfg(target_os = "macos")]
     crate::ipctool::exited(token);
     #[cfg(not(target_os = "macos"))]
@@ -1488,6 +1549,27 @@ mod steam_drm_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_dll_while_a_launchers_game_starts() {
+        let (t0, s) = (Instant::now(), Duration::from_secs);
+        let mut hellos = Vec::new();
+        // FactoryGameSteam.exe connects, the game itself 8 s later: settled
+        // shortly after the game's hello, not the whole grace.
+        mark_hello(&mut hellos, "a", 1, t0);
+        mark_hello(&mut hellos, "a", 1, t0 + s(2));
+        mark_hello(&mut hellos, "a", 2, t0 + s(8));
+        assert!(!settle_due(&mut hellos, "a", t0 + s(8) + NEXT_GRACE - s(1)));
+        // A third process right after the second keeps it.
+        mark_hello(&mut hellos, "a", 3, t0 + s(12));
+        assert!(!settle_due(&mut hellos, "a", t0 + s(8) + NEXT_GRACE));
+        assert!(settle_due(&mut hellos, "a", t0 + s(12) + NEXT_GRACE));
+        assert!(!settle_due(&mut hellos, "a", t0 + s(100)), "settled once");
+        // A game on its own: settled after the whole grace.
+        mark_hello(&mut hellos, "b", 4, t0);
+        assert!(!settle_due(&mut hellos, "b", t0 + LOADED_GRACE - s(1)));
+        assert!(settle_due(&mut hellos, "b", t0 + LOADED_GRACE));
+    }
 
     #[cfg(not(windows))]
     #[test]

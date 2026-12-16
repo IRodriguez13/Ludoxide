@@ -3097,7 +3097,7 @@ impl Online {
         match req {
             Request::Hello if self.link != Link::Online => {
                 tracing::info!("game {app_id} (pid {pid}) connected to SteamInRust's steamclient (offline)");
-                launch::swap_loaded(&token);
+                dll_loaded(&token, pid);
                 let mut session = self.ipc_session(app_id);
                 session.stats = offline::offline_view(&offline::load_stats(me, app_id));
                 let _ = reply.send(Reply::Hello(Box::new(session)));
@@ -3114,7 +3114,7 @@ impl Online {
             }
             Request::Hello => {
                 tracing::info!("game {app_id} (pid {pid}) connected to SteamInRust's steamclient");
-                launch::swap_loaded(&token);
+                dll_loaded(&token, pid);
                 let session = self.ipc_session(app_id);
                 let language = session.game_language.clone();
                 tokio::spawn(async move {
@@ -3858,6 +3858,20 @@ async fn sync_installed(conn: Connection, me: SteamId, cell: u32, root: Option<s
     let Some(library) = library else { return };
     let result = crate::workshop::sync(&conn, me, app_id, &library, cell, items).await;
     sink(Event::WorkshopSync { app_id, result });
+}
+
+/// A process of a launch loaded our steamclient: the DLL path goes back
+/// once none has for `launch::LOADED_GRACE`, or `launch::NEXT_GRACE` after
+/// a second one (a launcher's game).
+fn dll_loaded(token: &str, pid: u32) {
+    launch::swap_hello(token, pid);
+    let token = token.to_string();
+    tokio::spawn(async move {
+        tokio::time::sleep(launch::NEXT_GRACE).await;
+        launch::swap_settle(&token);
+        tokio::time::sleep(launch::LOADED_GRACE - launch::NEXT_GRACE).await;
+        launch::swap_settle(&token);
+    });
 }
 
 /// "+connect_lobby <id>" in a connect string or command line → the lobby.
