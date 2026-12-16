@@ -470,7 +470,7 @@ impl Extension for Library {
                         ctx.act(extensions::Action::ReloadLocal);
                         self.shortcut_for_finished(ctx, *app_id);
                     }
-                    Err(e) => ctx.toast(t!("Download failed: {error}", error = e)),
+                    Err(e) => ctx.toast(t!("Download failed: {error}", error = i18n::tr_dyn(e))),
                 }
             }
         }
@@ -1560,6 +1560,11 @@ impl Library {
                         if !dlg.libraries.iter().any(|l| local::same_path(l, &p)) {
                             dlg.libraries.push(p.clone());
                         }
+                        let folder = ctx.state.apps.as_ref().and_then(|a| a.get(&id)).map(|o| if o.install_dir.is_empty() { o.name.clone() } else { o.install_dir.clone() });
+                        dlg.read_only.retain(|l| !local::same_path(l, &p));
+                        if !InstallDialog::writable(&p, folder.as_deref(), true) {
+                            dlg.read_only.push(p.clone());
+                        }
                         dlg.library = p;
                     }
                 }
@@ -1584,10 +1589,15 @@ impl Library {
                 let os = client::download::os_name(if dlg.os.is_empty() { model::THIS_OS } else { &dlg.os });
                 ui.label(w::body_m(t, format!("{}  {}", icons::WARNING, t!("Steam has no {os} files of this game for your account, so nothing would be installed.", os = os)), t.danger));
             }
+            // The download would finish but the game never show as installed.
+            let read_only = dlg.read_only.contains(&dlg.library);
+            if read_only {
+                ui.label(w::body_m(t, format!("{}  {}", icons::WARNING, i18n::tr_dyn(client::download::LIBRARY_READ_ONLY)), t.danger));
+            }
             ui.add_space(6.0);
             w::check(ui, t, &mut dlg.desktop, t!("Create a desktop shortcut"));
             ui.add_space(14.0);
-            let empty = dlg.empty();
+            let empty = dlg.empty() || read_only;
             ui.horizontal(|ui| {
                 // Nothing would be downloaded: the game would show as
                 // installed but not start.
@@ -1930,6 +1940,19 @@ fn fs4_free(path: &std::path::Path) -> Option<u64> {
     fs4::available_space(path).ok()
 }
 
+/// How long a library write check holds.
+const WRITE_CHECK_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The last write check of each (library, game folder).
+struct WriteCheck {
+    at: std::time::Instant,
+    ok: bool,
+    running: bool,
+}
+
+type WriteChecks = HashMap<(std::path::PathBuf, Option<String>), WriteCheck>;
+static WRITE_CHECKS: std::sync::LazyLock<std::sync::Mutex<WriteChecks>> = std::sync::LazyLock::new(Default::default);
+
 pub(crate) struct InstallDialog {
     app: AppId,
     libraries: Vec<std::path::PathBuf>,
@@ -1944,10 +1967,20 @@ pub(crate) struct InstallDialog {
     os: String,
     /// No choice, and the usual version has no files for this account.
     empty: bool,
+    /// Library folders this Windows account can't write to (see
+    /// [`client::download::LIBRARY_READ_ONLY`]).
+    read_only: Vec<std::path::PathBuf>,
 }
 
 impl InstallDialog {
+    /// The window opened by a click: library folders are checked now.
     pub(crate) fn new(app: AppId, ctx: &Ctx) -> Self {
+        Self::build(app, ctx, true)
+    }
+
+    /// `fresh`: check the folders now, else a check of the last
+    /// `WRITE_CHECK_FOR` will do (Big Picture's page builds it every frame).
+    fn build(app: AppId, ctx: &Ctx, fresh: bool) -> Self {
         let mut libraries = ctx.local.libraries.clone();
         if libraries.is_empty() {
             // No Steam here: offer Steam's usual folder, like its installer
@@ -1971,9 +2004,54 @@ impl InstallDialog {
         // the one with the most free space.
         let folder = ctx.state.apps.as_ref().and_then(|a| a.get(&app)).map(|o| if o.install_dir.is_empty() { o.name.clone() } else { o.install_dir.clone() });
         let has_files = |l: &std::path::PathBuf| folder.as_deref().filter(|f| local::is_valid_folder_name(f)).is_some_and(|f| l.join("steamapps").join("common").join(f).is_dir());
-        let library = libraries.iter().find(|l| has_files(l)).or_else(|| libraries.iter().max_by_key(|l| fs4_free(l).unwrap_or(0))).cloned().unwrap_or_default();
+        let read_only: Vec<std::path::PathBuf> = libraries.iter().filter(|l| !Self::writable(l, folder.as_deref(), fresh)).cloned().collect();
+        let library = Self::pick_library(&libraries, &read_only, has_files, |l| fs4_free(l).unwrap_or(0));
         let (versions, os, empty) = ctx.state.apps.as_ref().and_then(|a| Some((a, a.get(&app)?))).map(|(all, o)| Self::versions(o, all)).unwrap_or_default();
-        Self { app, libraries, library, size, desktop: true, versions, os, empty }
+        Self { app, libraries, library, size, desktop: true, versions, os, empty, read_only }
+    }
+
+    /// Can this account install the game (folder `folder`) into `lib`?
+    /// Creates nothing. `fresh`: checked now (a window opened by a click).
+    /// Else the answer is kept for `WRITE_CHECK_FOR`, as Big Picture's
+    /// install page asks every frame: an old answer is given while a new one
+    /// is checked in the background, and only the very first check waits.
+    fn writable(lib: &std::path::Path, folder: Option<&str>, fresh: bool) -> bool {
+        let key = (lib.to_path_buf(), folder.map(str::to_string));
+        let check = move || {
+            let common = key.0.join("steamapps").join("common");
+            let dir = key.1.as_deref().filter(|f| local::is_valid_folder_name(f)).map(|f| common.join(f)).unwrap_or(common);
+            let ok = client::download::could_install_into(&key.0, &dir);
+            WRITE_CHECKS.lock().unwrap().insert(key, WriteCheck { at: std::time::Instant::now(), ok, running: false });
+            ok
+        };
+        if fresh {
+            return check();
+        }
+        let mut checks = WRITE_CHECKS.lock().unwrap();
+        match checks.get_mut(&(lib.to_path_buf(), folder.map(str::to_string))) {
+            Some(c) if c.at.elapsed() < WRITE_CHECK_FOR || c.running => c.ok,
+            Some(c) => {
+                c.running = true;
+                let ok = c.ok;
+                drop(checks);
+                std::thread::spawn(check);
+                ok
+            }
+            None => {
+                drop(checks);
+                check()
+            }
+        }
+    }
+
+    /// The library an install goes to by default: one that already has the
+    /// game's folder (files left by an earlier install: installing there
+    /// checks and keeps them), else the one with the most free space. Folders
+    /// this account can't write to only when there's no other.
+    fn pick_library(libraries: &[std::path::PathBuf], read_only: &[std::path::PathBuf], has_files: impl Fn(&std::path::PathBuf) -> bool, free: impl Fn(&std::path::PathBuf) -> u64) -> std::path::PathBuf {
+        let ok: Vec<&std::path::PathBuf> = libraries.iter().filter(|l| !read_only.contains(l)).collect();
+        let pool: Vec<&std::path::PathBuf> = if ok.is_empty() { libraries.iter().collect() } else { ok };
+        pool.iter().find(|l| has_files(l)).or_else(|| pool.iter().max_by_key(|l| free(l))).map(|l| (*l).clone()).unwrap_or_default()
     }
 
     /// The version choice for `o`: (versions with sizes, the default, is the
@@ -2011,6 +2089,28 @@ impl InstallDialog {
     }
 }
 
+
+#[cfg(test)]
+mod install_library_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn installs_go_to_a_library_this_account_can_write() {
+        let (c, d) = (PathBuf::from("C:/Steam"), PathBuf::from("D:/SteamLibrary"));
+        let libs = vec![c.clone(), d.clone()];
+        let free = |l: &PathBuf| if *l == d { 900 } else { 100 };
+        // D has more room, but only administrators can write there.
+        assert_eq!(InstallDialog::pick_library(&libs, std::slice::from_ref(&d), |_| false, free), c);
+        // Even when it has the game's files.
+        assert_eq!(InstallDialog::pick_library(&libs, std::slice::from_ref(&d), |l| *l == d, free), c);
+        // Both writable: as before (the files, else the most room).
+        assert_eq!(InstallDialog::pick_library(&libs, &[], |_| false, free), d);
+        assert_eq!(InstallDialog::pick_library(&libs, &[], |l| *l == c, free), c);
+        // None writable: still a choice (the window says why it can't go on).
+        assert_eq!(InstallDialog::pick_library(&libs, &libs, |_| false, free), d);
+    }
+}
 
 #[cfg(test)]
 mod collection_sync_tests {
@@ -2096,7 +2196,7 @@ pub(crate) struct InstallPlan {
 
 impl Library {
     pub(crate) fn install_plan(&self, ctx: &Ctx, id: AppId) -> InstallPlan {
-        let d = InstallDialog::new(id, ctx);
+        let d = InstallDialog::build(id, ctx, false);
         let libraries = d.libraries.iter().map(|l| (l.clone(), fs4_free(l).unwrap_or(0))).collect();
         InstallPlan { libraries, default: d.library, size: d.size, versions: d.versions, os: d.os, empty: d.empty }
     }

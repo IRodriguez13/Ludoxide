@@ -94,6 +94,66 @@ pub fn version_size(os: &str, app: &OwnedApp, owned: &HashSet<AppId>, branch: &s
 /// for this account, and the game would show as installed but not start.
 pub const EMPTY_VERSION: &str = "Steam has no files of this version of the game for your account. If it has a Windows version, install that one through Steam Play.";
 
+/// The library folder is read-only for this Windows account (Steam's own
+/// background service can still write there, SteamInRust can't). Checked
+/// before downloading: otherwise the whole game downloads and then never
+/// shows as installed, because its app manifest can't be written.
+pub const LIBRARY_READ_ONLY: &str = "SteamInRust can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one.";
+
+/// Can this account write what an install of `dir` (a game folder inside
+/// `<library>/steamapps/common`) needs: the app manifest in `steamapps` and
+/// the game's files (its folder, or `common` to create it)?
+pub fn can_install_into(library: &Path, dir: &Path) -> bool {
+    let apps = library.join("steamapps");
+    let common = apps.join("common");
+    if std::fs::create_dir_all(&common).is_err() {
+        return false;
+    }
+    let files = if dir.is_dir() { dir } else { common.as_path() };
+    can_write_in(&apps) && can_write_in(files)
+}
+
+/// The same answer as [`can_install_into`], without creating any folder:
+/// for a window that only shows the choice. A folder that isn't there yet
+/// needs the nearest one that is there writable (where `create_dir_all`
+/// would start).
+pub fn could_install_into(library: &Path, dir: &Path) -> bool {
+    let apps = library.join("steamapps");
+    if !apps.is_dir() {
+        return apps.ancestors().skip(1).find(|a| a.is_dir()).is_some_and(can_write_in);
+    }
+    let common = apps.join("common");
+    let files = if dir.is_dir() {
+        dir
+    } else if common.is_dir() {
+        common.as_path()
+    } else {
+        apps.as_path()
+    };
+    can_write_in(&apps) && (files == apps.as_path() || can_write_in(files))
+}
+
+/// Create and remove a small file in `dir`.
+fn can_write_in(dir: &Path) -> bool {
+    // A name already taken (left by a run that was killed) proves nothing
+    // about writing today: try the next one.
+    for n in 0..8 {
+        let probe = dir.join(format!(".sirwrite-{}-{n}", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+            Ok(f) => {
+                drop(f);
+                let _ = std::fs::remove_file(&probe);
+                return true;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&probe);
+            }
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
 /// How the player knows a system.
 pub fn os_name(os: &str) -> &'static str {
     match os {
@@ -221,6 +281,10 @@ pub async fn run(
     let folder = install_folder_name(&app)?;
     let common = req.library.join("steamapps").join("common");
     let dir = depot::install::resolve_inside(&common, &folder).map_err(|e| e.to_string())?;
+    if !can_install_into(&req.library, &dir) {
+        tracing::warn!("can't write to {}: refusing to download {}", req.library.display(), app.app_id);
+        return Err(LIBRARY_READ_ONLY.into());
+    }
     let old = installed_manifests(&req);
     let on_disk: HashSet<u32> = old.iter().map(|(d, _)| *d).collect();
     let os = target_os(&req);
@@ -722,6 +786,56 @@ fn write_app_manifest(req: &InstallRequest, app: &OwnedApp, install_dir: &str, d
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_the_library_can_be_written_before_downloading() {
+        let lib = std::env::temp_dir().join(format!("sir-writable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lib);
+        std::fs::create_dir_all(&lib).unwrap();
+        let game = lib.join("steamapps").join("common").join("Game");
+        // A new library: its folders are made, nothing is left behind.
+        assert!(can_install_into(&lib, &game));
+        let left: Vec<_> = std::fs::read_dir(lib.join("steamapps")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("common")]);
+        // An update writes into the game's own folder.
+        std::fs::create_dir_all(&game).unwrap();
+        assert!(can_install_into(&lib, &game));
+        assert_eq!(std::fs::read_dir(&game).unwrap().count(), 0);
+        // A "library" that can't hold folders.
+        let file = lib.join("not-a-folder");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!can_install_into(&file, &file.join("steamapps").join("common").join("Game")));
+        std::fs::remove_dir_all(&lib).unwrap();
+    }
+
+    #[test]
+    fn looking_at_a_library_creates_nothing() {
+        let lib = std::env::temp_dir().join(format!("sir-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lib);
+        std::fs::create_dir_all(&lib).unwrap();
+        let game = lib.join("steamapps").join("common").join("Game");
+        assert!(could_install_into(&lib, &game));
+        assert_eq!(std::fs::read_dir(&lib).unwrap().count(), 0, "no steamapps made, no probe left");
+        std::fs::create_dir_all(lib.join("steamapps")).unwrap();
+        assert!(could_install_into(&lib, &game));
+        assert_eq!(std::fs::read_dir(lib.join("steamapps")).unwrap().count(), 0);
+        // A library folder not made yet: it can be, like the download would.
+        let new_lib = lib.join("new").join("Library");
+        assert!(could_install_into(&new_lib, &new_lib.join("steamapps").join("common").join("Game")));
+        assert!(!lib.join("new").exists(), "and it wasn't made");
+        std::fs::remove_dir_all(&lib).unwrap();
+    }
+
+    /// A real library folder this account can't write to (Windows ACLs
+    /// can't be set up portably in a test): run with
+    /// `SIR_READ_ONLY_LIBRARY=D:\SteamLibrary cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn refuses_a_read_only_library() {
+        let Some(lib) = std::env::var_os("SIR_READ_ONLY_LIBRARY").map(PathBuf::from) else { return };
+        assert!(!can_install_into(&lib, &lib.join("steamapps").join("common").join("SirProbeGame")));
+        assert!(!could_install_into(&lib, &lib.join("steamapps").join("common").join("SirProbeGame")));
+    }
 
     /// PLA_TOON (891220), as Steam lists it: the Mac version's own depot is
     /// empty and its files come only with the Supporter Edition DLC.

@@ -3386,6 +3386,7 @@
 "Version" = "版本"
 "Windows (Steam Play)" = "Windows（Steam Play）"
 "Steam has no files of this version of the game for your account. If it has a Windows version, install that one through Steam Play." = "Steam 没有为你的账户提供该游戏此版本的文件。如果游戏有 Windows 版本，请通过 Steam Play 安装该版本。"
+"SteamInRust can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one." = "SteamInRust 无法写入此库文件夹（只有管理员可以修改它），因此游戏会下载完成却始终不显示为已安装。请将其安装到其他文件夹，或为你的 Windows 帐户授予此文件夹的写入权限。"
 "Steam has no {os} files of this game for your account, so nothing would be installed." = "Steam 没有为你的账户提供此游戏的 {os} 文件，因此不会安装任何内容。"
 
 # --- Plugin permissions ---

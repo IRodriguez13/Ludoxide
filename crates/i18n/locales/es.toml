@@ -3386,6 +3386,7 @@
 "Version" = "Versión"
 "Windows (Steam Play)" = "Windows (Steam Play)"
 "Steam has no files of this version of the game for your account. If it has a Windows version, install that one through Steam Play." = "Steam no tiene archivos de esta versión del juego para tu cuenta. Si tiene versión para Windows, instala esa con Steam Play."
+"SteamInRust can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one." = "SteamInRust no puede escribir en esta carpeta de biblioteca (solo los administradores pueden cambiarla), así que el juego se descargaría pero nunca aparecería como instalado. Instálalo en otra carpeta o da a tu cuenta de Windows permiso de escritura en esta."
 "Steam has no {os} files of this game for your account, so nothing would be installed." = "Steam no tiene archivos de {os} de este juego para tu cuenta, así que no se instalaría nada."
 
 # --- Plugin permissions ---
