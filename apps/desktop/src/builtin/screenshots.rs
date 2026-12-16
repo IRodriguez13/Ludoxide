@@ -67,7 +67,7 @@ impl egui::load::BytesLoader for ShotLoader {
     }
 }
 
-fn uri(p: &Path) -> String {
+pub(super) fn uri(p: &Path) -> String {
     format!("{SCHEME}{}", p.display())
 }
 
@@ -366,6 +366,7 @@ impl Screenshots {
         if let Some(slot) = &self.loading {
             let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(list) = done {
+                tracing::info!("screenshots: {} on this PC (game filter {:?})", list.len(), self.game);
                 self.local = list;
                 self.loading = None;
                 let keys: BTreeSet<String> = merge(&self.local, &self.uploaded, false).iter().map(Item::key).collect();
@@ -375,9 +376,11 @@ impl Screenshots {
         if self.stale && self.loading.is_none() {
             self.stale = false;
             let Some((root, account)) = place else {
+                tracing::info!("screenshots: no Steam folder or account; nothing to read");
                 self.local.clear();
                 return;
             };
+            tracing::info!("screenshots: reading account {account} from {}", root.display());
             let slot: Slot<Vec<Shot>> = Arc::new(Mutex::new(None));
             self.loading = Some(slot.clone());
             let repaint = egui_ctx.clone();
@@ -440,7 +443,7 @@ impl Screenshots {
                     ui.add_space(t.spacing.xl);
                     ui.vertical_centered(|ui| ui.spinner());
                 } else {
-                    w::empty(ui, t, icons::CAMERA, t!("No screenshots here yet"), t!("Press F12 in a game to take one."));
+                    w::empty(ui, t, icons::CAMERA, t!("No screenshots here yet"), t!("Press your screenshot key in a game to take one."));
                 }
                 return;
             }

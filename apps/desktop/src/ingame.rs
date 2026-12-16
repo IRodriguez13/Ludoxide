@@ -47,6 +47,11 @@ impl Session {
         egui_extras::install_image_loaders(&ctx);
         ui::install_fonts(&ctx);
         crate::image_cache::ImageCache::install(&ctx, rt.handle().clone());
+        // The overlay draws the same pages as the main window, so it needs the
+        // same picture loaders: the sized one the widgets ask for, and the
+        // texture cache that keeps their pictures apart.
+        crate::sized_images::SizedLoader::install(&ctx);
+        crate::texture_cache::TextureCache::install(&ctx);
         theme.apply(&ctx);
         no_animations(&ctx);
         let wake_at: Arc<Mutex<Option<Instant>>> = Arc::default();

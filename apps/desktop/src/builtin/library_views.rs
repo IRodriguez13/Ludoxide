@@ -781,10 +781,52 @@ impl Library {
                     self.cards(ui, t, ctx, id, installed.as_ref(), owned.as_ref());
                     self.activity(ui, t, id);
                 }
+                self.screenshots_section(ui, t, ctx, id);
                 ui.add_space(t.spacing.xl * 2.0);
             });
         });
         self.dialogs(ui, t, ctx, id, &name, installed.as_ref());
+    }
+
+    /// This game's screenshots on this PC, newest first, with the way to the
+    /// manager. Nothing drawn when it has none.
+    fn screenshots_section(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, id: AppId) {
+        if ctx.local.steam_root.as_os_str().is_empty() || ctx.state.steam_id == 0 {
+            return;
+        }
+        let account = model::account_id(ctx.state.steam_id);
+        let shots = local::screenshots::list_game(&ctx.local.steam_root, account, u64::from(id));
+        if shots.is_empty() {
+            return;
+        }
+        ui.add_space(t.spacing.xl);
+        ui.horizontal(|ui| {
+            ui.label(w::heading_s(t, t!("Screenshots"), t.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if w::button(ui, t, None, t!("View all"), w::Kind::Ghost, w::Size::Sm).clicked() {
+                    ctx.navigate(crate::builtin::screenshots::PAGE, Some(id.to_string()));
+                }
+            });
+        });
+        ui.add_space(t.spacing.md);
+        let n = shots.len().min(6);
+        let gap = t.spacing.md;
+        let tile_w = ((ui.available_width() - gap * (n.saturating_sub(1)) as f32) / n as f32).clamp(120.0, 360.0);
+        let tile_h = (tile_w * 9.0 / 16.0).round();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for s in shots.iter().take(n) {
+                let (rect, r) = ui.allocate_exact_size(vec2(tile_w, tile_h), Sense::click());
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                let url = crate::builtin::screenshots::uri(s.thumbnail.as_ref().unwrap_or(&s.path));
+                w::image_or_skeleton(ui, t, rect, &url, t.corner_small());
+                if r.clicked() {
+                    ctx.navigate(crate::builtin::screenshots::PAGE, Some(format!("view:{}/{}", s.game, s.name)));
+                }
+            }
+        });
     }
 
     /// The name, the main button, the facts and the buttons at the right.

@@ -43,6 +43,36 @@ static NEW: Mutex<Vec<Conn>> = Mutex::new(Vec::new());
 type Waker = Arc<dyn Fn() + Send + Sync>;
 static WAKER: OnceLock<Waker> = OnceLock::new();
 
+/// The shortcut that opens the overlay in a game, as the app has it
+/// (`"shift+Tab"`). The game's steamclient listens for it inside the game
+/// (see `steamclient::overlay::input`); `None` keeps Steam's Shift+Tab.
+static HOTKEY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Remember the overlay's shortcut for the next launch.
+pub fn set_hotkey(spec: &str) {
+    *HOTKEY.lock().unwrap_or_else(|e| e.into_inner()) = Some(spec.to_string());
+}
+
+/// The shortcut a launch should hand to the game's steamclient.
+pub fn hotkey() -> Option<String> {
+    HOTKEY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The key that takes a screenshot in a game, as the app has it (`"F12"`).
+/// The game's steamclient reads it inside the game (see
+/// `steamclient::overlay::input`); `None` keeps Steam's F12.
+static SCREENSHOT_HOTKEY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Remember the screenshot key for the next launch.
+pub fn set_screenshot_hotkey(spec: &str) {
+    *SCREENSHOT_HOTKEY.lock().unwrap_or_else(|e| e.into_inner()) = Some(spec.to_string());
+}
+
+/// The screenshot key a launch should hand to the game's steamclient.
+pub fn screenshot_hotkey() -> Option<String> {
+    SCREENSHOT_HOTKEY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Called whenever a game connects or sends input (the UI repaints).
 pub fn set_waker(f: impl Fn() + Send + Sync + 'static) {
     let _ = WAKER.set(Arc::new(f));

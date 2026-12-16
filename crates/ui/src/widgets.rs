@@ -4,9 +4,10 @@
 //! from these and theme values only, so a theme restyles everything.
 
 use crate::Theme;
+use std::collections::HashMap;
 use crate::theme::{Component, Interact, Look, ResolvedFill, Fit, TextStyle, Weight, bold, medium, semibold};
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rect, Response, RichText, Sense,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Margin, Rect, Response, RichText, Sense,
     Stroke, StrokeKind, Ui, Vec2, load::TexturePoll, pos2, vec2,
 };
 
@@ -977,6 +978,12 @@ pub fn toggle_chip(ui: &mut Ui, t: &Theme, label: &str, on: &mut bool) -> Respon
     r
 }
 
+/// The width a [`pill`] needs for this label, so a caller can reserve room
+/// for it in a fixed-width row.
+pub fn pill_width(ui: &Ui, text_: &str) -> f32 {
+    ui.painter().layout_no_wrap(text_.to_string(), font_semibold(11.0), Color32::PLACEHOLDER).size().x + 14.0
+}
+
 /// Small non-interactive label pill.
 pub fn pill(ui: &mut Ui, text_: &str, fg: Color32, bg: Color32) {
     let galley = ui.painter().layout_no_wrap(text_.to_string(), font_semibold(11.0), fg);
@@ -1319,8 +1326,22 @@ pub fn avatar(ui: &mut Ui, t: &Theme, url: &str, size: f32, status: Option<Color
         return resp;
     }
     let radius = CornerRadius::same((size / 2.0) as u8);
-    if !paint_cover(ui, rect, url, radius) {
-        ui.painter().circle_filled(rect.center(), size / 2.0, t.surface_hover);
+    match avatar_texture(ui.ctx(), url, size) {
+        Some(handle) => {
+            let tex = handle.size_vec2();
+            let (ta, ra) = (tex.x / tex.y, rect.width() / rect.height());
+            let uv = if ta > ra {
+                let w = ra / ta;
+                Rect::from_min_max(pos2((1.0 - w) / 2.0, 0.0), pos2((1.0 + w) / 2.0, 1.0))
+            } else {
+                let h = ta / ra;
+                Rect::from_min_max(pos2(0.0, (1.0 - h) / 2.0), pos2(1.0, (1.0 + h) / 2.0))
+            };
+            egui::Image::from_texture(egui::load::SizedTexture::from_handle(&handle)).uv(uv).corner_radius(radius).paint_at(ui, rect);
+        }
+        None => {
+            ui.painter().circle_filled(rect.center(), size / 2.0, t.surface_hover);
+        }
     }
     if let Some(c) = status {
         let r = (size * 0.14).max(4.0);
@@ -1329,6 +1350,29 @@ pub fn avatar(ui: &mut Ui, t: &Theme, url: &str, size: f32, status: Option<Color
         ui.painter().circle_filled(center, r, c);
     }
     resp
+}
+
+/// Avatars kept for the whole run, in the context that drew them. Their
+/// texture ids must never be recycled for another picture: egui hands out the
+/// id of a dropped texture again, and a game's banner once ended up drawn
+/// inside an avatar. Each context (window, overlay) keeps its own, because a
+/// texture id only means something in the one that made it.
+fn avatar_texture(ctx: &egui::Context, url: &str, size: f32) -> Option<egui::TextureHandle> {
+    let id = Id::unique("sir-avatars");
+    if let Some(handle) = ctx.data_mut(|d| d.get_temp::<HashMap<String, egui::TextureHandle>>(id)).and_then(|m| m.get(url).cloned()) {
+        return Some(handle);
+    }
+    let px = (size * ctx.pixels_per_point()).max(16.0).round() as u32;
+    let hint = egui::load::SizeHint::Size { width: px, height: px, maintain_aspect_ratio: false };
+    let image = match ctx.try_load_image(url, hint) {
+        Ok(egui::load::ImagePoll::Ready { image }) => image,
+        _ => return None,
+    };
+    let handle = ctx.load_texture(url, image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<HashMap<String, egui::TextureHandle>>(id).insert(url.to_string(), handle.clone());
+    });
+    Some(handle)
 }
 
 // ---------- games ----------

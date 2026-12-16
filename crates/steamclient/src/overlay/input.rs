@@ -1,8 +1,10 @@
 //! Keyboard and mouse for the in-game overlay.
 //!
-//! We subclass the game's window (the swap chain's output window): Shift+Tab
-//! toggles the overlay, and while it's open the window's mouse, keyboard and
-//! raw-input messages go to the app instead of the game.
+//! We subclass the game's window (the swap chain's output window): the
+//! overlay's shortcut (Shift+Tab by default) toggles the overlay and the
+//! screenshot key (F12 by default) takes a screenshot, and while it's open
+//! the window's mouse, keyboard and raw-input messages go to the app instead
+//! of the game.
 //!
 //! Games also lock and hide the cursor (ClipCursor, SetCursorPos, ShowCursor,
 //! SetCursor) and read input outside the window procedure (GetRawInputData,
@@ -28,8 +30,8 @@ static REAL_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 static MSG_CAPTURE: AtomicU32 = AtomicU32::new(0);
 static BB_W: AtomicU32 = AtomicU32::new(0);
 static BB_H: AtomicU32 = AtomicU32::new(0);
-/// Swallow the WM_CHAR '\t' that follows our Shift+Tab.
-static EAT_TAB_CHAR: AtomicBool = AtomicBool::new(false);
+/// Swallow the WM_CHAR that follows the shortcut key we took.
+static EAT_CHAR: AtomicBool = AtomicBool::new(false);
 /// A UTF-16 high surrogate waiting for its pair.
 static HIGH_SURROGATE: AtomicU32 = AtomicU32::new(0);
 /// ShowCursor(TRUE) calls we made to show the cursor, undone on close.
@@ -40,6 +42,206 @@ static GAME_SHOW_DELTA: AtomicI32 = AtomicI32::new(0);
 static SAVED_CLIP: std::sync::Mutex<Option<RECT>> = std::sync::Mutex::new(None);
 /// Cursor position the game sees while the overlay is open.
 static FROZEN: std::sync::Mutex<Option<POINT>> = std::sync::Mutex::new(None);
+
+/// The keys that open the overlay, as the app set them for this launch
+/// (`STEAMINRUST_OVERLAY_HOTKEY`, e.g. `"shift+Tab"`); Steam's Shift+Tab
+/// when the app didn't say.
+struct Bind {
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    win: bool,
+    vk: u16,
+}
+
+static BIND: std::sync::OnceLock<Bind> = std::sync::OnceLock::new();
+static SHOT_BIND: std::sync::OnceLock<Bind> = std::sync::OnceLock::new();
+
+/// The keys written in an environment variable, or `default` when it isn't set.
+fn env_spec(var: &str, default: &str) -> String {
+    std::env::var(var).ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+fn bind() -> &'static Bind {
+    BIND.get_or_init(|| {
+        let spec = env_spec("STEAMINRUST_OVERLAY_HOTKEY", "shift+Tab");
+        let b = parse_bind(&spec).or_else(|| parse_bind("shift+Tab")).unwrap_or(Bind { shift: true, ctrl: false, alt: false, win: false, vk: VK_TAB.0 });
+        crate::log!("overlay: shortcut \"{spec}\": shift {} ctrl {} alt {} win {} vk {:#04x}", b.shift, b.ctrl, b.alt, b.win, b.vk);
+        b
+    })
+}
+
+/// The screenshot key, as the app set it for this launch
+/// (`STEAMINRUST_SCREENSHOT_HOTKEY`, e.g. `"F12"`); Steam's F12 when the app
+/// didn't say.
+fn screenshot_bind() -> &'static Bind {
+    SHOT_BIND.get_or_init(|| {
+        let spec = env_spec("STEAMINRUST_SCREENSHOT_HOTKEY", "F12");
+        let b = parse_bind(&spec).or_else(|| parse_bind("F12")).unwrap_or(Bind { shift: false, ctrl: false, alt: false, win: false, vk: VK_F12.0 });
+        crate::log!("overlay: screenshot key \"{spec}\": shift {} ctrl {} alt {} win {} vk {:#04x}", b.shift, b.ctrl, b.alt, b.win, b.vk);
+        b
+    })
+}
+
+/// `"shift+Tab"`, `"ctrl+F10"`, `"alt+shift+KeyQ"`: the same names the app's
+/// hotkey parser uses (`global_hotkey::hotkey::HotKey`), plus plain names.
+fn parse_bind(spec: &str) -> Option<Bind> {
+    let mut b = Bind { shift: false, ctrl: false, alt: false, win: false, vk: 0 };
+    let mut key = None;
+    for raw in spec.split('+') {
+        let token = raw.trim().to_uppercase();
+        match token.as_str() {
+            "" => return None,
+            "SHIFT" => b.shift = true,
+            "CONTROL" | "CTRL" => b.ctrl = true,
+            "ALT" | "OPTION" => b.alt = true,
+            "META" | "SUPER" | "CMD" | "COMMAND" | "WIN" => b.win = true,
+            _ => {
+                // Only one main key, and it comes last.
+                if key.is_some() {
+                    return None;
+                }
+                key = Some(vk_for(&token)?);
+            }
+        }
+    }
+    b.vk = key?;
+    Some(b)
+}
+
+/// The Windows virtual-key code for a key name (`"TAB"`, `"KEYQ"`, `"F12"`, ...).
+fn vk_for(name: &str) -> Option<u16> {
+    if let Some(c) = name.strip_prefix("KEY").filter(|c| c.len() == 1 && c.as_bytes()[0].is_ascii_uppercase()) {
+        return Some(c.as_bytes()[0] as u16);
+    }
+    if let Some(d) = name.strip_prefix("DIGIT").filter(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit()) {
+        return Some(0x30 + (d.as_bytes()[0] - b'0') as u16);
+    }
+    if let Some(d) = name.strip_prefix("NUMPAD").filter(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit()) {
+        return Some(0x60 + (d.as_bytes()[0] - b'0') as u16);
+    }
+    if name.len() == 1 {
+        let c = name.as_bytes()[0];
+        if c.is_ascii_uppercase() || c.is_ascii_digit() {
+            return Some(c as u16);
+        }
+    }
+    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=24).contains(n)) {
+        return Some(0x70 + n - 1);
+    }
+    Some(match name {
+        "TAB" => 0x09,
+        "BACKSPACE" => 0x08,
+        "ENTER" | "RETURN" => 0x0D,
+        "ESCAPE" | "ESC" => 0x1B,
+        "SPACE" => 0x20,
+        "PAGEUP" => 0x21,
+        "PAGEDOWN" => 0x22,
+        "END" => 0x23,
+        "HOME" => 0x24,
+        "ARROWLEFT" | "LEFT" => 0x25,
+        "ARROWUP" | "UP" => 0x26,
+        "ARROWRIGHT" | "RIGHT" => 0x27,
+        "ARROWDOWN" | "DOWN" => 0x28,
+        "PRINTSCREEN" => 0x2C,
+        "INSERT" => 0x2D,
+        "DELETE" | "DEL" => 0x2E,
+        "CAPSLOCK" => 0x14,
+        "NUMLOCK" => 0x90,
+        "SCROLLLOCK" => 0x91,
+        "PAUSE" => 0x13,
+        "CONTEXTMENU" | "MENU" => 0x5D,
+        "MINUS" | "-" => 0xBD,
+        "EQUAL" | "=" => 0xBB,
+        "BRACKETLEFT" | "[" => 0xDB,
+        "BRACKETRIGHT" | "]" => 0xDD,
+        "BACKSLASH" | "\\" => 0xDC,
+        "SEMICOLON" | ";" => 0xBA,
+        "QUOTE" | "'" => 0xDE,
+        "COMMA" | "," => 0xBC,
+        "PERIOD" | "." => 0xBE,
+        "SLASH" | "/" => 0xBF,
+        "BACKQUOTE" | "`" => 0xC0,
+        _ => return None,
+    })
+}
+
+fn held(vk: i32) -> bool {
+    (unsafe { GetAsyncKeyState(vk) }) < 0
+}
+
+fn modifiers_held(b: &Bind) -> bool {
+    (!b.shift || held(VK_SHIFT.0 as i32)) && (!b.ctrl || held(VK_CONTROL.0 as i32)) && (!b.alt || held(VK_MENU.0 as i32)) && (!b.win || held(VK_LWIN.0 as i32) || held(VK_RWIN.0 as i32))
+}
+
+/// This key message is our shortcut, pressed (not a repeat).
+fn is_shortcut(vk: u16, lp: LPARAM) -> bool {
+    let b = bind();
+    vk == b.vk && lp.0 & (1 << 30) == 0 && modifiers_held(b)
+}
+
+/// The game's window is the one in front (the overlay mustn't open over
+/// something else the player switched to).
+fn foreground_is_ours() -> bool {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        pid != 0 && pid == GetCurrentProcessId()
+    }
+}
+
+/// Watch the overlay's shortcut and F12 from inside the game.
+///
+/// Many games read the keyboard with DirectInput or raw input (Trails of
+/// Cold Steel, most Japanese games) and never let the key reach their window
+/// procedure, so the message hook alone misses Shift+Tab and F12. The
+/// keyboard state is the one thing every game shares, so both keys are read
+/// from it here and the messages are only kept from reaching the game.
+pub fn watch_keys() {
+    let b = bind();
+    let shot_bind = screenshot_bind();
+    let mut down = false;
+    // The screenshot key may already be held when the overlay starts; wait for
+    // a fresh press.
+    let mut shot_down = held(shot_bind.vk as i32) && modifiers_held(shot_bind);
+    let mut told = std::time::Instant::now();
+    crate::log!("overlay: watching for the shortcut in the game");
+    loop {
+        // The screenshot key, like Steam: copy this game's frame (or ask the
+        // game for its own screenshot) while the game's window is in front.
+        let shot = held(shot_bind.vk as i32) && modifiers_held(shot_bind);
+        if shot && !shot_down && foreground_is_ours() {
+            crate::log!("overlay: screenshot key pressed, taking a screenshot");
+            super::screenshot_key();
+        }
+        shot_down = shot;
+        let pressed = held(b.vk as i32) && modifiers_held(b);
+        if pressed && !down {
+            down = true;
+            if !foreground_is_ours() {
+                if told.elapsed().as_secs() >= 5 {
+                    told = std::time::Instant::now();
+                    crate::log!("overlay: shortcut pressed, but the game's window isn't in front");
+                }
+            } else if shared::with(|s| s.connected) {
+                let open = OPEN.load(Ordering::Acquire);
+                crate::log!("overlay: shortcut pressed, {}", if open { "closing" } else { "opening" });
+                shared::set_open(!open, true, true);
+            } else if told.elapsed().as_secs() >= 5 {
+                told = std::time::Instant::now();
+                crate::log!("overlay: shortcut pressed, but the app isn't connected yet");
+            }
+        } else if !pressed {
+            down = false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
 
 pub fn set_size(size: (u32, u32)) {
     BB_W.store(size.0, Ordering::Relaxed);
@@ -66,7 +268,7 @@ pub fn attach(hwnd: HWND) {
         let prev = set_wndproc(hwnd, wndproc as *const () as usize as isize);
         REAL_WNDPROC.store(prev, Ordering::Release);
         hook_thread_messages(hwnd);
-        crate::log!("overlay: listening to the game's window");
+        crate::log!("overlay: listening to the game's window {:#x} (thread {})", hwnd.0 as usize, GetWindowThreadProcessId(hwnd, None));
     }
 }
 
@@ -120,10 +322,19 @@ unsafe extern "system" fn getmsg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
 /// the queue (a peek that leaves it there is only hidden, not handled).
 unsafe fn take_input(m: &mut MSG, removed: bool) {
     let target = HWND(HWND_NOW.load(Ordering::Acquire) as *mut c_void);
+    // Once: does the game's message loop see keys at all? (Games on
+    // DirectInput/raw input often never get here.)
+    static SAW_KEY: AtomicBool = AtomicBool::new(false);
+    if (m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) && !SAW_KEY.swap(true, Ordering::Relaxed) {
+        crate::log!("overlay: the game's message loop does get keys (first vk {:#04x})", m.wParam.0 as u16);
+    }
     if !OPEN.load(Ordering::Acquire) {
-        // Shift+Tab opens it whichever window has the keyboard.
-        if removed && m.message == WM_KEYDOWN && m.wParam.0 as u16 == VK_TAB.0 && m.lParam.0 & (1 << 30) == 0 && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 && unsafe { GetKeyState(VK_CONTROL.0 as i32) } >= 0 && shared::with(|s| s.connected) {
-            shared::set_open(true, true, true);
+        // The shortcut never reaches the game. Opening it is the watcher
+        // thread's job (`watch_hotkey`): games that read the keyboard
+        // outside their window procedure never show it here.
+        if removed && m.message == WM_KEYDOWN && is_shortcut(m.wParam.0 as u16, m.lParam) {
+            EAT_CHAR.store(true, Ordering::Relaxed);
+            crate::log!("overlay: shortcut key swallowed");
             m.message = WM_NULL;
         }
         return;
@@ -236,6 +447,7 @@ pub fn capture(open: bool) {
 /// On the window thread: show and free the cursor, or put back the game's.
 unsafe fn apply_capture(hwnd: HWND, open: bool) {
     unsafe {
+        crate::log!("overlay: capture {}", if open { "on" } else { "off" });
         let real_show: ShowCursorFn = std::mem::transmute(real(H_SHOW_CURSOR, ShowCursor as *const () as usize));
         let real_clip: ClipCursorFn = std::mem::transmute(real(H_CLIP_CURSOR, ClipCursor as *const () as usize));
         if open {
@@ -260,6 +472,7 @@ unsafe fn apply_capture(hwnd: HWND, open: bool) {
             push_pointer(hwnd, c.x, c.y, None);
         } else {
             raw_input_on();
+            crate::log!("overlay: raw input given back");
             for _ in 0..SHOWN.swap(0, Ordering::Relaxed) {
                 real_show(BOOL(0));
             }
@@ -278,6 +491,7 @@ unsafe fn apply_capture(hwnd: HWND, open: bool) {
                 let _ = SetCursorPos(p.x, p.y);
             }
             shared::push_input(modifiers(), Input::Leave);
+            crate::log!("overlay: capture off done");
         }
     }
 }
@@ -388,19 +602,18 @@ unsafe fn ours(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> 
         unsafe { apply_capture(hwnd, wp.0 != 0) };
         return Some(LRESULT(0));
     }
-    // Shift+Tab, on key down only (not repeats).
-    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wp.0 as u16 == VK_TAB.0 && lp.0 & (1 << 30) == 0 && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 && unsafe { GetKeyState(VK_CONTROL.0 as i32) } >= 0 {
-        if shared::with(|s| s.connected) {
-            EAT_TAB_CHAR.store(true, Ordering::Relaxed);
-            shared::set_open(!open, true, true);
-            return Some(LRESULT(0));
-        }
+    // The shortcut: never the game's, and not typed into the overlay either.
+    // Opening and closing it is the watcher thread's job (`watch_hotkey`).
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && is_shortcut(wp.0 as u16, lp) {
+        EAT_CHAR.store(true, Ordering::Relaxed);
+        return Some(LRESULT(0));
     }
-    // F12: a screenshot, like Steam. The game still sees the key.
-    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wp.0 as u16 == VK_F12.0 && lp.0 & (1 << 30) == 0 {
+    // The screenshot key: a screenshot, like Steam. The game still sees the key.
+    let shot_bind = screenshot_bind();
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wp.0 as u16 == shot_bind.vk && modifiers_held(shot_bind) && lp.0 & (1 << 30) == 0 {
         super::screenshot_key();
     }
-    if msg == WM_CHAR && wp.0 == 9 && EAT_TAB_CHAR.swap(false, Ordering::Relaxed) {
+    if msg == WM_CHAR && EAT_CHAR.swap(false, Ordering::Relaxed) {
         return Some(LRESULT(0));
     }
     if !open {
@@ -737,5 +950,25 @@ mod tests {
         for msg in [WM_PAINT, WM_SIZE, WM_ACTIVATE, WM_SETFOCUS, WM_TIMER, 0x023F, 0x0250] {
             assert!(!is_input(msg), "{msg:#x}");
         }
+    }
+
+    #[test]
+    fn reads_the_apps_shortcut() {
+        // What the app writes for Steam's own shortcut.
+        let b = parse_bind("shift+Tab").unwrap();
+        assert!(b.shift && !b.ctrl && !b.alt && !b.win);
+        assert_eq!(b.vk, VK_TAB.0);
+        // Modifiers in any order, names as the app writes them.
+        let b = parse_bind("alt+control+KeyQ").unwrap();
+        assert!(b.alt && b.ctrl && !b.shift);
+        assert_eq!(b.vk, 'Q' as u16);
+        assert_eq!(parse_bind("F10").unwrap().vk, VK_F10.0);
+        assert_eq!(parse_bind("meta+Digit1").unwrap().vk, '1' as u16);
+        assert_eq!(parse_bind("ctrl+shift+o").unwrap().vk, 'O' as u16);
+        // Nothing usable, or two main keys: the fallback (Shift+Tab) is used.
+        assert!(parse_bind("").is_none());
+        assert!(parse_bind("shift+").is_none());
+        assert!(parse_bind("a+b").is_none());
+        assert!(parse_bind("shift+NoSuchKey").is_none());
     }
 }

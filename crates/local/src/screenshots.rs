@@ -187,6 +187,47 @@ fn modified_secs(m: &fs::Metadata) -> u64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// The pictures in one game's `screenshots` folder, using Steam's list (when
+/// it knows a file) for the created time, size and caption.
+fn scan_game(game: u64, dir: &Path, known: &HashMap<(u64, String), &Obj>) -> Vec<Shot> {
+    let mut out = Vec::new();
+    let Ok(files) = fs::read_dir(dir) else { return out };
+    for f in files.flatten() {
+        let Some(name) = f.file_name().to_str().map(String::from) else { continue };
+        if !safe_name(&name) {
+            continue;
+        }
+        let path = f.path();
+        let Ok(m) = fs::symlink_metadata(&path) else { continue };
+        if !m.is_file() || crate::is_symlink_or_reparse(&m) {
+            continue;
+        }
+        let thumb = dir.join("thumbnails").join(&name);
+        let e = known.get(&(game, name.clone()));
+        let num = |k: &str| e.and_then(|e| e.u64(k));
+        out.push(Shot {
+            game,
+            path,
+            thumbnail: thumb.is_file().then_some(thumb),
+            created: num("creation").filter(|t| *t > 0).unwrap_or_else(|| modified_secs(&m)),
+            width: num("width").unwrap_or(0) as u32,
+            height: num("height").unwrap_or(0) as u32,
+            bytes: m.len(),
+            caption: e.and_then(|e| e.str("caption")).unwrap_or_default().to_string(),
+            spoiler: num("spoiler").is_some_and(|v| v != 0),
+            visibility: num("Permissions").map(Visibility::from_ucm).unwrap_or_default(),
+            published: num("publishedfileid").filter(|v| *v != 0),
+            handle: num("hscreenshot").filter(|v| *v != 0 && *v != NO_HANDLE),
+            name,
+        });
+    }
+    out
+}
+
+fn newest_first(out: &mut [Shot]) {
+    out.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.name.cmp(&a.name)));
+}
+
 /// Every screenshot on this PC for this account, newest first.
 pub fn list(root: &Path, account: u32) -> Vec<Shot> {
     let doc = read_list(&list_file(root, account)).unwrap_or_default();
@@ -195,39 +236,19 @@ pub fn list(root: &Path, account: u32) -> Vec<Shot> {
     let Ok(games) = fs::read_dir(base(root, account).join("remote")) else { return out };
     for g in games.flatten() {
         let Some(game) = g.file_name().to_str().and_then(|n| n.parse::<u64>().ok()) else { continue };
-        let dir = g.path().join("screenshots");
-        let Ok(files) = fs::read_dir(&dir) else { continue };
-        for f in files.flatten() {
-            let Some(name) = f.file_name().to_str().map(String::from) else { continue };
-            if !safe_name(&name) {
-                continue;
-            }
-            let path = f.path();
-            let Ok(m) = fs::symlink_metadata(&path) else { continue };
-            if !m.is_file() || crate::is_symlink_or_reparse(&m) {
-                continue;
-            }
-            let thumb = dir.join("thumbnails").join(&name);
-            let e = known.get(&(game, name.clone()));
-            let num = |k: &str| e.and_then(|e| e.u64(k));
-            out.push(Shot {
-                game,
-                path,
-                thumbnail: thumb.is_file().then_some(thumb),
-                created: num("creation").filter(|t| *t > 0).unwrap_or_else(|| modified_secs(&m)),
-                width: num("width").unwrap_or(0) as u32,
-                height: num("height").unwrap_or(0) as u32,
-                bytes: m.len(),
-                caption: e.and_then(|e| e.str("caption")).unwrap_or_default().to_string(),
-                spoiler: num("spoiler").is_some_and(|v| v != 0),
-                visibility: num("Permissions").map(Visibility::from_ucm).unwrap_or_default(),
-                published: num("publishedfileid").filter(|v| *v != 0),
-                handle: num("hscreenshot").filter(|v| *v != 0 && *v != NO_HANDLE),
-                name,
-            });
-        }
+        out.extend(scan_game(game, &g.path().join("screenshots"), &known));
     }
-    out.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.name.cmp(&a.name)));
+    newest_first(&mut out);
+    out
+}
+
+/// One game's screenshots on this PC, newest first, from its folder alone
+/// (Steam's `screenshots.vdf` isn't needed). For a game page's strip: cheap
+/// enough to read while the page is open.
+pub fn list_game(root: &Path, account: u32, game: u64) -> Vec<Shot> {
+    let known = HashMap::new();
+    let mut out = scan_game(game, &game_folder(root, account, game), &known);
+    newest_first(&mut out);
     out
 }
 
@@ -401,6 +422,15 @@ mod tests {
         let new = shot(&f, "20250101120000_1.jpg");
         assert_eq!(new.published, None);
         assert!(new.thumbnail.is_none());
+    }
+
+    #[test]
+    fn lists_one_game_from_its_folder() {
+        let f = fake();
+        let one = list_game(&f.0, ME, 440);
+        assert_eq!(one.len(), 2, "that game's pictures only");
+        assert!(one.iter().all(|s| s.game == 440));
+        assert!(list_game(&f.0, ME, 99).is_empty(), "no folder, nothing");
     }
 
     #[test]

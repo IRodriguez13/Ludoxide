@@ -138,7 +138,7 @@ fn library_name(v: u8) -> &'static str {
 }
 
 fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
-    let flags = *f.app.shared_flags().lock().unwrap();
+    let flags = f.app.shared_flags().lock().unwrap().clone();
     match bp.settings.section {
         1 => {
             let (s, regions) = with_downloads(f, |d, cx| (d.tv_settings(), d.tv_regions(cx))).unwrap_or_default();
@@ -248,8 +248,11 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                 FpsCorner::BottomLeft => t!("Bottom left"),
                 FpsCorner::BottomRight => t!("Bottom right"),
             };
+            let overlay_tip = t!("Open it in a game with {key} or the Guide button. A change applies to the next game you start.", key = crate::builtin::settings::hotkey_label(&f.app.prefs.overlay_hotkey));
+            let shot_key = crate::builtin::settings::hotkey_label(&f.app.prefs.screenshot_hotkey);
             vec![
-                toggle(t!("Show the overlay in games"), t!("Open it in a game with Shift+Tab or the Guide button. A change applies to the next game you start."), f.app.prefs.overlay_enabled, act(|_, f, _| f.app.prefs.overlay_enabled = !f.app.prefs.overlay_enabled)),
+                toggle(t!("Show the overlay in games"), &overlay_tip, f.app.prefs.overlay_enabled, act(|_, f, _| f.app.prefs.overlay_enabled = !f.app.prefs.overlay_enabled)),
+                Row::Info { label: t!("Screenshot key").to_string(), value: shot_key },
                 choice(t!("FPS counter"), t!("Shows how many frames per second the game draws, in a corner of the screen."), corner.to_string(), act(|_, f, _| {
                     let flags = f.app.shared_flags();
                     let mut l = flags.lock().unwrap();

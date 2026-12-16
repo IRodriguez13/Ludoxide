@@ -25,6 +25,12 @@ pub struct Prefs {
     pub ext_data: HashMap<String, String>,
     pub page: String,
     pub overlay_enabled: bool,
+    /// The shortcut that opens the in-game overlay (`"shift+Tab"`, as
+    /// `global_hotkey` writes it).
+    pub overlay_hotkey: String,
+    /// The key that takes a screenshot in a game (`"F12"`, as `global_hotkey`
+    /// writes it).
+    pub screenshot_hotkey: String,
     /// Account to sign in automatically at startup (cleared on log out).
     pub auto_login: Option<String>,
     /// Interface language code; `None` follows the system.
@@ -135,6 +141,8 @@ impl Default for Prefs {
             ext_data: HashMap::new(),
             page: "library".into(),
             overlay_enabled: true,
+            overlay_hotkey: crate::overlay::DEFAULT_HOTKEY.into(),
+            screenshot_hotkey: crate::overlay::DEFAULT_SCREENSHOT_KEY.into(),
             auto_login: None,
             language: None,
             close_to_tray: true,
@@ -321,6 +329,8 @@ impl SteamApp {
             tray_icon: prefs.tray_icon,
             show_in_dock: prefs.show_in_dock,
             fps_corner: prefs.fps_corner,
+            overlay_hotkey: prefs.overlay_hotkey.clone(),
+            screenshot_hotkey: prefs.screenshot_hotkey.clone(),
         }));
         crate::dock::set_hidden(!prefs.show_in_dock);
         let mut registry = crate::builtin::registry(rt.handle().clone(), cc.egui_ctx.clone(), flags.clone());
@@ -417,6 +427,9 @@ impl SteamApp {
             unfullscreen_asked: f64::MIN,
             taskbar: Default::default(),
         };
+        // The overlay's shortcut from the saved settings (the game's
+        // steamclient gets it with every launch).
+        app.apply_hotkeys();
         // `--page=inventory --arg=listings`: open a page at startup (handy with --demo).
         let flag = |name: &str| std::env::args().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(String::from));
         if let Some(page) = flag("page") {
@@ -1215,6 +1228,14 @@ impl SteamApp {
     pub(crate) fn shared_flags(&self) -> crate::builtin::settings::SharedFlags {
         self.flags.clone()
     }
+
+    /// Give the overlay (and the next game's steamclient) the shortcut and the
+    /// screenshot key.
+    fn apply_hotkeys(&mut self) {
+        self.overlay.set_hotkey(&self.prefs.overlay_hotkey);
+        client::ingame::set_hotkey(&self.prefs.overlay_hotkey);
+        client::ingame::set_screenshot_hotkey(&self.prefs.screenshot_hotkey);
+    }
 }
 
 impl eframe::App for SteamApp {
@@ -1279,13 +1300,18 @@ impl eframe::App for SteamApp {
 
         let mut actions = Vec::new();
         {
-            let f = *self.flags.lock().unwrap();
+            let f = self.flags.lock().unwrap().clone();
             self.prefs.close_to_tray = f.close_to_tray;
             self.prefs.ask_account = f.ask_account;
             self.prefs.auto_updates = f.auto_updates;
             self.prefs.toast_messages = f.toast_messages;
             self.prefs.toast_notifications = f.toast_notifications;
             self.prefs.fps_corner = f.fps_corner;
+            if self.prefs.overlay_hotkey != f.overlay_hotkey || self.prefs.screenshot_hotkey != f.screenshot_hotkey {
+                self.prefs.overlay_hotkey = f.overlay_hotkey.clone();
+                self.prefs.screenshot_hotkey = f.screenshot_hotkey.clone();
+                self.apply_hotkeys();
+            }
             if self.prefs.tray_icon != f.tray_icon {
                 self.prefs.tray_icon = f.tray_icon;
                 self.tray.set_icon(f.tray_icon);

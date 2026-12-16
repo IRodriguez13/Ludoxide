@@ -721,7 +721,7 @@ impl Downloads {
         ui.add_space(t.spacing.sm);
         // Master auto-update switch, like Steam's.
         {
-            let mut f = *self.flags.lock().unwrap();
+            let mut f = self.flags.lock().unwrap().clone();
             w::card(t).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {

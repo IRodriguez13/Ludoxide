@@ -3083,8 +3083,9 @@ impl Online {
         }
         sink(Event::GameStarted { app_id });
         let tx = exit_tx.clone();
+        let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
-            let _ = tx.send(launch::wait(app_id, child));
+            let _ = tx.send(launch::wait_game(app_id, child, &dir));
         });
         Ok(())
     }

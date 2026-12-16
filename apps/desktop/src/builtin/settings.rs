@@ -73,7 +73,7 @@ pub enum FpsCorner {
 }
 
 /// App-level options the Settings page edits (owned by the app, shared here).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct AppFlags {
     pub close_to_tray: bool,
     pub ask_account: bool,
@@ -89,6 +89,10 @@ pub struct AppFlags {
     /// macOS: a Dock icon (off: the menu bar only).
     pub show_in_dock: bool,
     pub fps_corner: FpsCorner,
+    /// The shortcut that opens the in-game overlay (`"shift+Tab"`).
+    pub overlay_hotkey: String,
+    /// The key that takes a screenshot in a game (`"F12"`).
+    pub screenshot_hotkey: String,
 }
 
 pub type SharedFlags = std::sync::Arc<std::sync::Mutex<AppFlags>>;
@@ -920,7 +924,7 @@ fn security(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, pages: &mut super::settings_a
 }
 
 fn notifications(ui: &mut Ui, t: &Theme, flags: &SharedFlags) {
-    let mut f = *flags.lock().unwrap();
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Notifications"), |ui| {
         switch_row(ui, t, t!("New chat messages"), t!("Show a pop-up when a friend messages you."), &mut f.toast_messages);
         switch_row(ui, t, t!("Steam notifications"), t!("Show a pop-up for gifts, items, friend requests, sales and more."), &mut f.toast_notifications);
@@ -940,7 +944,7 @@ fn library(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
 }
 
 fn downloads(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
-    let mut f = *flags.lock().unwrap();
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Downloads"), |ui| {
         switch_row(ui, t, t!("Automatic updates"), t!("Keep installed games up to date. Turn off to update only when you choose (or when you launch a game)."), &mut f.auto_updates);
         if text_row(ui, t, t!("Download region, speed limit, schedule"), "", "", t.text_dim, Some(t!("Open download settings"))) {
@@ -992,7 +996,7 @@ fn compatibility(ui: &mut Ui, t: &Theme) {
 }
 
 fn cloud(ui: &mut Ui, t: &Theme, flags: &SharedFlags) {
-    let mut f = *flags.lock().unwrap();
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Cloud"), |ui| {
         ui.label(w::body_m(t, t!("Steam Cloud keeps your game data the same on every PC."), t.text_dim));
         switch_row(ui, t, t!("Steam Cloud"), t!("Enable Steam Cloud for games that support it. Each game can also be turned off in its Properties."), &mut f.cloud);
@@ -1025,7 +1029,7 @@ fn language(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
 }
 
 fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler: &mut Option<bool>) {
-    let mut f = *flags.lock().unwrap();
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Interface"), |ui| {
         switch_row(ui, t, t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), &mut f.close_to_tray);
         switch_row(ui, t, t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), &mut f.ask_account);
@@ -1051,13 +1055,42 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
 }
 
 fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("In-game overlay"), |ui| {
-        ui.label(w::heading_s(t, t!("Shift+Tab"), t.text));
         ui.add(egui::Label::new(w::body_m(
             t,
-            t!("While a game you started from SteamInRust is running, press Shift+Tab to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game."),
+            t!("While a game you started from SteamInRust is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game."),
             t.text_dim,
         )).wrap());
+        ui.add_space(t.spacing.md);
+        let capturing = capturing(ui, "overlay");
+        let shown = if capturing { t!("Press the keys…").to_string() } else { hotkey_label(&f.overlay_hotkey) };
+        row(
+            ui,
+            t,
+            t!("Open the overlay"),
+            t!("Works inside the game. Shift+Tab is Steam's; pick another if the game uses it."),
+            |ui| {
+                ui.add(egui::Label::new(w::heading_s(t, &shown, if capturing { t.text_faint } else { t.text })));
+            },
+            |ui| {
+                let label = if capturing { t!("Cancel") } else { t!("Change") };
+                if w::button(ui, t, None, label, w::Kind::Secondary, w::Size::Md).clicked() {
+                    set_capturing(ui, "overlay", !capturing);
+                }
+            },
+        );
+        if capturing {
+            match capture(ui) {
+                Some(hotkey) => {
+                    f.overlay_hotkey = hotkey.into_string();
+                    set_capturing(ui, "overlay", false);
+                }
+                // Escape gives up.
+                None if ui.input(|i| i.key_pressed(egui::Key::Escape)) => set_capturing(ui, "overlay", false),
+                None => {}
+            }
+        }
         ui.add_space(t.spacing.md);
         if w::button(ui, t, Some(icons::EYE), t!("Preview overlay"), w::Kind::Secondary, w::Size::Md).clicked() {
             ctx.act(Action::ToggleOverlay);
@@ -1066,11 +1099,39 @@ fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
     group(ui, t, t!("Screenshots"), |ui| {
         ui.add(egui::Label::new(w::body_m(
             t,
-            t!("Press F12 in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile."),
+            t!("Press the screenshot key in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile."),
             t.text_dim,
         )).wrap());
+        ui.add_space(t.spacing.md);
+        let capturing = capturing(ui, "screenshot");
+        let shown = if capturing { t!("Press the keys…").to_string() } else { hotkey_label(&f.screenshot_hotkey) };
+        row(
+            ui,
+            t,
+            t!("Take a screenshot"),
+            t!("F12 is Steam's; pick another if the game uses it. A change applies to the next game you start."),
+            |ui| {
+                ui.add(egui::Label::new(w::heading_s(t, &shown, if capturing { t.text_faint } else { t.text })));
+            },
+            |ui| {
+                let label = if capturing { t!("Cancel") } else { t!("Change") };
+                if w::button(ui, t, None, label, w::Kind::Secondary, w::Size::Md).clicked() {
+                    set_capturing(ui, "screenshot", !capturing);
+                }
+            },
+        );
+        if capturing {
+            match capture(ui) {
+                Some(hotkey) => {
+                    f.screenshot_hotkey = hotkey.into_string();
+                    set_capturing(ui, "screenshot", false);
+                }
+                // Escape gives up.
+                None if ui.input(|i| i.key_pressed(egui::Key::Escape)) => set_capturing(ui, "screenshot", false),
+                None => {}
+            }
+        }
     });
-    let mut f = *flags.lock().unwrap();
     group(ui, t, t!("FPS counter"), |ui| {
         ui.add(egui::Label::new(w::body_m(t, t!("Shows how many frames per second the game draws, in a corner of the screen."), t.text_dim)).wrap());
         ui.add_space(t.spacing.sm);
@@ -1089,6 +1150,189 @@ fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
         });
     });
     *flags.lock().unwrap() = f;
+}
+
+/// Where the "press the keys" state lives between frames (`slot` keeps the
+/// overlay's and the screenshot key's apart).
+fn capture_id(slot: &str) -> egui::Id {
+    egui::Id::unique(("settings-hotkey-capture", slot))
+}
+
+fn capturing(ui: &Ui, slot: &str) -> bool {
+    ui.ctx().data(|d| d.get_temp::<bool>(capture_id(slot))).unwrap_or(false)
+}
+
+fn set_capturing(ui: &Ui, slot: &str, on: bool) {
+    ui.ctx().data_mut(|d| d.insert_temp(capture_id(slot), on));
+    ui.ctx().request_repaint();
+}
+
+/// The key pressed in this frame, as the shortcut it makes.
+fn capture(ui: &Ui) -> Option<global_hotkey::hotkey::HotKey> {
+    use global_hotkey::hotkey::{HotKey, Modifiers};
+    let mut made = None;
+    ui.input(|i| {
+        for e in &i.events {
+            let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
+            let Some(code) = code_for(*key) else { continue };
+            let mut mods = Modifiers::empty();
+            if modifiers.shift {
+                mods |= Modifiers::SHIFT;
+            }
+            if modifiers.ctrl {
+                mods |= Modifiers::CONTROL;
+            }
+            if modifiers.alt {
+                mods |= Modifiers::ALT;
+            }
+            // Cmd on a Mac (Ctrl is its own modifier there).
+            if modifiers.mac_cmd {
+                mods |= Modifiers::META;
+            }
+            made = Some(HotKey::new(Some(mods), code));
+        }
+    });
+    made
+}
+
+/// The keys a shortcut can use, in W3C key names (`keyboard_types::Code`).
+const HOTKEY_KEYS: &[(egui::Key, &str)] = &[
+    (egui::Key::A, "KeyA"),
+    (egui::Key::B, "KeyB"),
+    (egui::Key::C, "KeyC"),
+    (egui::Key::D, "KeyD"),
+    (egui::Key::E, "KeyE"),
+    (egui::Key::F, "KeyF"),
+    (egui::Key::G, "KeyG"),
+    (egui::Key::H, "KeyH"),
+    (egui::Key::I, "KeyI"),
+    (egui::Key::J, "KeyJ"),
+    (egui::Key::K, "KeyK"),
+    (egui::Key::L, "KeyL"),
+    (egui::Key::M, "KeyM"),
+    (egui::Key::N, "KeyN"),
+    (egui::Key::O, "KeyO"),
+    (egui::Key::P, "KeyP"),
+    (egui::Key::Q, "KeyQ"),
+    (egui::Key::R, "KeyR"),
+    (egui::Key::S, "KeyS"),
+    (egui::Key::T, "KeyT"),
+    (egui::Key::U, "KeyU"),
+    (egui::Key::V, "KeyV"),
+    (egui::Key::W, "KeyW"),
+    (egui::Key::X, "KeyX"),
+    (egui::Key::Y, "KeyY"),
+    (egui::Key::Z, "KeyZ"),
+    (egui::Key::Num0, "Digit0"),
+    (egui::Key::Num1, "Digit1"),
+    (egui::Key::Num2, "Digit2"),
+    (egui::Key::Num3, "Digit3"),
+    (egui::Key::Num4, "Digit4"),
+    (egui::Key::Num5, "Digit5"),
+    (egui::Key::Num6, "Digit6"),
+    (egui::Key::Num7, "Digit7"),
+    (egui::Key::Num8, "Digit8"),
+    (egui::Key::Num9, "Digit9"),
+    (egui::Key::F1, "F1"),
+    (egui::Key::F2, "F2"),
+    (egui::Key::F3, "F3"),
+    (egui::Key::F4, "F4"),
+    (egui::Key::F5, "F5"),
+    (egui::Key::F6, "F6"),
+    (egui::Key::F7, "F7"),
+    (egui::Key::F8, "F8"),
+    (egui::Key::F9, "F9"),
+    (egui::Key::F10, "F10"),
+    (egui::Key::F11, "F11"),
+    (egui::Key::F12, "F12"),
+    (egui::Key::Tab, "Tab"),
+    (egui::Key::Space, "Space"),
+    (egui::Key::Enter, "Enter"),
+    (egui::Key::Escape, "Escape"),
+    (egui::Key::Backspace, "Backspace"),
+    (egui::Key::Insert, "Insert"),
+    (egui::Key::Delete, "Delete"),
+    (egui::Key::Home, "Home"),
+    (egui::Key::End, "End"),
+    (egui::Key::PageUp, "PageUp"),
+    (egui::Key::PageDown, "PageDown"),
+    (egui::Key::ArrowUp, "ArrowUp"),
+    (egui::Key::ArrowDown, "ArrowDown"),
+    (egui::Key::ArrowLeft, "ArrowLeft"),
+    (egui::Key::ArrowRight, "ArrowRight"),
+    (egui::Key::Minus, "Minus"),
+    (egui::Key::Plus, "Equal"),
+    (egui::Key::Equals, "Equal"),
+    (egui::Key::Comma, "Comma"),
+    (egui::Key::Period, "Period"),
+    (egui::Key::Slash, "Slash"),
+    (egui::Key::Backslash, "Backslash"),
+    (egui::Key::Semicolon, "Semicolon"),
+    (egui::Key::Quote, "Quote"),
+    (egui::Key::Backtick, "Backquote"),
+    (egui::Key::OpenBracket, "BracketLeft"),
+    (egui::Key::CloseBracket, "BracketRight"),
+    (egui::Key::CapsLock, "CapsLock"),
+    (egui::Key::NumLock, "NumLock"),
+    (egui::Key::ScrollLock, "ScrollLock"),
+    (egui::Key::PrintScreen, "PrintScreen"),
+    (egui::Key::Pause, "Pause"),
+];
+
+fn code_for(key: egui::Key) -> Option<global_hotkey::hotkey::Code> {
+    HOTKEY_KEYS.iter().find(|(k, _)| *k == key)?.1.parse().ok()
+}
+
+/// A shortcut as the player reads it: `"shift+Tab"` is "Shift + Tab".
+pub(crate) fn hotkey_label(spec: &str) -> String {
+    use global_hotkey::hotkey::{HotKey, Modifiers};
+    let Ok(hotkey) = spec.parse::<HotKey>() else { return spec.to_string() };
+    let mut parts = Vec::new();
+    if hotkey.mods.contains(Modifiers::SHIFT) {
+        parts.push("Shift".to_string());
+    }
+    if hotkey.mods.contains(Modifiers::CONTROL) {
+        parts.push("Ctrl".to_string());
+    }
+    if hotkey.mods.contains(Modifiers::ALT) {
+        parts.push("Alt".to_string());
+    }
+    if hotkey.mods.contains(Modifiers::META) {
+        parts.push(if cfg!(target_os = "macos") { "Cmd".to_string() } else { "Win".to_string() });
+    }
+    parts.push(key_label(hotkey.key));
+    parts.join(" + ")
+}
+
+fn key_label(code: global_hotkey::hotkey::Code) -> String {
+    let name = code.to_string();
+    if let Some(letter) = name.strip_prefix("Key") {
+        return letter.to_string();
+    }
+    if let Some(digit) = name.strip_prefix("Digit") {
+        return digit.to_string();
+    }
+    if let Some(n) = name.strip_prefix("Numpad") {
+        return format!("Num {n}");
+    }
+    match name.as_str() {
+        "ArrowUp" => "↑".to_string(),
+        "ArrowDown" => "↓".to_string(),
+        "ArrowLeft" => "←".to_string(),
+        "ArrowRight" => "→".to_string(),
+        "Backquote" => "`".to_string(),
+        "Minus" => "-".to_string(),
+        "Equal" => "=".to_string(),
+        "BracketLeft" => "[".to_string(),
+        "BracketRight" => "]".to_string(),
+        "Backslash" => "\\".to_string(),
+        "Semicolon" => ";".to_string(),
+        "Quote" => "'".to_string(),
+        "Comma" => ",".to_string(),
+        "Period" => ".".to_string(),
+        "Slash" => "/".to_string(),
+        _ => name,
+    }
 }
 
 fn folders(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {

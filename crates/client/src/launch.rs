@@ -442,6 +442,14 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
     if let Some(log) = std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG") {
         cmd.env(crate::ipc::protocol::ENV_LOG, log);
     }
+    // The overlay's shortcut: the game's steamclient listens for the same keys.
+    if let Some(hotkey) = crate::ingame::hotkey() {
+        cmd.env("STEAMINRUST_OVERLAY_HOTKEY", hotkey);
+    }
+    // The screenshot key, likewise.
+    if let Some(hotkey) = crate::ingame::screenshot_hotkey() {
+        cmd.env("STEAMINRUST_SCREENSHOT_HOTKEY", hotkey);
+    }
     cmd.spawn().map_err(|e| format!("could not start {}: {e}", app.name))
 }
 
@@ -612,7 +620,40 @@ pub fn kill_in_folder(dir: &Path) {
     }
 }
 
-pub fn wait(app_id: AppId, mut child: Child) -> AppId {
+/// Wait for a game we started to close.
+///
+/// What Steam starts is often only a launcher (`Sen4Launcher.exe`,
+/// `Launcher.exe`, ...): it starts the real game and exits right away. The
+/// game then still needs Steam's "which steamclient" answers (the registry
+/// swap) and our process id in `ActiveProcess`, so the session has to last
+/// as long as anything from the game's folder runs, not as long as the
+/// process we spawned.
+#[cfg(windows)]
+pub fn wait_game(app_id: AppId, mut child: Child, dir: &Path) -> AppId {
+    let mut seen = false;
+    let mut last_seen = std::time::Instant::now();
+    let mut exited = None;
+    loop {
+        if !win::processes_in(dir).is_empty() {
+            seen = true;
+            last_seen = std::time::Instant::now();
+        }
+        if exited.is_none() && child.try_wait().map(|s| s.is_some()).unwrap_or(true) {
+            exited = Some(std::time::Instant::now());
+        }
+        if let Some(at) = exited {
+            // Nothing from the folder for a moment: the game really closed.
+            if (seen && last_seen.elapsed().as_secs() >= 2) || (!seen && at.elapsed().as_secs() >= 15) {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    }
+    app_id
+}
+
+#[cfg(not(windows))]
+pub fn wait_game(app_id: AppId, mut child: Child, _dir: &Path) -> AppId {
     let _ = child.wait();
     app_id
 }

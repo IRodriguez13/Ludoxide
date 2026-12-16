@@ -21,9 +21,15 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use model::{AppId, Persona, PersonaState, SteamId, art};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 use ui::{Theme, icons, widgets as w};
+
+/// The overlay's shortcut until the player picks another one (Steam's).
+pub const DEFAULT_HOTKEY: &str = "shift+Tab";
+
+/// The key that takes a screenshot until the player picks another one (Steam's).
+pub const DEFAULT_SCREENSHOT_KEY: &str = "F12";
 
 /// The overlay's windows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,6 +61,8 @@ pub struct Overlay {
     pub open: bool,
     manager: Option<GlobalHotKeyManager>,
     hotkey: HotKey,
+    /// `hotkey.id()`, so only our shortcut's events count.
+    hotkey_id: Arc<AtomicU32>,
     registered: bool,
     /// The overlay is turned on for the running game.
     enabled: bool,
@@ -98,10 +106,11 @@ pub struct Overlay {
 impl Overlay {
     pub fn new(ctx: &egui::Context) -> Self {
         let pressed = Arc::new(AtomicBool::new(false));
+        let hotkey_id = Arc::new(AtomicU32::new(0));
         let manager = GlobalHotKeyManager::new().map_err(|e| tracing::warn!("global hotkeys unavailable: {e}")).ok();
-        let (flag, repaint) = (pressed.clone(), ctx.clone());
+        let (flag, repaint, id) = (pressed.clone(), ctx.clone(), hotkey_id.clone());
         GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
-            if e.state == HotKeyState::Pressed {
+            if e.state == HotKeyState::Pressed && e.id == id.load(Ordering::Relaxed) {
                 flag.store(true, Ordering::Relaxed);
                 repaint.request_repaint();
             }
@@ -124,7 +133,8 @@ impl Overlay {
         Self {
             open: false,
             manager,
-            hotkey: HotKey::new(Some(Modifiers::SHIFT), Code::Tab),
+            hotkey: DEFAULT_HOTKEY.parse().unwrap_or(HotKey::new(Some(Modifiers::SHIFT), Code::Tab)),
+            hotkey_id,
             registered: false,
             enabled: false,
             checked: None,
@@ -160,23 +170,53 @@ impl Overlay {
         self.checked = None;
     }
 
-    /// Register Shift+Tab only while the game is the focused window (or the
-    /// overlay is open, so Shift+Tab can close it).
+    /// Change the shortcut that opens the overlay (`"shift+Tab"`).
+    pub fn set_hotkey(&mut self, spec: &str) {
+        let Ok(hotkey) = spec.parse::<HotKey>() else {
+            tracing::warn!("overlay: \"{spec}\" is not a shortcut I can use");
+            return;
+        };
+        if hotkey == self.hotkey {
+            return;
+        }
+        tracing::info!("overlay: shortcut is now {hotkey}");
+        if self.registered {
+            if let Some(m) = &self.manager {
+                let _ = m.unregister(self.hotkey);
+            }
+            self.registered = false;
+            self.hotkey_id.store(0, Ordering::Relaxed);
+        }
+        self.hotkey = hotkey;
+        self.checked = None;
+    }
+
+    /// Register the shortcut only while the game is the focused window (or the
+    /// overlay is open, so it can close it).
     fn sync_hotkey(&mut self, game_dir: Option<&std::path::Path>) {
         if self.checked.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(400)) {
             return;
         }
         self.checked = Some(Instant::now());
         self.game_front = self.game.is_some() && game_dir.is_some_and(foreground_is_in);
-        // A game drawing the overlay itself handles Shift+Tab; grabbing it
+        // A game drawing the overlay itself handles the shortcut; grabbing it
         // here would keep it from the game.
         let want = self.enabled && self.game.is_some() && self.ingame.is_none() && (self.open || self.game_front);
         let Some(m) = &self.manager else { return };
         if want && !self.registered {
-            self.registered = m.register(self.hotkey).map_err(|e| tracing::warn!("Shift+Tab: {e}")).is_ok();
+            match m.register(self.hotkey) {
+                Ok(()) => {
+                    self.registered = true;
+                    self.hotkey_id.store(self.hotkey.id(), Ordering::Relaxed);
+                    tracing::info!("overlay: {} grabbed for this game", self.hotkey);
+                }
+                Err(e) => tracing::warn!("overlay: {e}"),
+            }
         } else if !want && self.registered {
             let _ = m.unregister(self.hotkey);
             self.registered = false;
+            self.hotkey_id.store(0, Ordering::Relaxed);
+            tracing::info!("overlay: {} let go", self.hotkey);
         }
     }
 
@@ -196,6 +236,7 @@ impl Overlay {
                 let _ = m.unregister(self.hotkey);
             }
             self.registered = false;
+            self.hotkey_id.store(0, Ordering::Relaxed);
         }
     }
 
@@ -491,8 +532,9 @@ fn poll_ingame(app: &mut SteamApp, ctx: &egui::Context) {
         if app.overlay.game.is_some_and(|(id, _)| id != conn.app_id) {
             tracing::info!("in-game overlay from app {} while {:?} runs; using it anyway", conn.app_id, app.overlay.game);
         }
+        tracing::info!("in-game overlay connected: app {} (pid {}), {}x{}", conn.app_id, conn.pid, conn.size.0, conn.size.1);
         app.overlay.ingame = Some(crate::ingame::Session::new(conn, ctx, &app._rt, &app.prefs.theme));
-        // Let go of Shift+Tab now: the game handles it.
+        // Let go of the shortcut now: the game handles it.
         app.overlay.checked = None;
         app.overlay.open = false;
     }
