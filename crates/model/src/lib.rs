@@ -133,6 +133,11 @@ pub struct OwnedApp {
     /// The subscription app this game comes with, like EA Play (0 = none).
     #[serde(default)]
     pub master_sub: u32,
+    /// Only in the package every Steam account has (demos, free games and
+    /// tools like Half-Life 2: Demo or Dota 2): Steam leaves these out of
+    /// the library, tools aside.
+    #[serde(default)]
+    pub everyone: bool,
     /// Systems the game runs on (`common/oslist`, e.g. "windows,macos");
     /// empty when app info doesn't say.
     #[serde(default)]
@@ -380,6 +385,12 @@ pub enum DownloadPhase {
 impl OwnedApp {
     pub fn is_dlc(&self) -> bool {
         self.kind == "dlc"
+    }
+
+    /// Steam lists it among your games: not DLC, and not one of the demos
+    /// and free games every account has (those show once installed).
+    pub fn listed(&self) -> bool {
+        !self.is_dlc() && (!self.everyone || self.kind == "tool")
     }
 
     /// Steam's tools (Proton, the Steam Linux Runtime, redistributables,

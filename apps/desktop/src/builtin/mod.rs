@@ -62,7 +62,7 @@ pub fn entries<'a>(state: &'a client::State, local: &'a local::LocalState) -> Ve
     let installed: std::collections::HashMap<_, _> = local.games.iter().map(|g| (g.app_id, g)).collect();
     let mut out: Vec<Entry> = Vec::new();
     if let Some(apps) = &state.apps {
-        for a in apps.values().filter(|a| !a.is_dlc()) {
+        for a in apps.values().filter(|a| a.listed() || (!a.is_dlc() && installed.contains_key(&a.app_id))) {
             out.push(Entry { app_id: a.app_id, name: &a.name, installed: installed.get(&a.app_id).copied(), owned: Some(a) });
         }
     }
@@ -72,6 +72,15 @@ pub fn entries<'a>(state: &'a client::State, local: &'a local::LocalState) -> Ve
         }
     }
     out
+}
+
+/// One game of yours by id, also one [`entries`] leaves out (a free game
+/// every account has): its page still opens, to install it.
+pub fn entry<'a>(state: &'a client::State, local: &'a local::LocalState, id: model::AppId) -> Option<Entry<'a>> {
+    let installed = local.games.iter().find(|g| g.app_id == id);
+    let owned = state.apps.as_ref().and_then(|a| a.get(&id)).filter(|a| !a.is_dlc());
+    let name = owned.map(|a| a.name.as_str()).or(installed.map(|g| g.name.as_str()))?;
+    Some(Entry { app_id: id, name, installed, owned })
 }
 
 /// A menu of a SteamID's formats (64-bit, SteamID3, STEAM_0, friend code,
@@ -150,5 +159,38 @@ mod tests {
         });
         out.textures_delta.clear();
         assert!(width + 0.5 >= needed, "menu {width} wide, the link needs {needed}");
+    }
+}
+
+#[cfg(test)]
+mod everyone_tests {
+    use super::*;
+
+    #[test]
+    fn free_games_every_account_has_are_not_listed_but_still_open() {
+        let app = |id, name: &str, everyone| model::OwnedApp { app_id: id, name: name.into(), kind: "game".into(), everyone, ..Default::default() };
+        let apps = [app(570, "Dota 2", true), app(730, "Counter-Strike 2", false)];
+        let state = client::State { apps: Some(apps.into_iter().map(|a| (a.app_id, a)).collect()), ..Default::default() };
+        let mut local = local::LocalState::default();
+        let ids = |local: &local::LocalState| entries(&state, local).iter().map(|e| e.app_id).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids(&local), [730].into());
+        // The store's "In your library" opens its page, where it installs.
+        let e = entry(&state, &local, 570).expect("its page opens");
+        assert!(e.name == "Dota 2" && e.installed.is_none() && e.owned.is_some());
+        assert!(entry(&state, &local, 1).is_none());
+        // Installed: listed like any other.
+        local.games.push(model::InstalledGame {
+            app_id: 570,
+            name: "Dota 2".into(),
+            install_dir: Default::default(),
+            library: Default::default(),
+            size_on_disk: 0,
+            last_updated: None,
+            last_update_bytes: None,
+            last_played: None,
+            playtime_minutes: None,
+            state: model::InstallState::Installed,
+        });
+        assert_eq!(ids(&local), [570, 730].into());
     }
 }

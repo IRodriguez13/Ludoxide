@@ -19,7 +19,7 @@ const LIBRARY_TYPES: &[&str] = &["game", "demo", "application", "tool", "music",
 
 pub async fn resolve(conn: &Connection, licenses: &[(u32, u64)]) -> Result<Vec<OwnedApp>> {
     let started = std::time::Instant::now();
-    let (app_ids, master_subs) = package_apps(conn, licenses).await?;
+    let (app_ids, master_subs, everyone) = package_apps(conn, licenses).await?;
     tracing::info!("{} licenses -> {} app ids", licenses.len(), app_ids.len());
     let ids: Vec<AppId> = app_ids.into_iter().collect();
     let tokens = app_tokens(conn, &ids).await?;
@@ -27,6 +27,7 @@ pub async fn resolve(conn: &Connection, licenses: &[(u32, u64)]) -> Result<Vec<O
     apps.retain(|a| LIBRARY_TYPES.contains(&a.kind.as_str()));
     for a in &mut apps {
         a.master_sub = master_subs.get(&a.app_id).copied().unwrap_or(0);
+        a.everyone = everyone.contains(&a.app_id);
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
     tracing::info!("library: {} apps in {:.1} s", apps.len(), started.elapsed().as_secs_f32());
@@ -49,40 +50,81 @@ async fn product_info(
     replies.iter().map(|p| p.body().map_err(Error::from)).collect()
 }
 
-/// The apps in these licenses, and which of them come with a subscription
-/// (like EA Play), by the subscription's app.
-async fn package_apps(conn: &Connection, licenses: &[(u32, u64)]) -> Result<(BTreeSet<AppId>, HashMap<AppId, u32>)> {
+/// The package every Steam account has ("Steam", package 0). It holds
+/// demos, free games and tools (Half-Life 2: Demo, Dota 2, dedicated
+/// servers…) that Steam doesn't count as yours.
+const EVERYONE_PACKAGE: u32 = 0;
+
+/// The apps in these licenses, which of them come with a subscription
+/// (like EA Play), by the subscription's app, and which come only from the
+/// package every account has.
+async fn package_apps(conn: &Connection, licenses: &[(u32, u64)]) -> Result<(BTreeSet<AppId>, HashMap<AppId, u32>, BTreeSet<AppId>)> {
     let mut out = BTreeSet::new();
     let mut subs = HashMap::new();
-    for chunk in licenses.chunks(500) {
-        let req = CMsgClientPicsProductInfoRequest {
-            packages: chunk
-                .iter()
-                .map(|&(id, token)| c_msg_client_pics_product_info_request::PackageInfo {
-                    packageid: Some(id),
-                    access_token: Some(token),
-                })
-                .collect(),
-            ..Default::default()
-        };
-        for resp in product_info(conn, &req).await? {
-            for pkg in resp.packages {
-                // Buffer is a u32 package id followed by binary KV.
-                let Some(buf) = pkg.buffer.filter(|b| b.len() > 4) else { continue };
-                let Ok(kv) = vdf::binary::parse(&buf[4..]) else { continue };
-                for (_, v) in kv.iter() {
-                    let Some(apps) = v.get("appids").and_then(|a| a.as_obj()) else { continue };
-                    let ids: Vec<AppId> = apps.iter().filter_map(|(_, a)| a.as_str()?.parse::<AppId>().ok()).collect();
-                    let sub = v.as_obj().and_then(|p| p.obj("extended")).and_then(|e| e.u64("mastersubscriptionappid")).unwrap_or(0) as u32;
-                    if sub != 0 {
-                        subs.extend(ids.iter().map(|id| (*id, sub)));
+    let mut by_package: Vec<(u32, Vec<AppId>)> = Vec::new();
+    // Packages of yours Steam didn't describe: their apps can't be told
+    // apart from the free ones every account has. Asked for once more.
+    let mut pending: Vec<(u32, u64)> = licenses.to_vec();
+    let mut unread: Vec<u32> = Vec::new();
+    for _ in 0..2 {
+        unread.clear();
+        for chunk in pending.chunks(500) {
+            let req = CMsgClientPicsProductInfoRequest {
+                packages: chunk
+                    .iter()
+                    .map(|&(id, token)| c_msg_client_pics_product_info_request::PackageInfo {
+                        packageid: Some(id),
+                        access_token: Some(token),
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            for resp in product_info(conn, &req).await? {
+                unread.extend(resp.unknown_packageids.iter().copied().filter(|p| *p != EVERYONE_PACKAGE));
+                for pkg in resp.packages {
+                    // Buffer is a u32 package id followed by binary KV.
+                    let package = pkg.packageid();
+                    let read = pkg.buffer.filter(|b| b.len() > 4).and_then(|buf| vdf::binary::parse(&buf[4..]).ok());
+                    let Some(kv) = read else {
+                        if package != EVERYONE_PACKAGE {
+                            unread.push(package);
+                        }
+                        continue;
+                    };
+                    for (_, v) in kv.iter() {
+                        let Some(apps) = v.get("appids").and_then(|a| a.as_obj()) else { continue };
+                        let ids: Vec<AppId> = apps.iter().filter_map(|(_, a)| a.as_str()?.parse::<AppId>().ok()).collect();
+                        let sub = v.as_obj().and_then(|p| p.obj("extended")).and_then(|e| e.u64("mastersubscriptionappid")).unwrap_or(0) as u32;
+                        if sub != 0 {
+                            subs.extend(ids.iter().map(|id| (*id, sub)));
+                        }
+                        out.extend(ids.iter().copied());
+                        by_package.push((package, ids));
                     }
-                    out.extend(ids);
                 }
             }
         }
+        if unread.is_empty() {
+            break;
+        }
+        tracing::info!("{} package(s) without details, asking again", unread.len());
+        pending = licenses.iter().copied().filter(|(id, _)| unread.contains(id)).collect();
+        if pending.is_empty() {
+            break;
+        }
     }
-    Ok((out, subs))
+    if !unread.is_empty() {
+        // Better a free demo too many than a bought game hidden.
+        tracing::warn!("{} package(s) still without details ({:?}): not hiding the apps every account has", unread.len(), &unread[..unread.len().min(10)]);
+        return Ok((out, subs, BTreeSet::new()));
+    }
+    Ok((out, subs, everyone_only(&by_package)))
+}
+
+/// Apps that only the package every account has gives.
+fn everyone_only(by_package: &[(u32, Vec<AppId>)]) -> BTreeSet<AppId> {
+    let mine: BTreeSet<AppId> = by_package.iter().filter(|(p, _)| *p != EVERYONE_PACKAGE).flat_map(|(_, ids)| ids.iter().copied()).collect();
+    by_package.iter().filter(|(p, _)| *p == EVERYONE_PACKAGE).flat_map(|(_, ids)| ids.iter().copied()).filter(|id| !mine.contains(id)).collect()
 }
 
 async fn app_tokens(conn: &Connection, ids: &[AppId]) -> Result<HashMap<AppId, u64>> {
@@ -335,6 +377,7 @@ fn parse_app(id: AppId, text: &str) -> Option<OwnedApp> {
             })
             .unwrap_or(0),
         master_sub: 0,
+        everyone: false,
         os_list: common.str("oslist").unwrap_or_default().to_string(),
     })
 }
@@ -563,5 +606,19 @@ mod security_tests {
             assert!(fetch_http(&client, "evil.com/escape", 440, &pics_sha).await.is_none());
             assert!(fetch_http(&client, "127.0.0.1:1", 440, &[]).await.is_none());
         });
+    }
+}
+
+#[cfg(test)]
+mod everyone_tests {
+    use super::*;
+
+    #[test]
+    fn apps_only_in_the_package_everyone_has() {
+        // Dota 2 (570) and HL2: Demo (219) come only with package 0;
+        // Counter-Strike 2 (730) is in it too, but also in a bought package.
+        let by_package = vec![(0, vec![570, 219, 730]), (54029, vec![730]), (412454, vec![1174180])];
+        let only = everyone_only(&by_package);
+        assert_eq!(only.into_iter().collect::<Vec<_>>(), vec![219, 570]);
     }
 }

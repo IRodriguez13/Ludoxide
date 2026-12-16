@@ -317,7 +317,7 @@ impl FrameData {
             wants.push(Command::LoadBadges { steam_id: id });
         }
         let name = if mine && !state.persona_name.is_empty() { state.persona_name.clone() } else { persona.name.clone() };
-        let owned = state.apps.as_ref().map(|a| a.values().filter(|a| !a.is_dlc()).count());
+        let owned = state.apps.as_ref().map(|a| a.values().filter(|a| a.listed()).count());
         let games = match state.player_games.get(&id) {
             Some(Ok(g)) if mine && g.is_empty() => owned.map(|n| n.to_string()).unwrap_or_default(),
             Some(Ok(g)) => g.len().to_string(),

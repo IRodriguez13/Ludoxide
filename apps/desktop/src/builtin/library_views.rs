@@ -3,7 +3,7 @@
 //! the game list beside the page, the grid and list views, collections and
 //! a game's page.
 
-use super::{Entry, Filter, Library, MainAction, MenuAct, Setup, Sort, Tab, View, entries, props, setup_state, shortcuts};
+use super::{Entry, Filter, Library, MainAction, MenuAct, Setup, Sort, Tab, View, props, setup_state, shortcuts};
 use super::shortcuts::is_shortcut;
 use egui::{Align, Align2, Layout, Margin, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use extensions::Ctx;
@@ -730,13 +730,11 @@ impl Library {
     /// A game's page (Figma "library home" `324:1652`): its hero picture,
     /// the play bar, the links under it, then the cards and the news.
     pub(super) fn game_page(&mut self, id: AppId, ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
-        let all = entries(ctx.state, ctx.local);
-        let Some(e) = all.iter().find(|e| e.app_id == id) else {
+        let Some(e) = super::super::entry(ctx.state, ctx.local, id) else {
             self.selected = None;
             return;
         };
         let (name, installed, owned) = (e.name.to_string(), e.installed.cloned(), e.owned.cloned());
-        drop(all);
         let download = ctx.state.downloads.get(&id).cloned().filter(|d| !matches!(d.phase, model::DownloadPhase::Done | model::DownloadPhase::Failed));
         let queued = ctx.state.download_queue.contains(&id);
         if owned.is_some() && !ctx.state.achievement_list.contains_key(&id) && ctx.state.online() && self.asked_achievements.insert(id) {
