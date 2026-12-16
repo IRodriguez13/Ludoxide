@@ -847,10 +847,7 @@ pub async fn search(web: Option<&Web>, query: &str, app: Option<model::AppId>, s
     }
     if let Some(game) = cards {
         q["appid"] = serde_json::json!(753u32);
-        q["filters"] = serde_json::json!({
-            "753_Game": [format!("tag_app_{game}")],
-            "753_item_class": ["tag_item_class_2"],
-        });
+        q["filters"] = steam_item_filters(&game.to_string(), true);
     } else if let Some(app) = app {
         q["appid"] = serde_json::json!(app);
     }
@@ -859,16 +856,27 @@ pub async fn search(web: Option<&Web>, query: &str, app: Option<model::AppId>, s
     parse_search(&v).ok_or_else(|| MARKET_BUSY.into())
 }
 
+/// Search filters for one game's Steam items (or only its trading cards), by
+/// the tags' own names: with the old pages' `753_Game: tag_app_<appid>` the
+/// new search finds nothing.
+fn steam_item_filters(game: &str, cards_only: bool) -> Value {
+    let mut f = serde_json::json!({ "Game": [format!("app_{game}")] });
+    if cards_only {
+        f["item_class"] = serde_json::json!(["item_class_2"]);
+    }
+    f
+}
+
 /// Many prices at once, the way browser extensions get them: the market
 /// search lists up to 100 items per request with their cheapest price. Steam
 /// items (trading cards, backgrounds, emoticons) are searched per game, and
-/// other games by their most-listed items. `found` gets each page's prices;
+/// other games in the search's own order. `found` gets each page's prices;
 /// names it never sees are left for the one-at-a-time lookup.
 pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], currency: i32, mut found: impl FnMut(Vec<(String, model::MarketPrice)>)) -> Result<(), String> {
     use std::collections::{BTreeMap, HashSet};
     let mut left: HashSet<&str> = names.iter().map(|s| s.as_str()).collect();
-    // (extra query parameters, pages at most)
-    let mut queries: Vec<(Vec<(String, String)>, u32)> = Vec::new();
+    // (search filters, pages at most)
+    let mut queries: Vec<(Value, u32)> = Vec::new();
     if app == 753 {
         let mut games: BTreeMap<&str, ()> = BTreeMap::new();
         for n in names {
@@ -877,15 +885,15 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
             }
         }
         for g in games.keys() {
-            queries.push((vec![("filter".into(), format!("tag_app_{g}")), ("sort_field".into(), "1".into()), ("sort_dir".into(), "1".into())], 4));
+            queries.push((steam_item_filters(g, false), 4));
         }
     } else {
-        queries.push((vec![("sort_field".into(), "2".into()), ("sort_dir".into(), "0".into())], 10));
+        queries.push((serde_json::json!({}), 10));
     }
     let client = web.map(|w| w.http.clone()).unwrap_or_default();
     let currency = if currency > 0 { currency } else { 1 };
     let mut first = true;
-    for (extra, pages) in queries {
+    for (filters, pages) in queries {
         let mut start = 0u32;
         for _ in 0..pages {
             if left.is_empty() {
@@ -895,13 +903,7 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
                 tokio::time::sleep(Duration::from_millis(1300)).await;
             }
             first = false;
-            let mut filters = serde_json::Map::new();
-            if app == 753 {
-                let tag = extra.iter().find(|(k, _)| k == "filter").map(|(_, v)| v.clone()).unwrap_or_default();
-                filters.insert("753_Game".into(), serde_json::json!([tag]));
-            }
-            let sort_field = extra.iter().find(|(k, _)| k == "sort_field").and_then(|(_, v)| v.parse::<u32>().ok()).unwrap_or(0);
-            let sort_dir = extra.iter().find(|(k, _)| k == "sort_dir").and_then(|(_, v)| v.parse::<u32>().ok()).unwrap_or(0);
+            // No "sort": Steam answers 500 to the one the old pages took.
             let q = serde_json::json!({
                 "appid": app,
                 "count": 100u32,
@@ -909,7 +911,6 @@ pub async fn price_pages(web: Option<&Web>, app: AppId, names: &[String], curren
                 "filters": filters,
                 "accessoryFilters": {},
                 "price": {"eCurrency": currency},
-                "sort": {"field": sort_field, "direction": sort_dir},
             });
             let v = query_action(&client, "Search", &[q]).await?;
             let list = v.get("results").and_then(|r| r.as_array()).cloned().unwrap_or_default();
@@ -960,8 +961,13 @@ fn search_icon(d: Option<&Value>) -> String {
     }
 }
 
-/// One market search result as a price.
+/// One market search result as a price, if it's in `currency`. Steam may
+/// answer in another one (US dollars when signed out): that item is then left
+/// for the one-at-a-time lookup.
 fn search_price(r: &Value, currency: i32) -> Option<(String, model::MarketPrice)> {
+    if r.get("eCurrency").and_then(num).is_some_and(|c| c as i32 != currency) {
+        return None;
+    }
     let name = search_hash_name(r);
     if name.is_empty() {
         return None;
@@ -1028,7 +1034,7 @@ mod market_action_tests {
     #[test]
     fn reads_new_market_search_response() {
         let v: serde_json::Value = serde_json::from_str(r#"{"eResult":1,"start":0,"total_count":1,"results":[
-            {"strHash":"Revolution Case","cSellOrders":406795,"strMinSellSubtotal":"$0.16",
+            {"strHash":"Revolution Case","cSellOrders":406795,"eCurrency":1,"strMinSellSubtotal":"$0.16",
              "asset_description":{"appid":730,"icon_url":"abc","name":"Revolution Case","market_hash_name":"Revolution Case","name_color":"D2D2D2"},
              "app":{"appid":730,"strName":"Counter-Strike 2"}}]}"#).unwrap();
         let (list, total) = super::parse_search(&v).unwrap();
@@ -1038,6 +1044,14 @@ mod market_action_tests {
         assert!(list[0].icon.ends_with("/abc/120x120"));
         let price = super::search_price(&v["results"][0], 1).unwrap();
         assert_eq!((price.0.as_str(), price.1.lowest.as_deref(), price.1.sell_count), ("Revolution Case", Some("$0.16"), Some(406795)));
+        // Dollars aren't passed off as euros.
+        assert!(super::search_price(&v["results"][0], 3).is_none());
+    }
+
+    #[test]
+    fn filters_steam_items_by_game() {
+        assert_eq!(super::steam_item_filters("620", false), serde_json::json!({"Game": ["app_620"]}));
+        assert_eq!(super::steam_item_filters("620", true), serde_json::json!({"Game": ["app_620"], "item_class": ["item_class_2"]}));
     }
 
     #[test]
