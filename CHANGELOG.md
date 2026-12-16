@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/madonchik123/SteamInRust/compare/v0.18.1...v0.19.0) (2026-12-16)
+
+
+### New
+
+* list installed games first in the library ([#182](https://github.com/madonchik123/SteamInRust/issues/182)) ([c805d76](https://github.com/madonchik123/SteamInRust/commit/c805d760b025fc381592b99a89c734cc8de11180))
+* overlay hotkeys, screenshot strip, crash logs, and launcher wait ([#168](https://github.com/madonchik123/SteamInRust/issues/168)) ([d06bf50](https://github.com/madonchik123/SteamInRust/commit/d06bf50b81c0a6f7c03fce19144e772d5a8c1866))
+* the official Steam client closes after the game it was started for ([#190](https://github.com/madonchik123/SteamInRust/issues/190)) ([300301c](https://github.com/madonchik123/SteamInRust/commit/300301c0559675dbf06e8ec10d880a870ff47e9b))
+
+
+### Fixes
+
+* don't download a game into a library folder this account can't write ([#183](https://github.com/madonchik123/SteamInRust/issues/183)) ([5edc821](https://github.com/madonchik123/SteamInRust/commit/5edc821be6ab1773209e9eaa5b53713b40de8a7a))
+* games find your friends' sessions, and Join game works while the game runs ([#185](https://github.com/madonchik123/SteamInRust/issues/185)) ([d57fe1c](https://github.com/madonchik123/SteamInRust/commit/d57fe1c3c760fb93b2c3f568ce6f76fdcd44f677))
+* games started by a launcher load (Satisfactory no longer loads forever) ([#184](https://github.com/madonchik123/SteamInRust/issues/184)) ([4c527f4](https://github.com/madonchik123/SteamInRust/commit/4c527f4ba7698e68c2b39320c72b657d63f91813))
+* proxied images, macOS child viewports, market actions, and voice test pacing ([#188](https://github.com/madonchik123/SteamInRust/issues/188)) ([50543c4](https://github.com/madonchik123/SteamInRust/commit/50543c41029002677ae2a9d9f7e06db4cc046aac))
+* restore Release Please baseline ([#194](https://github.com/madonchik123/SteamInRust/issues/194)) ([f0ca28a](https://github.com/madonchik123/SteamInRust/commit/f0ca28af64d411c89306f63277648acf9668e02d))
+* the library leaves out demos and free games you never added ([#189](https://github.com/madonchik123/SteamInRust/issues/189)) ([f531095](https://github.com/madonchik123/SteamInRust/commit/f531095a59ed70468e0b20200307584a08771ba1))
+* the Market finds a game's trading cards and prices an inventory in bulk again ([#192](https://github.com/madonchik123/SteamInRust/issues/192)) ([76c2146](https://github.com/madonchik123/SteamInRust/commit/76c21469897c31e63204f381788e40ed5963ff91))
+* the Market shows your history and wallet again ([#191](https://github.com/madonchik123/SteamInRust/issues/191)) ([03a07e0](https://github.com/madonchik123/SteamInRust/commit/03a07e02c1148ae288791ae77e875c3b2caaaf26))
+
 ## [0.18.1](https://github.com/madonchik123/SteamInRust/compare/v0.18.0...v0.18.1) (2026-12-15)
 
 
