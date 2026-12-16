@@ -995,11 +995,14 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
         }
     }
     let _restore = RestoreLogin;
+    let _launch = SteamLaunch::begin();
     let exe = steam_exe().ok_or_else(|| "This game uses anti-cheat and runs through the official Steam client, which isn't installed. Install Steam from store.steampowered.com, sign in, then press Play again.".to_string())?;
     if offline && !steam_running() && remembered_account(steam_id).is_none() {
         return Err("This game uses anti-cheat and runs through the official Steam client. Steam can only start offline for an account it remembers: sign in to Steam once with \"Remember me\" while online.".into());
     }
-    if !steam_running() {
+    // Started here just for this game: it closes again afterwards.
+    let ours = !steam_running();
+    if ours {
         start_steam(&exe, steam_id, offline)?;
     }
     if !wait_until(Duration::from_secs(20), signed_in) && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) == 0 {
@@ -1024,10 +1027,111 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
         return Err("Steam didn't start the game. Check the Steam window for a message.".into());
     }
     started();
+    if ours && cfg!(windows) {
+        close_steam_when_idle(exe);
+    }
     while app_running(app_id) {
         std::thread::sleep(Duration::from_secs(2));
     }
     Ok(())
+}
+
+// Games with anti-cheat need the official client for as long as they run, so
+// SteamInRust starts it when it isn't open. Once they've closed, the Steam
+// that was started only for them closes too.
+
+/// How long no game may run before the Steam we started closes: some games
+/// restart themselves (updates, anti-cheat).
+const STEAM_IDLE: Duration = Duration::from_secs(15);
+
+static CLOSE_STEAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Settings: close the official client we started once its game has closed.
+pub fn set_close_steam(on: bool) {
+    CLOSE_STEAM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The official client as [`close_steam_when_idle`] sees it.
+struct OurSteam {
+    /// Launches through it under way, from Play until the game closes.
+    launches: usize,
+    /// A thread waits to close it.
+    watched: bool,
+    /// It's closing: a new launch waits, then starts it again.
+    closing: bool,
+}
+
+static OUR_STEAM: Mutex<OurSteam> = Mutex::new(OurSteam { launches: 0, watched: false, closing: false });
+
+/// A launch through the official client: Steam isn't closed meanwhile.
+struct SteamLaunch;
+
+impl SteamLaunch {
+    fn begin() -> Self {
+        loop {
+            let mut s = OUR_STEAM.lock().unwrap();
+            if !s.closing {
+                s.launches += 1;
+                return Self;
+            }
+            drop(s);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+impl Drop for SteamLaunch {
+    fn drop(&mut self) {
+        OUR_STEAM.lock().unwrap().launches -= 1;
+    }
+}
+
+/// Since when no game has run.
+#[derive(Default)]
+struct Idle(Option<Instant>);
+
+impl Idle {
+    /// True once nothing has been busy for [`STEAM_IDLE`].
+    fn over(&mut self, busy: bool, now: Instant) -> bool {
+        if busy {
+            self.0 = None;
+            return false;
+        }
+        now.saturating_duration_since(*self.0.get_or_insert(now)) >= STEAM_IDLE
+    }
+}
+
+/// In the background: close the Steam running now once no game has run for a
+/// while. `-shutdown` lets it finish its cloud sync first, like its own Exit.
+fn close_steam_when_idle(exe: PathBuf) {
+    let steam = || win::reg_dword(ACTIVE, "pid").filter(|_| steam_running());
+    let Some(pid) = steam() else { return };
+    if std::mem::replace(&mut OUR_STEAM.lock().unwrap().watched, true) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut idle = Idle::default();
+        // Closed or restarted by the player: it's theirs now.
+        while steam() == Some(pid) {
+            let playing = win::reg_dword("Software\\Valve\\Steam", "RunningAppID").unwrap_or(0) != 0;
+            let mut s = OUR_STEAM.lock().unwrap();
+            if idle.over(playing || s.launches > 0, Instant::now()) {
+                if CLOSE_STEAM.load(std::sync::atomic::Ordering::Relaxed) {
+                    s.closing = true;
+                    drop(s);
+                    tracing::info!("the game closed: closing the official Steam client started for it");
+                    let _ = quiet(Command::new(&exe).arg("-shutdown")).spawn();
+                    wait_until(Duration::from_secs(60), || !steam_running());
+                }
+                break;
+            }
+            drop(s);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let mut s = OUR_STEAM.lock().unwrap();
+        s.watched = false;
+        s.closing = false;
+    });
 }
 
 fn start_steam(exe: &Path, steam_id: u64, offline: bool) -> Result<(), String> {
@@ -1590,6 +1694,34 @@ mod steam_drm_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_closes_only_after_no_game_has_run_for_a_while() {
+        let (t0, s) = (Instant::now(), Duration::from_secs);
+        let mut idle = Idle::default();
+        assert!(!idle.over(true, t0));
+        // The game closes, then restarts itself 10 s later.
+        assert!(!idle.over(false, t0 + s(100)));
+        assert!(!idle.over(false, t0 + s(109)));
+        assert!(!idle.over(true, t0 + s(110)));
+        // Closed for good: the wait starts over.
+        assert!(!idle.over(false, t0 + s(200)));
+        assert!(!idle.over(false, t0 + s(200) + STEAM_IDLE - s(1)));
+        assert!(idle.over(false, t0 + s(200) + STEAM_IDLE));
+    }
+
+    #[test]
+    fn a_launch_waits_while_steam_closes() {
+        OUR_STEAM.lock().unwrap().closing = true;
+        let launch = std::thread::spawn(SteamLaunch::begin);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(OUR_STEAM.lock().unwrap().launches, 0);
+        OUR_STEAM.lock().unwrap().closing = false;
+        let launch = launch.join().unwrap();
+        assert_eq!(OUR_STEAM.lock().unwrap().launches, 1);
+        drop(launch);
+        assert_eq!(OUR_STEAM.lock().unwrap().launches, 0);
+    }
 
     #[test]
     fn keeps_the_dll_while_a_launchers_game_starts() {

@@ -287,6 +287,8 @@
 "While a game you started from SteamInRust is running, press Shift+Tab to open the overlay: friends, quick chat and notes. It's a separate always-on-top window that never touches the game's process, so it's safe with anti-cheat. It shows over windowed and borderless games; exclusive fullscreen hides it." = "Mientras se ejecuta un juego que iniciaste desde SteamInRust, pulsa Mayús+Tab para abrir la interfaz: amigos, chat rápido y notas. Es una ventana aparte siempre visible que nunca toca el proceso del juego, así que es segura con los sistemas antitrampas. Se muestra sobre juegos en ventana y sin bordes; la pantalla completa exclusiva la oculta."
 "Close to tray" = "Minimizar a la bandeja"
 "Keep SteamInRust running in the system tray when you close the window." = "Mantener SteamInRust en la bandeja del sistema al cerrar la ventana."
+"Close Steam after the game" = "Cerrar Steam después del juego"
+"Games with anti-cheat run through the official Steam client. If SteamInRust started it for the game, it closes again a few seconds after the game does." = "Los juegos con antitrampas se ejecutan a través del cliente oficial de Steam. Si SteamInRust lo abrió para el juego, se cierra unos segundos después que el juego."
 "Start with the friends list open" = "Empezar con la lista de amigos abierta"
 
 # --- Store ---

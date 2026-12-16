@@ -36,6 +36,9 @@ pub struct Prefs {
     /// Interface language code; `None` follows the system.
     pub language: Option<String>,
     pub close_to_tray: bool,
+    /// Close the official Steam client we started for a game once it's over.
+    #[serde(default = "yes")]
+    pub close_steam: bool,
     /// Show the account picker at startup instead of signing in automatically.
     pub ask_account: bool,
     #[serde(default = "yes")]
@@ -146,6 +149,7 @@ impl Default for Prefs {
             auto_login: None,
             language: None,
             close_to_tray: true,
+            close_steam: true,
             ask_account: false,
             auto_updates: true,
             cloud: true,
@@ -321,6 +325,7 @@ impl SteamApp {
 
         let flags = std::sync::Arc::new(std::sync::Mutex::new(crate::builtin::settings::AppFlags {
             close_to_tray: prefs.close_to_tray,
+            close_steam: prefs.close_steam,
             ask_account: prefs.ask_account,
             auto_updates: prefs.auto_updates,
             cloud: prefs.cloud,
@@ -1302,6 +1307,8 @@ impl eframe::App for SteamApp {
         {
             let f = self.flags.lock().unwrap().clone();
             self.prefs.close_to_tray = f.close_to_tray;
+            self.prefs.close_steam = f.close_steam;
+            client::set_close_steam(f.close_steam);
             self.prefs.ask_account = f.ask_account;
             self.prefs.auto_updates = f.auto_updates;
             self.prefs.toast_messages = f.toast_messages;

@@ -76,6 +76,8 @@ pub enum FpsCorner {
 #[derive(Debug, Clone, Default)]
 pub struct AppFlags {
     pub close_to_tray: bool,
+    /// Close the official Steam client we started for a game once it's over.
+    pub close_steam: bool,
     pub ask_account: bool,
     /// Master switch: keep games updated automatically (like Steam's).
     pub auto_updates: bool,
@@ -1032,6 +1034,9 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
     let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Interface"), |ui| {
         switch_row(ui, t, t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), &mut f.close_to_tray);
+        if cfg!(windows) {
+            switch_row(ui, t, t!("Close Steam after the game"), t!("Games with anti-cheat run through the official Steam client. If SteamInRust started it for the game, it closes again a few seconds after the game does."), &mut f.close_steam);
+        }
         switch_row(ui, t, t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), &mut f.ask_account);
         let mut on = *handler.get_or_insert_with(crate::links::is_default_handler);
         if switch_row(ui, t, t!("Open steam:// links"), t!("Store buttons, desktop shortcuts and links like steam://rungameid/570 will open here. Turning it off gives them back to the official Steam client."), &mut on) {

@@ -287,6 +287,8 @@
 "While a game you started from SteamInRust is running, press Shift+Tab to open the overlay: friends, quick chat and notes. It's a separate always-on-top window that never touches the game's process, so it's safe with anti-cheat. It shows over windowed and borderless games; exclusive fullscreen hides it." = "Пока запущена игра, открытая через SteamInRust, нажмите Shift+Tab: друзья, быстрый чат и заметки. Это отдельное окно поверх всех, оно не вмешивается в процесс игры и безопасно для античитов. Работает в оконном и полноэкранном режиме без рамки; в эксклюзивном полноэкранном режиме не видно."
 "Close to tray" = "Сворачивать в трей при закрытии"
 "Keep SteamInRust running in the system tray when you close the window." = "Оставлять SteamInRust в трее после закрытия окна."
+"Close Steam after the game" = "Закрывать Steam после игры"
+"Games with anti-cheat run through the official Steam client. If SteamInRust started it for the game, it closes again a few seconds after the game does." = "Игры с античитом запускаются через официальный клиент Steam. Если SteamInRust открыл его ради игры, он закроется через несколько секунд после неё."
 "Start with the friends list open" = "Открывать список друзей при запуске"
 
 # --- Store ---
