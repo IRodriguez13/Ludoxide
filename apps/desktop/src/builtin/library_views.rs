@@ -219,6 +219,7 @@ impl Library {
                     }
                 } else {
                     items.sort_by_key(|e| e.name.to_lowercase());
+                    self.installed_first(&mut items);
                     for e in &items {
                         self.side_row(ui, t, ctx, e, width);
                     }
@@ -454,6 +455,11 @@ impl Library {
         egui::Popup::from_toggle_button_response(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.label(w::body_s(t, t!("Sort by"), t.text_dim));
             w::segmented(ui, t, &mut self.sort, &[(Sort::Name, t!("Name")), (Sort::Recent, t!("Recent")), (Sort::Playtime, t!("Hours")), (Sort::Size, t!("Size"))]);
+            ui.add_space(t.spacing.sm);
+            let mut first = !self.installed_mixed;
+            if w::check(ui, t, &mut first, w::body_s(t, t!("Installed games first"), t.text_dim)).changed() {
+                self.installed_mixed = !first;
+            }
             if self.view != View::List {
                 ui.add_space(t.spacing.sm);
                 ui.label(w::body_s(t, t!("Tile size"), t.text_dim));

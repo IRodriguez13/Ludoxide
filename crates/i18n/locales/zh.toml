@@ -2123,6 +2123,7 @@
 "Help|menu" = "帮助"
 "View|menu" = "视图"
 "Sort by" = "排序方式"
+"Installed games first" = "已安装的游戏优先"
 
 # --- Redesign: store ---
 "Discover" = "探索"

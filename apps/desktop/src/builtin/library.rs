@@ -196,6 +196,8 @@ struct Saved {
     pending_shortcuts: BTreeMap<AppId, std::path::PathBuf>,
     /// What Steam had at the last sync. See [`Library::steam_base`].
     steam_base: Collections,
+    /// "Installed games first" turned off.
+    installed_mixed: bool,
 }
 
 /// Collections by Steam id ("favorite", "hidden", "uc-…"): name and games.
@@ -290,6 +292,11 @@ pub(crate) enum MainAction {
     Unavailable,
 }
 
+/// Installed, or a non-Steam game: Play works right away.
+fn ready_to_play(e: &Entry) -> bool {
+    e.installed.is_some() || is_shortcut(e.app_id)
+}
+
 pub(crate) fn setup_state(ctx: &Ctx, id: AppId, installed: bool) -> Setup {
     if let Some(d) = ctx.state.downloads.get(&id).filter(|d| !matches!(d.phase, model::DownloadPhase::Done | model::DownloadPhase::Failed)) {
         return Setup::Downloading(d.clone());
@@ -362,6 +369,10 @@ pub struct Library {
     view: View,
     /// The game list grouped by the month you last played.
     recent: bool,
+    /// Installed games are NOT listed before the others (the "Installed
+    /// games first" option turned off). Stored the other way round so
+    /// that "on" is what a missing or older save means.
+    installed_mixed: bool,
     /// Groups closed in the Collections tab.
     collapsed: BTreeSet<String>,
     /// Games whose achievements were asked for this session.
@@ -536,6 +547,7 @@ impl Extension for Library {
             collections: self.collections.clone(),
             pending_shortcuts: self.shortcut_after_install.clone(),
             steam_base: self.steam_base.clone(),
+            installed_mixed: self.installed_mixed,
         })
         .ok()
     }
@@ -560,6 +572,7 @@ impl Extension for Library {
         self.collections = saved.collections;
         self.shortcut_after_install = saved.pending_shortcuts;
         self.steam_base = saved.steam_base;
+        self.installed_mixed = saved.installed_mixed;
     }
 }
 
@@ -1120,7 +1133,17 @@ impl Library {
             Sort::Playtime => items.sort_by_key(|e| std::cmp::Reverse(e.installed.and_then(|g| g.playtime_minutes))),
             Sort::Size => items.sort_by_key(|e| std::cmp::Reverse(e.installed.map(|g| g.size_on_disk))),
         }
+        self.installed_first(&mut items);
         items
+    }
+
+    /// With "Installed games first" on, move the games you can play right
+    /// away (installed ones and non-Steam games) to the top, each group
+    /// keeping the order it had.
+    pub(super) fn installed_first(&self, items: &mut [Entry]) {
+        if !self.installed_mixed {
+            items.sort_by_key(|e| !ready_to_play(e));
+        }
     }
 
     /// Whether a game passes the advanced filters.
@@ -2208,5 +2231,42 @@ impl Library {
             self.shortcut_after_install.insert(id, library.clone());
         }
         self.queue_install_as(ctx, id, Some(library), (!version.is_empty()).then(|| version.to_string()));
+    }
+}
+
+#[cfg(test)]
+mod installed_first_tests {
+    use super::*;
+
+    fn game(app_id: AppId) -> InstalledGame {
+        InstalledGame { app_id, name: String::new(), install_dir: Default::default(), library: Default::default(), size_on_disk: 0, last_updated: None, last_update_bytes: None, last_played: None, playtime_minutes: None, state: model::InstallState::Installed }
+    }
+
+    #[test]
+    fn installed_games_come_first_unless_turned_off() {
+        let (b, d) = (game(2), game(4));
+        let ns = shortcuts::shortcut_id("C:\\Games\\x.exe", "X");
+        let list = || {
+            vec![
+                Entry { app_id: 1, name: "A", installed: None, owned: None },
+                Entry { app_id: 2, name: "B", installed: Some(&b), owned: None },
+                Entry { app_id: 3, name: "C", installed: None, owned: None },
+                Entry { app_id: 4, name: "D", installed: Some(&d), owned: None },
+                Entry { app_id: ns, name: "E", installed: None, owned: None },
+            ]
+        };
+        let ids = |v: &[Entry]| v.iter().map(|e| e.app_id).collect::<Vec<_>>();
+        // On by default (and for a save from before the option existed).
+        let mut l = Library::default();
+        let saved: Saved = serde_json::from_str("{}").unwrap();
+        assert!(!saved.installed_mixed);
+        let mut v = list();
+        l.installed_first(&mut v);
+        // Installed and non-Steam games on top, each group in its order.
+        assert_eq!(ids(&v), vec![2, 4, ns, 1, 3]);
+        l.installed_mixed = true;
+        let mut v = list();
+        l.installed_first(&mut v);
+        assert_eq!(ids(&v), vec![1, 2, 3, 4, ns]);
     }
 }

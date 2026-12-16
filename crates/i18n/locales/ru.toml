@@ -2123,6 +2123,7 @@
 "Help|menu" = "Справка"
 "View|menu" = "Вид"
 "Sort by" = "Сортировать по"
+"Installed games first" = "Сначала установленные игры"
 
 # --- Redesign: store ---
 "Discover" = "Обзор"
