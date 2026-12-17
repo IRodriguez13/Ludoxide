@@ -51,6 +51,8 @@ pub struct Downloads {
     settings: DownloadSettings,
     /// Last limits sent to the engine.
     sent: Option<(u64, u32)>,
+    /// Last hours for automatic updates sent to the engine.
+    sent_hours: Option<Option<(u8, u8)>>,
     /// Downloads we paused because a game started.
     auto_paused: Vec<model::AppId>,
     /// Speed over the last minute for the graph: (seconds since start,
@@ -95,6 +97,7 @@ impl Downloads {
             region_sent: false,
             settings: Default::default(),
             sent: None,
+            sent_hours: None,
             auto_paused: Vec::new(),
             history: Default::default(),
             started: None,
@@ -118,6 +121,7 @@ impl Extension for Downloads {
         match event {
             client::Event::LoggedIn { .. } => {
                 self.sent = None;
+                self.sent_hours = None;
                 self.region_sent = false;
             }
             client::Event::Regions(list) => {
@@ -258,6 +262,11 @@ impl Downloads {
         if self.sent != Some(want) {
             ctx.send(client::Command::DownloadLimits { limit_kbps: want.0, concurrency: want.1 });
             self.sent = Some(want);
+        }
+        let hours = self.settings.schedule.then_some((self.settings.schedule_from, self.settings.schedule_to));
+        if self.sent_hours != Some(hours) {
+            ctx.send(client::Command::UpdateHours(hours));
+            self.sent_hours = Some(hours);
         }
     }
 

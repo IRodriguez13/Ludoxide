@@ -384,6 +384,8 @@ struct Online {
     verifying: HashMap<AppId, std::sync::Arc<local::manage::Progress>>,
     limit_kbps: u64,
     concurrency: u32,
+    /// The hours automatic updates may run in (`None` = any time).
+    update_hours: Option<(u8, u8)>,
     refresh_token: String,
     /// Short-lived web token for steamcommunity.com (memory only).
     web: crate::market::WebCache,
@@ -518,6 +520,7 @@ async fn online(
         active: None,
         limit_kbps: 0,
         concurrency: 16,
+        update_hours: None,
         refresh_token: account.refresh_token.clone(),
         web: Default::default(),
         ipc: ipc_server,
@@ -1162,6 +1165,10 @@ async fn online(
                 Some(Command::Install(req)) => {
                     // A download being cancelled doesn't count: "Apply now" restarts it.
                     let running = st.active.as_ref().is_some_and(|(a, p)| *a == req.app_id && !p.cancel.load(std::sync::atomic::Ordering::Relaxed));
+                    // Asked for by the player now: no longer an automatic update.
+                    if !req.auto {
+                        st.active_req.iter_mut().chain(st.queue.iter_mut()).filter(|q| q.app_id == req.app_id).for_each(|q| q.auto = false);
+                    }
                     if !running && !st.queue.iter().any(|q| q.app_id == req.app_id) {
                         // A folder Steam may not list (picked with "Choose
                         // another folder…"): remembered, or the finished game
@@ -1204,7 +1211,8 @@ async fn online(
                 }
                 Some(Command::DownloadNow { app_id }) => {
                     if let Some(i) = st.queue.iter().position(|q| q.app_id == app_id) {
-                        let req = st.queue.remove(i).expect("found above");
+                        let mut req = st.queue.remove(i).expect("found above");
+                        req.auto = false;
                         st.queue.push_front(req);
                         match (&st.active, &st.active_req) {
                             // Something else is running: set it aside; it
@@ -1218,6 +1226,10 @@ async fn online(
                         st.save_downloads();
                     }
                     sink(Event::DownloadQueue(st.queue.iter().map(|q| q.app_id).collect()));
+                }
+                Some(Command::UpdateHours(hours)) => {
+                    st.update_hours = hours;
+                    st.keep_update_hours(sink, &dl_tx);
                 }
                 Some(Command::DownloadLimits { limit_kbps, concurrency }) => {
                     st.limit_kbps = limit_kbps;
@@ -1658,6 +1670,7 @@ async fn online(
                         });
                     }
                 }
+                st.keep_update_hours(sink, &dl_tx);
                 if st.cache_dirty && st.cache_saved.elapsed() > Duration::from_secs(60) {
                     st.save_cache();
                 }
@@ -2111,6 +2124,27 @@ impl Online {
         }
     }
 
+    fn in_update_hours(&self) -> bool {
+        let local = unix_now() as i64 + crate::market::utc_offset();
+        crate::download::in_hours(self.update_hours, (local.rem_euclid(86_400) / 3600) as u8)
+    }
+
+    /// Outside the hours picked for automatic updates, set a running one
+    /// aside (it goes back in the queue and keeps what it downloaded); once
+    /// they begin, start the ones waiting.
+    fn keep_update_hours(&mut self, sink: &Sink, done: &mpsc::UnboundedSender<(AppId, Result<String, String>)>) {
+        if self.in_update_hours() {
+            if self.active.is_none() && self.queue.iter().any(|q| q.auto) {
+                self.pump(sink, done);
+            }
+        } else if let (Some((_, p)), Some(req), None) = (&self.active, &self.active_req, &self.set_aside)
+            && req.auto
+        {
+            p.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.set_aside = Some(req.clone());
+        }
+    }
+
     /// Start the next queued download if nothing is running.
     fn pump(&mut self, sink: &Sink, done: &mpsc::UnboundedSender<(AppId, Result<String, String>)>) {
         // The queue is reported after the next game leaves it, so the one
@@ -2119,7 +2153,8 @@ impl Online {
             sink(Event::DownloadQueue(self.queue.iter().map(|q| q.app_id).collect()));
             return;
         }
-        let next = self.queue.pop_front();
+        let in_hours = self.in_update_hours();
+        let next = crate::download::take_next(&mut self.queue, in_hours);
         sink(Event::DownloadQueue(self.queue.iter().map(|q| q.app_id).collect()));
         let Some(req) = next else { return };
         let app_id = req.app_id;

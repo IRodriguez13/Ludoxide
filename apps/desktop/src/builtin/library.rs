@@ -1104,7 +1104,7 @@ impl Library {
             .map(|g| (g.app_id, g.library.clone()))
             .collect();
         for (id, lib) in due {
-            self.queue_install(ctx, id, Some(lib));
+            self.queue_request(ctx, id, Some(lib), None, true);
         }
     }
 
@@ -1514,6 +1514,11 @@ impl Library {
     /// [`Self::queue_install`] with the version picked in the install
     /// dialog (`Some("windows")` for Steam Play on a Mac).
     fn queue_install_as(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>, version: Option<String>) {
+        self.queue_request(ctx, id, library, version, false);
+    }
+
+    /// `auto`: an automatic update, which keeps to the hours picked for them.
+    fn queue_request(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>, version: Option<String>, auto: bool) {
         if local::relocate::is_moving(id) {
             ctx.toast(t!("This game is being moved. Try again when that finishes."));
             return;
@@ -1534,6 +1539,7 @@ impl Library {
             skip_dlc: s.disabled_dlc.iter().copied().collect(),
             add_dlc: s.enabled_dlc.iter().copied().collect(),
             os,
+            auto,
         }));
         ctx.toast(t!("Added to downloads"));
     }
