@@ -60,6 +60,7 @@ pub fn imp(kind: &str, name: &str) -> Option<Fp> {
         ("ISteamUtils", "GetIPCountry") => f!(ut_country),
         ("ISteamUtils", "GetCurrentBatteryPower") => f!(ut_battery),
         ("ISteamUtils", "GetAppID") => f!(ut_app_id),
+        ("ISteamUtils", "CheckFileSignature") => f!(ut_check_file_signature),
         ("ISteamUtils", "IsAPICallCompleted") => f!(ut_call_completed),
         ("ISteamUtils", "GetAPICallFailureReason") => f!(ut_call_failure),
         ("ISteamUtils", "GetAPICallResult") => f!(ut_call_result),
@@ -80,6 +81,7 @@ pub fn imp(kind: &str, name: &str) -> Option<Fp> {
         ("ISteamApps", "GetAppOwner") => f!(ret::u_steam_id),
         ("ISteamApps", "GetLaunchQueryParam") => f!(empty_str),
         ("ISteamApps", "GetAppBuildId") => f!(a_build_id),
+        ("ISteamApps", "GetFileDetails") => f!(a_file_details),
         ("ISteamApps", "SetDlcContext") => f!(yes),
 
         // ISteamFriends
@@ -461,6 +463,18 @@ extern "C" fn ut_call_failure(_t: This, call: u64) -> i32 {
 extern "C" fn ut_call_result(_t: This, call: u64, buf: *mut u8, size: i32, expected: i32, failed: *mut bool) -> bool {
     call_result(call, buf, size, expected, failed)
 }
+/// ECheckFileSignature values.
+const CHECK_FILE_SIGNATURE_VALID: i32 = 1;
+const CHECK_FILE_SIGNATURE_NOT_FOUND: i32 = 2;
+/// CheckFileSignature_t: ECheckFileSignature. Source games wait on this call
+/// synchronously before loading their modules, so it must always complete.
+extern "C" fn ut_check_file_signature(_t: This, name: *const c_char) -> u64 {
+    let path = unsafe { text(name) };
+    let result = if std::path::Path::new(&path).is_file() { CHECK_FILE_SIGNATURE_VALID } else { CHECK_FILE_SIGNATURE_NOT_FOUND };
+    let mut b = Bytes::new(4);
+    b.i32(0, result);
+    lock().call_now(cb::CHECK_FILE_SIGNATURE_RESULT, b.0)
+}
 extern "C" fn ut_ui_language(_t: This) -> *const c_char {
     let mut g = lock();
     let l = g.session.as_ref().map(|s| s.ui_language.clone()).unwrap_or_else(|| "english".into());
@@ -534,6 +548,22 @@ extern "C" fn a_installed(_t: This, app: u32) -> bool {
 }
 extern "C" fn a_build_id(_t: This) -> i32 {
     with_session(|s| s.build_id as i32).unwrap_or(0)
+}
+/// FileDetailsResult_t: result, original size, SHA-1, flags. SteamInRust
+/// doesn't know Steam's manifest hash, so an existing file is reported with
+/// its size and a zero hash rather than leaving the caller waiting forever.
+extern "C" fn a_file_details(_t: This, name: *const c_char) -> u64 {
+    let path = unsafe { text(name) };
+    let mut b = Bytes::new(40);
+    match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() => {
+            b.i32(0, state::RESULT_OK).u64(8, m.len());
+        }
+        _ => {
+            b.i32(0, state::RESULT_FILE_NOT_FOUND);
+        }
+    }
+    lock().call_now(cb::FILE_DETAILS_RESULT, b.0)
 }
 
 // ---------------------------------------------------------- ISteamFriends
@@ -1330,5 +1360,44 @@ mod tests {
         assert_eq!(a.len(), 152);
         assert_eq!(&a[9..16], b"ACH_WIN");
         assert_eq!(stats_stored(480, 1).len(), 16);
+    }
+
+    #[test]
+    fn file_signature_and_details_calls_complete() {
+        let dir = std::env::temp_dir().join(format!("sir-file-checks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("client.dll");
+        std::fs::write(&file, b"12345").unwrap();
+        let found = std::ffi::CString::new(file.to_string_lossy().into_owned()).unwrap();
+        let missing = std::ffi::CString::new(dir.join("missing.dll").to_string_lossy().into_owned()).unwrap();
+        let none = std::ptr::null_mut();
+
+        let call = ut_check_file_signature(none, found.as_ptr());
+        let call_missing = ut_check_file_signature(none, missing.as_ptr());
+        let details = a_file_details(none, found.as_ptr());
+        let details_missing = a_file_details(none, missing.as_ptr());
+        {
+            let g = lock();
+            let c = g.calls.get(&call).expect("valid signature call completed");
+            assert_eq!(c.callback, cb::CHECK_FILE_SIGNATURE_RESULT);
+            assert_eq!(i32::from_le_bytes(c.data[..4].try_into().unwrap()), CHECK_FILE_SIGNATURE_VALID);
+            let c = g.calls.get(&call_missing).expect("missing file call completed");
+            assert_eq!(i32::from_le_bytes(c.data[..4].try_into().unwrap()), CHECK_FILE_SIGNATURE_NOT_FOUND);
+            let c = g.calls.get(&details).expect("file details call completed");
+            // 8-byte packing on Windows, 4-byte packing on macOS/Linux.
+            let (size, offset) = if cfg!(windows) { (40, 8) } else { (36, 4) };
+            assert_eq!((c.callback, c.data.len()), (cb::FILE_DETAILS_RESULT, size));
+            assert_eq!(i32::from_le_bytes(c.data[..4].try_into().unwrap()), state::RESULT_OK);
+            assert_eq!(u64::from_le_bytes(c.data[offset..offset + 8].try_into().unwrap()), 5);
+            let c = g.calls.get(&details_missing).expect("missing file details call completed");
+            assert_eq!(i32::from_le_bytes(c.data[..4].try_into().unwrap()), state::RESULT_FILE_NOT_FOUND);
+        }
+        {
+            let mut g = lock();
+            for id in [call, call_missing, details, details_missing] {
+                g.calls.remove(&id);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

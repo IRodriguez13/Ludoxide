@@ -61,6 +61,7 @@ fn fields(callback: i32) -> Option<Vec<Field>> {
         509 => vec![U64, U64, U32, U16],       // LobbyGameCreated_t
         512 => vec![U64, U64, U8],             // LobbyKicked_t
         513 => vec![U32, U64],                 // LobbyCreated_t
+        1023 => vec![U32, U64, bytes(20), U32], // FileDetailsResult_t
         1101 => vec![U64, U32, U64],           // UserStatsReceived_t
         1102 => vec![U64, U32],                // UserStatsStored_t
         1103 => vec![U64, U8, bytes(128), U32, U32], // UserAchievementStored_t
@@ -162,6 +163,9 @@ mod tests {
         assert_eq!(layout(&[U64, U32, U64], 4), (vec![0, 8, 12], 20));
         // LobbyEnter_t keeps its offsets but loses the tail padding.
         assert_eq!(layout(&[U64, U32, U8, U32], 4), (vec![0, 8, 12, 16], 20));
+        // FileDetailsResult_t: enum, uint64, SHA-1[20], flags.
+        assert_eq!(layout(&fields(1023).unwrap(), 8), (vec![0, 8, 16, 36], 40));
+        assert_eq!(layout(&fields(1023).unwrap(), 4), (vec![0, 4, 12, 32], 36));
         // The sizes the Windows code writes.
         assert_eq!(struct_size(UGC_DETAILS, 8), 9776);
         assert_eq!(struct_size(LEADERBOARD_ENTRY, 8), 32);
