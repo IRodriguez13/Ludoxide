@@ -109,7 +109,9 @@ While developing, the launcher also finds
   `GameOverlayActivated_t` when it opens and closes. While it's open the game
   doesn't get mouse, keyboard or controller input: input messages for any of
   its windows go to the overlay, its raw input is paused, and XInput reports a
-  neutral controller. The Guide (Xbox) button opens and closes it. Vulkan, OpenGL and D3D9 games
+  neutral controller, as do the reports of a PlayStation controller the game
+  reads itself. The Guide (Xbox) or PS button opens and closes it, and the
+  controller can use it: D-pad, sticks and A or Cross. Vulkan, OpenGL and D3D9 games
   get a separate overlay window, and so does a game where drawing keeps failing
   (the overlay stops drawing there and the game carries on). Set `STEAMINRUST_NO_INGAME_OVERLAY=1` to turn the in-game one off.
 - **Invites**: the game's lobby and its rich presence `connect` decide what

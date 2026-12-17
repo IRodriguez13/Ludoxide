@@ -14,6 +14,7 @@
 use ui::widgets::EditMenu;
 use i18n::t;
 use crate::app::SteamApp;
+use crate::power::Power;
 use client::Command;
 use egui::{Align, Align2, Color32, CornerRadius, Key, Layout, Margin, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use extensions::Action;
@@ -43,10 +44,12 @@ enum Win {
     Community,
     /// The game's store page.
     Store,
+    /// Sleep, restart, shut down.
+    Power,
 }
 
 impl Win {
-    const ALL: [Win; 7] = [Win::Overview, Win::Achievements, Win::Friends, Win::Chat, Win::Notes, Win::Community, Win::Store];
+    const ALL: [Win; 8] = [Win::Overview, Win::Achievements, Win::Friends, Win::Chat, Win::Notes, Win::Community, Win::Store, Win::Power];
 }
 
 #[derive(Clone, Copy)]
@@ -77,7 +80,9 @@ pub struct Overlay {
     notes: String,
     search: String,
     show_offline: bool,
-    wins: [WinState; 7],
+    wins: [WinState; 8],
+    /// Restart or shut down was pressed once, and when: again confirms.
+    power_asked: Option<(Power, Instant)>,
     /// Focus was given to the overlay since it opened.
     focused: bool,
     /// The window that had focus when the overlay opened (the game), so it
@@ -94,7 +99,7 @@ pub struct Overlay {
     /// Game whose store page the Store window shows, and whether the store
     /// page was pointed at it yet.
     store_app: Option<(AppId, bool)>,
-    /// `--overlay-open=guides|discussions|hub|store|achievements`: a window to
+    /// `--overlay-open=guides|discussions|hub|store|achievements|power`: a window to
     /// open for previews.
     preview: Option<String>,
     /// The running game draws the overlay itself.
@@ -126,7 +131,7 @@ impl Overlay {
             crate::ingame::wake(&main, std::time::Duration::ZERO);
         });
         let closed = WinState { open: false, pinned: false, opacity: 0.85 };
-        let mut wins = [closed; 7];
+        let mut wins = [closed; 8];
         // Like Steam: the game overview and friends open by default.
         wins[Win::Overview as usize].open = true;
         wins[Win::Friends as usize].open = true;
@@ -147,6 +152,7 @@ impl Overlay {
             search: String::new(),
             show_offline: false,
             wins,
+            power_asked: None,
             focused: false,
             game_window: 0,
             passthrough: None,
@@ -741,6 +747,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         match what.as_str() {
             "store" => open_store(app, id),
             "achievements" => app.overlay.win_mut(Win::Achievements).open = true,
+            "power" => app.overlay.win_mut(Win::Power).open = true,
             "guides" => open_community(app, View::Guides(id), true),
             "discussions" => open_community(app, View::Forum { app: id, forum: String::new() }, true),
             _ => open_community(app, View::Hub { app: id, tab: HubTab::All }, true),
@@ -810,6 +817,7 @@ fn content(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
     notes_window(app, &ctx, t);
     community_window(app, &ctx, t, actions);
     store_window(app, &ctx, t, actions);
+    power_window(app, &ctx, t);
     // The clock and session time.
     ctx.request_repaint_after(std::time::Duration::from_secs(1));
     close
@@ -918,6 +926,10 @@ fn top_strip(app: &mut SteamApp, ui: &mut Ui, t: &Theme) {
     if w::icon_button(&mut r, t, icons::X, t!("Close (Shift+Tab)"), false, 0).clicked() {
         app.overlay.close();
     }
+    if cfg!(windows) && w::icon_button(&mut r, t, icons::POWER, t!("Power"), app.overlay.win(Win::Power).open, 0).clicked() {
+        let s = app.overlay.win_mut(Win::Power);
+        s.open = !s.open;
+    }
     r.add_space(10.0);
     r.vertical(|ui| {
         ui.with_layout(Layout::top_down(Align::Max), |ui| {
@@ -998,6 +1010,10 @@ fn ov_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme, win: Win, title
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         close = w::icon_button(ui, t, icons::X, t!("Close"), false, 0).clicked();
+                        // A window to act on and leave, not one to keep over the game.
+                        if win == Win::Power {
+                            return;
+                        }
                         let tip = if s.pinned { t!("Unpin: hide this window when the overlay closes") } else { t!("Pin: keep this window over the game") };
                         pin = w::icon_button(ui, t, if s.pinned { icons::PUSH_PIN_SLASH } else { icons::PUSH_PIN }, tip, s.pinned, 0).clicked();
                         if s.pinned {
@@ -1360,5 +1376,40 @@ fn notes_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
         ui.add_space(6.0);
         let size = ui.available_size();
         ui.add_sized(size, egui::TextEdit::multiline(&mut app.overlay.notes).font(w::font(14.0))).with_edit_menu();
+    });
+}
+
+/// How long "Press again to confirm" waits for the second press.
+const CONFIRM: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Sleep, restart and shut down, big enough for a controller's pointer.
+fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
+    // Closed with the overlay, so it never waits there for the next time.
+    if !app.overlay.open {
+        app.overlay.win_mut(Win::Power).open = false;
+        app.overlay.power_asked = None;
+        return;
+    }
+    let size = vec2(300.0, 230.0);
+    let pos = pos2(ctx.content_rect().right() - size.x - 60.0, STRIP + 16.0);
+    ov_window(app, ctx, t, Win::Power, t!("Power"), pos, size, |app, ui| {
+        ui.label(w::text(t!("Save your game first: restarting or shutting down closes it."), 12.0, t.text_dim));
+        ui.add_space(6.0);
+        let asked = app.overlay.power_asked.filter(|(_, at)| at.elapsed() < CONFIRM).map(|(what, _)| what);
+        for (what, icon, label) in [(Power::Sleep, icons::CLOCK, t!("Sleep")), (Power::Restart, icons::REFRESH, t!("Restart the PC")), (Power::ShutDown, icons::POWER, t!("Shut down the PC"))] {
+            let sure = asked == Some(what);
+            let (label, kind) = if sure { (t!("Press again to confirm"), w::Kind::Primary) } else { (label, w::Kind::Secondary) };
+            if !w::button(ui, t, Some(icon), label, kind, w::Size::Lg).clicked() {
+                continue;
+            }
+            if what != Power::Sleep && !sure {
+                app.overlay.power_asked = Some((what, Instant::now()));
+                continue;
+            }
+            app.overlay.close();
+            if !crate::app::demo() {
+                crate::power::run(what);
+            }
+        }
     });
 }

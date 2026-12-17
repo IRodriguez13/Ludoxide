@@ -20,6 +20,8 @@ mod login;
 mod mac_permissions;
 mod offline_ui;
 mod overlay;
+mod pad_focus;
+mod power;
 mod shell;
 mod taskbar;
 mod texture_cache;

@@ -182,7 +182,7 @@ fn is_shortcut(vk: u16, lp: LPARAM) -> bool {
 
 /// The game's window is the one in front (the overlay mustn't open over
 /// something else the player switched to).
-fn foreground_is_ours() -> bool {
+pub fn foreground_is_ours() -> bool {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -506,6 +506,10 @@ fn set_cursor_shape() {
         wire::cursor::RESIZE_NESW => IDC_SIZENESW,
         wire::cursor::MOVE => IDC_SIZEALL,
         wire::cursor::NOT_ALLOWED => IDC_NO,
+        wire::cursor::NONE => {
+            unsafe { SetCursor(None) };
+            return;
+        }
         _ => IDC_ARROW,
     };
     unsafe {
@@ -513,6 +517,13 @@ fn set_cursor_shape() {
             SetCursor(Some(c));
         }
     }
+}
+
+/// The overlay wants another cursor: show it without waiting for the mouse to
+/// move. Only the window's own thread can.
+pub fn refresh_cursor() {
+    let hwnd = HWND(HWND_NOW.load(Ordering::Acquire) as *mut c_void);
+    let _ = unsafe { PostMessageW(Some(hwnd), WM_SETCURSOR, WPARAM(hwnd.0 as usize), LPARAM((HTCLIENT | WM_MOUSEMOVE << 16) as isize)) };
 }
 
 fn modifiers() -> u8 {
@@ -549,6 +560,72 @@ fn push_pointer(hwnd: HWND, x: i32, y: i32, button: Option<(u8, bool)>) {
         None => Input::Move { x, y },
     };
     shared::push_input(modifiers(), e);
+}
+
+/// A controller moves the pointer, by this many window heights. It's the real
+/// one: Windows tells the window, like for a mouse.
+pub fn pad_move(x: f32, y: f32) {
+    /// Less than a pixel to go, for the next time.
+    static REST: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.0, 0.0));
+    let mut rest = REST.lock().unwrap_or_else(|e| e.into_inner());
+    if x == 0.0 && y == 0.0 {
+        *rest = (0.0, 0.0);
+        return;
+    }
+    let hwnd = HWND(HWND_NOW.load(Ordering::Acquire) as *mut c_void);
+    let (mut area, mut corner, mut p) = (RECT::default(), POINT::default(), POINT::default());
+    unsafe {
+        if GetClientRect(hwnd, &mut area).is_err() || !windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut corner).as_bool() || GetCursorPos(&mut p).is_err() {
+            return;
+        }
+    }
+    let height = area.bottom as f32;
+    let (dx, dy) = (rest.0 + x * height, rest.1 + y * height);
+    *rest = (dx.fract(), dy.fract());
+    let (dx, dy) = (dx as i32, dy as i32);
+    if dx != 0 || dy != 0 {
+        let x = (p.x + dx).clamp(corner.x, corner.x + (area.right - 1).max(0));
+        let y = (p.y + dy).clamp(corner.y, corner.y + (area.bottom - 1).max(0));
+        let _ = unsafe { SetCursorPos(x, y) };
+    }
+}
+
+/// The D-pad went to a button: the pointer goes there, in back-buffer pixels.
+pub fn pad_point(x: f32, y: f32) {
+    let hwnd = HWND(HWND_NOW.load(Ordering::Acquire) as *mut c_void);
+    let (bw, bh) = (BB_W.load(Ordering::Relaxed) as f32, BB_H.load(Ordering::Relaxed) as f32);
+    let mut area = RECT::default();
+    unsafe {
+        if bw <= 0.0 || bh <= 0.0 || !OPEN.load(Ordering::Acquire) || !foreground_is_ours() || GetClientRect(hwnd, &mut area).is_err() {
+            return;
+        }
+        let mut p = POINT { x: (x * area.right as f32 / bw) as i32, y: (y * area.bottom as f32 / bh) as i32 };
+        if windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut p).as_bool() {
+            let _ = SetCursorPos(p.x, p.y);
+        }
+    }
+}
+
+/// The D-pad, for the app to find the next button (see [`Input::Step`]).
+pub fn pad_step(way: u8) {
+    shared::push_input(modifiers(), Input::Step(way));
+}
+
+/// A controller's A button: the left mouse button, where the pointer is.
+pub fn pad_click(down: bool) {
+    let hwnd = HWND(HWND_NOW.load(Ordering::Acquire) as *mut c_void);
+    let mut p = POINT::default();
+    unsafe {
+        if GetCursorPos(&mut p).is_err() || !windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut p).as_bool() {
+            return;
+        }
+    }
+    push_pointer(hwnd, p.x, p.y, Some((0, down)));
+}
+
+/// A controller scrolls, in wheel notches (up is positive).
+pub fn pad_scroll(notches: f32) {
+    shared::push_input(modifiers(), Input::Wheel { x: 0.0, y: notches });
 }
 
 fn clipboard_text() -> Option<String> {
@@ -844,9 +921,9 @@ unsafe extern "system" fn hook_raw_data(handle: *mut c_void, command: u32, data:
     unsafe { f(handle, command, data, size, header) }
 }
 
-/// Point the game modules' user32 imports at our hooks. Runs on every open,
-/// so modules loaded later are covered too; already patched slots no longer
-/// match the real address and are left alone.
+/// Point the game modules' imports at our hooks (these, and `hid.rs`'s). Runs
+/// on every open, so modules loaded later are covered too; already patched
+/// slots no longer match the real address and are left alone.
 fn patch_imports() {
     use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleHandleExW, GetModuleHandleW, GetProcAddress};
     use windows::Win32::System::ProcessStatus::EnumProcessModules;
@@ -860,6 +937,7 @@ fn patch_imports() {
             REAL[i].store(p as usize, Ordering::Release);
             table.push((p as usize, h.ours));
         }
+        table.extend(super::hid::hooks());
         let mut me = HMODULE::default();
         let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, windows::core::PCWSTR(patch_imports as *const u16), &mut me);
         let mut modules = vec![HMODULE::default(); 1024];

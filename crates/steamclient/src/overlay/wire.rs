@@ -36,6 +36,8 @@ pub enum Input {
     Paste(String),
     /// The pointer left the window.
     Leave,
+    /// A controller's D-pad: to the next button up, right, down or left (0 to 3).
+    Step(u8),
 }
 
 /// Modifier bits sent with every input batch.
@@ -96,6 +98,8 @@ pub mod cursor {
     pub const RESIZE_NESW: u8 = 6;
     pub const MOVE: u8 = 7;
     pub const NOT_ALLOWED: u8 = 8;
+    /// Hidden: a controller goes from button to button.
+    pub const NONE: u8 = 9;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +109,8 @@ pub enum ToGame {
     Frame { pixels_per_point: f32, cursor: u8, set: Vec<TexSet>, free: Vec<u64>, meshes: Vec<Mesh> },
     /// Open or close the overlay (its close button, Esc, the game asking).
     SetOpen(bool),
+    /// Put the pointer there, in back-buffer pixels (the answer to a `Step`).
+    Point { x: f32, y: f32 },
 }
 
 const HELLO: u8 = 1;
@@ -116,6 +122,7 @@ const SCREENSHOT: u8 = 6;
 const NEED_TEXTURES: u8 = 7;
 const FRAME: u8 = 10;
 const SET_OPEN: u8 = 11;
+const POINT: u8 = 12;
 
 struct W(Vec<u8>);
 
@@ -243,6 +250,10 @@ impl FromGame {
                             w.str(s);
                         }
                         Input::Leave => w.u8(6),
+                        Input::Step(way) => {
+                            w.u8(7);
+                            w.u8(*way);
+                        }
                     }
                 }
             }
@@ -278,6 +289,7 @@ impl FromGame {
                         4 => Input::Text(r.str()?),
                         5 => Input::Paste(r.str()?),
                         6 => Input::Leave,
+                        7 => Input::Step(r.u8()?),
                         _ => return Err(bad()),
                     });
                 }
@@ -336,6 +348,11 @@ impl ToGame {
                 w.u8(SET_OPEN);
                 w.u8(*open as u8);
             }
+            ToGame::Point { x, y } => {
+                w.u8(POINT);
+                w.f32(*x);
+                w.f32(*y);
+            }
         }
         w.0
     }
@@ -381,6 +398,7 @@ impl ToGame {
                 ToGame::Frame { pixels_per_point, cursor, set, free, meshes }
             }
             SET_OPEN => ToGame::SetOpen(r.u8()? != 0),
+            POINT => ToGame::Point { x: r.f32()?, y: r.f32()? },
             _ => return Err(bad()),
         })
     }
@@ -431,6 +449,7 @@ mod tests {
                     Input::Text("привет".into()),
                     Input::Paste("x".into()),
                     Input::Leave,
+                    Input::Step(2),
                 ],
             },
         ];
@@ -446,6 +465,8 @@ mod tests {
         };
         assert_eq!(ToGame::decode(&frame.encode()).unwrap(), frame);
         assert_eq!(ToGame::decode(&ToGame::SetOpen(false).encode()).unwrap(), ToGame::SetOpen(false));
+        let point = ToGame::Point { x: 1.5, y: 2.0 };
+        assert_eq!(ToGame::decode(&point.encode()).unwrap(), point);
         let mut pipe = Vec::new();
         write_message(&mut pipe, &frame.encode()).unwrap();
         assert_eq!(ToGame::decode(&read_message(&mut &pipe[..]).unwrap()).unwrap(), frame);
