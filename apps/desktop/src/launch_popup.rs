@@ -76,6 +76,19 @@ fn centered(screen: egui::Vec2, size: egui::Vec2) -> egui::Pos2 {
     (((screen - size) / 2.0).max(egui::Vec2::ZERO)).to_pos2()
 }
 
+/// A spinner at 20 frames a second. egui's own asks for the next frame at
+/// once, and Windows paints the topmost window first: this always-on-top
+/// window then kept the main one, behind it, from ever getting a frame. The
+/// app stood still, so it never heard that the game had started.
+fn spinner(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(ui.spacing().interact_size.y), Sense::hover());
+    let start = ui.input(|i| i.time % 1.0) as f32 * std::f32::consts::TAU;
+    let radius = rect.height() * 0.5 - 2.0;
+    let points = (0..=16).map(|i| rect.center() + radius * egui::Vec2::angled(start + i as f32 / 16.0 * 4.0)).collect();
+    ui.painter().add(egui::Shape::line(points, Stroke::new(3.0, color)));
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+}
+
 pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     // A question (a Steam Cloud conflict) holds the launch: it's asked in
@@ -158,7 +171,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
                         match &stage {
                             Some(ShownStage::Launching) => {
                                 ui.horizontal(|ui| {
-                                    ui.add(egui::Spinner::new().color(t.accent));
+                                    spinner(ui, t.accent);
                                     ui.label(w::text(t!("Preparing to launch…"), 13.5, t.text_dim));
                                 });
                             }
@@ -209,5 +222,19 @@ mod position_tests {
         assert_eq!(centered(vec2(1920.0, 1080.0), vec2(440.0, 170.0)), egui::pos2(740.0, 455.0));
         // A screen smaller than the popup: stays on it.
         assert_eq!(centered(vec2(400.0, 100.0), vec2(440.0, 170.0)), egui::pos2(0.0, 0.0));
+    }
+
+    /// Frames back to back here leave none for the window behind.
+    #[test]
+    fn the_spinner_leaves_time_for_the_main_window() {
+        let ctx = egui::Context::default();
+        let mut delay = std::time::Duration::ZERO;
+        for i in 0..10 {
+            let input = egui::RawInput { time: Some(i as f64), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| spinner(ui, Color32::WHITE));
+            out.textures_delta.clear();
+            delay = out.viewport_output.remove(&egui::ViewportId::ROOT).unwrap().repaint_delay;
+        }
+        assert!(delay >= std::time::Duration::from_millis(30) && delay <= std::time::Duration::from_millis(50), "{delay:?}");
     }
 }

@@ -266,6 +266,24 @@ pub(crate) enum Setup {
     Installed,
 }
 
+/// See [`Library::recent_installed`].
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct RecentGame {
+    pub app_id: AppId,
+    pub name: String,
+    pub icon: Option<String>,
+}
+
+/// The games that were ever played, newest first. Only the official client
+/// writes when a game was last played on this PC, so the account's history
+/// and the games started just now count too.
+fn last_played_first<'a>(games: &'a [InstalledGame], account: &[model::PlayerGame], started: &HashMap<AppId, u64>) -> Vec<&'a InstalledGame> {
+    let account: HashMap<AppId, u64> = account.iter().filter_map(|g| Some((g.app_id, g.last_played?))).collect();
+    let mut played: Vec<_> = games.iter().filter_map(|g| Some((g.last_played.max(account.get(&g.app_id).copied()).max(started.get(&g.app_id).copied())?, g))).collect();
+    played.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    played.into_iter().map(|(_, g)| g).collect()
+}
+
 /// A game's main button, see [`Library::main_action`].
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum MainAction {
@@ -331,6 +349,9 @@ pub struct Library {
     dialog: Option<Dialog>,
     /// Games being uninstalled in the background: (name, progress, result).
     uninstalling: HashMap<AppId, Uninstalling>,
+    /// Games started since the app did, and when (the account's play history
+    /// is only read at sign-in).
+    started: HashMap<AppId, u64>,
     /// Installed build and branch per game, read from disk now and then.
     builds: HashMap<AppId, (std::time::Instant, u64, String)>,
     reports: HashMap<AppId, VerifyReport>,
@@ -446,6 +467,9 @@ impl Extension for Library {
             client::Event::Apps(_) => {
                 self.send_cloud_settings(ctx);
                 self.auto_update(ctx);
+            }
+            client::Event::GameStarted { app_id } => {
+                self.started.insert(*app_id, now());
             }
             client::Event::GameStopped { .. } => self.auto_update(ctx),
             client::Event::SteamCollections(Ok(list)) => {
@@ -1772,6 +1796,21 @@ impl Library {
         }
     }
 
+    /// The installed games played last, newest first, with their icons: for
+    /// the tray menu. Not the hidden ones, nor those whose files are gone.
+    pub(crate) fn recent_installed(&self, ctx: &Ctx, count: usize) -> Vec<RecentGame> {
+        let account = ctx.state.player_games.get(&ctx.state.steam_id).and_then(|r| r.as_ref().ok());
+        last_played_first(&ctx.local.games, account.map_or(&[], |l| l.as_slice()), &self.started)
+            .into_iter()
+            .filter(|g| !self.is_hidden(g.app_id) && g.install_dir.is_dir())
+            .take(count)
+            .map(|g| {
+                let owned = ctx.state.apps.as_ref().and_then(|a| a.get(&g.app_id));
+                RecentGame { app_id: g.app_id, name: g.name.clone(), icon: shortcuts::icon(g.app_id, owned.and_then(|o| o.icon.as_deref()), None) }
+            })
+            .collect()
+    }
+
     /// Hidden from the library by the user.
     pub(crate) fn is_hidden(&self, id: AppId) -> bool {
         self.hidden.contains(&id)
@@ -2274,5 +2313,20 @@ mod installed_first_tests {
         let mut v = list();
         l.installed_first(&mut v);
         assert_eq!(ids(&v), vec![1, 2, 3, 4, ns]);
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_of_every_source_counts() {
+        let game = |app_id, last_played| InstalledGame { app_id, name: String::new(), install_dir: Default::default(), library: Default::default(), size_on_disk: 0, last_updated: None, last_update_bytes: None, last_played, playtime_minutes: None, state: model::InstallState::Installed };
+        let account = |app_id, last_played| model::PlayerGame { app_id, name: String::new(), playtime_minutes: 0, playtime_2weeks: 0, last_played, icon: None };
+        let games = [game(1, Some(50)), game(2, Some(10)), game(3, None), game(4, None), game(5, Some(20))];
+        // 2 was played on another PC since, 3 just now, 4 never.
+        let order = last_played_first(&games, &[account(2, Some(80)), account(5, Some(5)), account(4, None), account(9, Some(99))], &HashMap::from([(3, 100)]));
+        assert_eq!(order.iter().map(|g| g.app_id).collect::<Vec<_>>(), [3, 2, 1, 5]);
     }
 }

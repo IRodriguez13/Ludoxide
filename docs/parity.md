@@ -235,7 +235,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | All Steam notification types with game art or avatars, toasts | Done |
-| Tray icon with Steam's menu (drawn in the current theme), close to tray | Done |
+| Tray icon with Steam's menu (drawn in the current theme), with the last 5 games played to start again, close to tray | Done. Non-Steam games aren't in it |
 | Pick the app icon (taskbar, window and tray) from the SteamInRust logos | Done |
 | Only one copy runs: opening it again (a shortcut, a game, a `steam://` link) hands over to the running copy, so there's never a second tray icon | Done |
 

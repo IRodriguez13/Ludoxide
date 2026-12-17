@@ -7,6 +7,7 @@
 //! at any UI zoom.
 
 use crate::app::SteamApp;
+use crate::builtin::library::RecentGame;
 use egui::{Align2, CornerRadius, Pos2, Sense, Stroke, Ui, ViewportBuilder, ViewportId, pos2, vec2};
 use i18n::t;
 use model::{Persona, PersonaState};
@@ -22,11 +23,14 @@ pub enum TrayCmd {
     Page(&'static str),
     Friends,
     Status(PersonaState),
+    Play(model::AppId),
     Exit,
 }
 
 const MENU_W: f32 = 270.0;
 const MENU_ID: &str = "tray-menu";
+/// How many of the games played last it offers (like Steam's).
+const RECENT: usize = 5;
 
 /// What the menu shows, copied from the app each frame.
 #[derive(Clone, Default)]
@@ -36,6 +40,7 @@ struct MenuData {
     me: Persona,
     online: usize,
     download: Option<String>,
+    recent: Vec<RecentGame>,
     theme: Theme,
 }
 
@@ -135,11 +140,9 @@ impl Tray {
 
 /// Keep the menu window alive (hidden when closed) and feed it fresh data.
 pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
-    let open = {
-        let mut m = app.tray.menu.lock().unwrap();
-        m.data = snapshot(app);
-        m.open
-    };
+    let open = app.tray.menu.lock().unwrap().open;
+    let recent = if open && app.state.phase == client::state::Phase::LoggedIn { crate::bigpicture::screens::with_library(app, &mut Vec::new(), |lib, cx| lib.recent_installed(cx, RECENT)) } else { None };
+    app.tray.menu.lock().unwrap().data = MenuData { recent: recent.unwrap_or_default(), ..snapshot(app) };
     // Created hidden right away, so even the first right-click is instant.
     app.tray.created = true;
     let (pos, size) = {
@@ -219,6 +222,7 @@ fn snapshot(app: &SteamApp) -> MenuData {
             let pct = d.disk_done as f64 * 100.0 / d.disk_total.max(1) as f64;
             format!("{pct:.0}%")
         }),
+        recent: Vec::new(),
         theme: app.prefs.theme.clone(),
     }
 }
@@ -272,6 +276,19 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
     }
     ui.add_space(t.spacing.sm);
     separator(ui, t);
+    for g in &d.recent {
+        let resp = w::menu_row(ui, t, "", &g.name, false);
+        let icon = egui::Rect::from_center_size(pos2(resp.rect.left() + item_pad, resp.rect.center().y), egui::Vec2::splat(18.0));
+        if !g.icon.as_ref().is_some_and(|url| w::paint_cover(ui, icon, url, t.corner_small())) {
+            w::icon_centered(ui.painter(), icon.center(), icons::CONTROLLER, 15.0, t.look(item, ui::theme::Interact::default()).icon);
+        }
+        if resp.clicked() {
+            picked = Some(TrayCmd::Play(g.app_id));
+        }
+    }
+    if !d.recent.is_empty() {
+        separator(ui, t);
+    }
     let items: [(&str, &str, TrayCmd); 7] = [
         (icons::STORE, t!("Store"), TrayCmd::Page("store")),
         (icons::BOOKS, t!("Library"), TrayCmd::Page("library")),

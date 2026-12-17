@@ -123,12 +123,14 @@ impl Overlay {
         // A game's in-game overlay sent something: run the UI.
         let main = ctx.clone();
         client::ingame::set_waker(move || {
-            // A new game is picked up by the main window; after that its
-            // input only wakes the overlay's helper window.
+            // A new game is picked up by the main window, which then opens
+            // the overlay's helper window (waking that one too early showed
+            // an empty window); after that its input only wakes the helper.
             if client::ingame::has_new() {
                 main.request_repaint();
+            } else {
+                crate::ingame::wake(&main, std::time::Duration::ZERO);
             }
-            crate::ingame::wake(&main, std::time::Duration::ZERO);
         });
         let closed = WinState { open: false, pinned: false, opacity: 0.85 };
         let mut wins = [closed; 8];

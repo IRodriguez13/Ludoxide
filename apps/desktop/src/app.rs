@@ -933,6 +933,24 @@ impl SteamApp {
                 }
                 TrayCmd::Friends => self.friends_window.raise(),
                 TrayCmd::Status(s) => self.client.send(Command::SetPersonaState(s)),
+                TrayCmd::Play(id) => {
+                    use crate::builtin::library::MainAction;
+                    let ready = crate::bigpicture::screens::with_library(self, actions, |lib, cx| {
+                        let ready = lib.main_action(cx, id) == MainAction::Play;
+                        if ready {
+                            lib.run_main_action(cx, id);
+                        }
+                        ready
+                    });
+                    if ready == Some(true) {
+                        let name = self.local.games.iter().find(|g| g.app_id == id).map(|g| g.name.clone()).unwrap_or_default();
+                        self.launch_popup = Some(crate::launch_popup::LaunchPopup::new(id, name, ctx.input(|i| i.time)));
+                    } else {
+                        // Running, updating…: its page says so, and what to do.
+                        self.show_window(ctx);
+                        actions.push(Action::Navigate { page: "library".into(), arg: Some(id.to_string()) });
+                    }
+                }
                 TrayCmd::Exit => {
                     self.show_window(ctx);
                     self.request_exit(ctx);

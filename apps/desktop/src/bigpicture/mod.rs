@@ -13,7 +13,7 @@ mod input;
 mod menu;
 mod paint;
 mod plugins;
-mod screens;
+pub(crate) mod screens;
 mod settings;
 
 use crate::app::SteamApp;
