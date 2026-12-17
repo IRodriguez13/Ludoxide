@@ -23,6 +23,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 
 pub struct DepotJob {
     pub depot: u32,
@@ -490,15 +491,23 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
     let reused = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
     let concurrency = progress.concurrency.load(Ordering::Relaxed).clamp(1, 64) as usize;
+    let cpu = Arc::new(Semaphore::new(unpack_threads(std::thread::available_parallelism().map_or(1, |n| n.get()))));
+    // Twice as many chunks under way as connections: the connections stay
+    // busy while other chunks are unpacked and written.
+    let under_way = concurrency * 2;
+    let (net, disk) = (Arc::new(Semaphore::new(concurrency)), Arc::new(Semaphore::new(under_way)));
     let result: Result<()> = futures_util::stream::iter(work.into_iter().map(|w| {
         let (cdn, files, remaining, progress, reused, checkpoint) = (cdn.clone(), files.clone(), remaining.clone(), progress.clone(), reused.clone(), checkpoint.clone());
+        let (cpu, net, disk) = (cpu.clone(), net.clone(), disk.clone());
         async move {
             wait_while_paused(&progress).await?;
-            let reusable = w
-                .reuse_from
-                .as_ref()
-                .and_then(|(src, off)| read_range(src, *off, w.chunk.size as usize))
-                .filter(|d| chunk::verify(d, &w.chunk.sha));
+            let reusable = match w.reuse_from.clone() {
+                Some((src, off)) => {
+                    let (size, sha) = (w.chunk.size as usize, w.chunk.sha.clone());
+                    on_cpu(&cpu, move || read_range(&src, off, size).filter(|d| chunk::verify(d, &sha))).await?
+                }
+                None => None,
+            };
             let data = match reusable {
                 Some(d) => {
                     reused.fetch_add(d.len() as u64, Ordering::Relaxed);
@@ -509,7 +518,7 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
                         progress.download_total.fetch_add(w.chunk.compressed as u64, Ordering::Relaxed);
                     }
                     loop {
-                        match download(&cdn, &w, &progress, started).await {
+                        match download(&cdn, &w, &progress, started, &net, &cpu).await {
                             Ok(d) => break d,
                             // Paused meanwhile (the connection dropped, say):
                             // try again once the download resumes.
@@ -519,26 +528,35 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
                     }
                 }
             };
-            let (path, _, _) = &files[w.file];
-            write_at(&part_path(path), w.chunk.offset, &data)?;
-            checkpoint.wrote(w.file, w.index);
-            progress.disk_done.fetch_add(data.len() as u64, Ordering::Relaxed);
-            progress.written.fetch_add(data.len() as u64, Ordering::Relaxed);
-            if remaining[w.file].fetch_sub(1, Ordering::AcqRel) == 1 {
-                finish_file(path)?;
-                checkpoint.finished(w.file);
-                progress.files_done.fetch_add(1, Ordering::Relaxed);
-            }
+            // The write and its notes go together: a chunk that reached the
+            // disk is noted even if another one fails meanwhile.
+            blocking(&disk, move || {
+                let (path, _, _) = &files[w.file];
+                write_at(&part_path(path), w.chunk.offset, &data)?;
+                checkpoint.wrote(w.file, w.index);
+                progress.disk_done.fetch_add(data.len() as u64, Ordering::Relaxed);
+                progress.written.fetch_add(data.len() as u64, Ordering::Relaxed);
+                if remaining[w.file].fetch_sub(1, Ordering::AcqRel) == 1 {
+                    finish_file(path)?;
+                    checkpoint.finished(w.file);
+                    progress.files_done.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok::<_, Error>(())
+            })
+            .await??;
             Ok(())
         }
     }))
-    .buffer_unordered(concurrency)
+    .buffer_unordered(under_way)
     // The first failure ends the download: the chunks still waiting are
     // never started.
     .try_collect()
     .await;
     saver.abort();
     if let Err(e) = result {
+        // Writes already handed to the disk finish first: nothing may touch
+        // these files once this returns.
+        let _ = disk.acquire_many(under_way as u32).await;
         // Keep what made it to disk for the next attempt (a cancelled
         // download is cleaned up by the caller instead).
         if !matches!(e, Error::Cancelled) {
@@ -647,18 +665,78 @@ impl Checkpoint {
     }
 }
 
-async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant) -> Result<Vec<u8>> {
+/// How many chunks are unpacked at once: most of the processor, with a
+/// quarter of it, and at least one core, left for the rest of the PC. More
+/// than 12 brought nothing even at 130 MB/s.
+fn unpack_threads(cores: usize) -> usize {
+    cores.saturating_sub((cores / 4).max(1)).clamp(1, 12)
+}
+
+/// While it lives, this thread only gets the processor time other programs
+/// (and our own window) leave, so a small PC stays usable during a download.
+struct LowPriority;
+
+impl LowPriority {
+    fn begin() -> LowPriority {
+        #[cfg(windows)]
+        set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL);
+        LowPriority
+    }
+}
+
+impl Drop for LowPriority {
+    /// The runtime uses its threads again for other work.
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL);
+    }
+}
+
+#[cfg(windows)]
+fn set_thread_priority(priority: i32) {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+    // SAFETY: the handle is this thread's own pseudo handle.
+    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+}
+
+/// Run `work` (decrypting, unpacking, checking a chunk) on a thread of its
+/// own, at low priority. All chunks are driven by one task, so doing it there
+/// would unpack them one after another, however many are downloaded at once.
+async fn on_cpu<T: Send + 'static>(cpu: &Arc<Semaphore>, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    blocking(cpu, move || {
+        let _low = LowPriority::begin();
+        work()
+    })
+    .await
+}
+
+/// Run `work` on a thread of its own, once `slots` has room.
+async fn blocking<T: Send + 'static>(slots: &Arc<Semaphore>, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    let permit = slots.clone().acquire_owned().await.map_err(|_| Error::Cancelled)?;
+    let run = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    });
+    run.await.map_err(|e| if e.is_panic() { std::panic::resume_unwind(e.into_panic()) } else { Error::Cancelled })
+}
+
+async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant, net: &Semaphore, cpu: &Arc<Semaphore>) -> Result<Vec<u8>> {
     let mut last = None;
     for _ in 0..3 {
-        let raw = cdn.chunk(w.depot, &w.chunk.sha).await?;
+        let raw = {
+            let _connection = net.acquire().await.map_err(|_| Error::Cancelled)?;
+            cdn.chunk(w.depot, &w.chunk.sha).await?
+        };
         let len = raw.len() as u64;
-        match chunk::decode(&raw, &w.key) {
-            Ok(data) if chunk::verify(&data, &w.chunk.sha) => {
+        let (key, sha) = (w.key.clone(), w.chunk.sha.clone());
+        let unpacked = on_cpu(cpu, move || chunk::decode(&raw, &key).map(|data| chunk::verify(&data, &sha).then_some(data))).await?;
+        match unpacked {
+            Ok(Some(data)) => {
                 let total = progress.downloaded.fetch_add(len, Ordering::Relaxed) + len;
                 throttle(progress, total, started).await;
                 return Ok(data);
             }
-            Ok(_) => last = Some(Error::Format(format!("chunk {} failed verification", chunk::hex(&w.chunk.sha)))),
+            Ok(None) => last = Some(Error::Format(format!("chunk {} failed verification", chunk::hex(&w.chunk.sha)))),
             Err(e) => last = Some(e),
         }
     }
@@ -709,7 +787,14 @@ fn read_range(path: &Path, offset: u64, len: usize) -> Option<Vec<u8>> {
 
 fn write_at(path: &Path, offset: u64, data: &[u8]) -> Result<()> {
     ensure_not_symlink(path)?;
-    let mut f = OpenOptions::new().write(true).open(path)?;
+    let mut options = OpenOptions::new();
+    options.write(true);
+    // Straight to the disk: what Windows would keep in memory has to be
+    // flushed for the resume record, and every write to that file waits for
+    // the flush (over a second each time, in a big file).
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, windows_sys::Win32::Storage::FileSystem::FILE_FLAG_WRITE_THROUGH);
+    let mut f = options.open(path)?;
     f.seek(SeekFrom::Start(offset))?;
     f.write_all(data)?;
     Ok(())
@@ -1054,6 +1139,41 @@ mod failure_tests {
         let dir = std::env::temp_dir().join(format!("sir-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn unpacking_leaves_part_of_the_processor_free() {
+        assert_eq!([1, 2, 4, 8, 16, 32].map(unpack_threads), [1, 1, 3, 6, 12, 12]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unpacking_yields_to_other_programs() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
+        let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
+        let low = LowPriority::begin();
+        assert_eq!(priority(), THREAD_PRIORITY_BELOW_NORMAL);
+        drop(low);
+        assert_eq!(priority(), THREAD_PRIORITY_NORMAL);
+    }
+
+    #[tokio::test]
+    async fn chunks_unpack_side_by_side() {
+        // Each waits for the other: one after another, they'd never finish.
+        let cpu = Arc::new(Semaphore::new(2));
+        let (a, b) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let meet = |mine: Arc<AtomicBool>, other: Arc<AtomicBool>| {
+            move || {
+                mine.store(true, Ordering::SeqCst);
+                let started = Instant::now();
+                while !other.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                other.load(Ordering::SeqCst)
+            }
+        };
+        let (x, y) = tokio::join!(on_cpu(&cpu, meet(a.clone(), b.clone())), on_cpu(&cpu, meet(b, a)));
+        assert!(x.unwrap() && y.unwrap());
     }
 
     #[tokio::test]

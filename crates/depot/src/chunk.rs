@@ -2,32 +2,10 @@
 
 use crate::{Error, Result, crypto};
 use sha1::{Digest, Sha1};
-use std::io::{Read, Write};
+use std::io::Read;
 
 const MAX_CHUNK_SIZE: usize = 32 * 1024 * 1024;
 const MAX_PREALLOC: usize = 1024 * 1024;
-
-struct BoundedWriter {
-    out: Vec<u8>,
-    limit: usize,
-}
-
-impl Write for BoundedWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.out.len().saturating_add(buf.len()) > self.limit {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "decompressed chunk exceeds 32 MiB limit",
-            ));
-        }
-        self.out.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
 
 pub fn decode(raw: &[u8], key: &[u8]) -> Result<Vec<u8>> {
     let plain = crypto::symmetric_decrypt(raw, key)?;
@@ -59,15 +37,13 @@ fn vzip(data: &[u8]) -> Result<Vec<u8>> {
     }
     let props = &data[7..12];
     let body = &data[12..data.len() - 10];
-    // Rebuild a classic .lzma header: properties + 64-bit size.
-    let mut stream = Vec::with_capacity(13 + body.len());
-    stream.extend_from_slice(props);
-    stream.extend_from_slice(&size.to_le_bytes());
-    stream.extend_from_slice(body);
-    let mut writer = BoundedWriter { out: Vec::with_capacity((size as usize).min(MAX_PREALLOC)), limit: MAX_CHUNK_SIZE };
-    lzma_rs::lzma_decompress(&mut std::io::Cursor::new(stream), &mut writer).map_err(|e| Error::Format(format!("lzma: {e}")))?;
-    writer.out.truncate(size as usize);
-    Ok(writer.out)
+    let dict = u32::from_le_bytes(props[1..5].try_into().unwrap());
+    let lzma = |e| Error::Format(format!("lzma: {e}"));
+    // The dictionary never needs to be larger than the chunk itself.
+    let mut dec = lzma_rust2::LzmaReader::new_with_props(body, size, props[0], dict.min(size as u32), None).map_err(lzma)?;
+    let mut out = Vec::with_capacity((size as usize).min(MAX_PREALLOC));
+    dec.by_ref().take(size).read_to_end(&mut out).map_err(lzma)?;
+    Ok(out)
 }
 
 /// Valve's zstd wrapper: "VSZa" + u32 crc, then a zstd frame, then a footer.
@@ -122,6 +98,46 @@ pub fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "SteamInRust unpacks this. ", 40 times, the way Steam packs older games.
+    const LZMA_CHUNK: &str = "565a61000000005d0000100000299d08a624baca3e51aa69873657dbfc2d995f95af3fc01376100e6a40326af5c1969b8833ccfffff41f400000000000100400007a76";
+
+    fn unhex(s: &str) -> Vec<u8> {
+        s.as_bytes().chunks(2).map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn decodes_an_lzma_chunk() {
+        assert_eq!(decompress(&unhex(LZMA_CHUNK)).unwrap(), "SteamInRust unpacks this. ".repeat(40).as_bytes());
+    }
+
+    #[test]
+    fn a_damaged_lzma_chunk_is_an_error_not_a_crash() {
+        let good = unhex(LZMA_CHUNK);
+        // Cut short, with the footer still in place.
+        let mut cut = good[..good.len() - 30].to_vec();
+        cut.extend(&good[good.len() - 10..]);
+        assert!(decompress(&cut).is_err());
+        // LZMA properties that can't be.
+        let mut props = good;
+        props[7] = 0xff;
+        assert!(decompress(&props).is_err());
+    }
+
+    #[test]
+    fn a_zstd_bomb_is_refused_before_it_fills_the_memory() {
+        // One 200-byte block that repeats a byte 13 million times; a block
+        // may hold 128 KiB at most (RUSTSEC-2026-0344).
+        const N: u8 = 100;
+        let mut block = vec![1 | 3 << 2 | (N & 0xf) << 4, N >> 4, 0, b'x', N, 0x54, 1, 0, 52];
+        block.extend([0xff; 2 * N as usize]);
+        block.push(1);
+        let mut bomb = b"VSZa\0\0\0\0\x28\xb5\x2f\xfd\0\x50".to_vec();
+        bomb.extend(&(1 | 2 << 1 | (block.len() as u32) << 3).to_le_bytes()[..3]);
+        bomb.extend(block);
+        let err = decompress(&bomb).map(|data| data.len()).unwrap_err().to_string();
+        assert!(err.contains("TooManyBytesGenerated"), "{err}");
+    }
 
     #[test]
     fn decodes_a_zip_chunk() {
