@@ -44,7 +44,7 @@ enum Win {
     Community,
     /// The game's store page.
     Store,
-    /// Sleep, restart, shut down.
+    /// Leave the game, SteamInRust or the PC.
     Power,
 }
 
@@ -81,8 +81,8 @@ pub struct Overlay {
     search: String,
     show_offline: bool,
     wins: [WinState; 8],
-    /// Restart or shut down was pressed once, and when: again confirms.
-    power_asked: Option<(Power, Instant)>,
+    /// Something in the Power window was pressed once, and when: again confirms.
+    power_asked: Option<(Leave, Instant)>,
     /// Focus was given to the overlay since it opened.
     focused: bool,
     /// The window that had focus when the overlay opened (the game), so it
@@ -926,7 +926,7 @@ fn top_strip(app: &mut SteamApp, ui: &mut Ui, t: &Theme) {
     if w::icon_button(&mut r, t, icons::X, t!("Close (Shift+Tab)"), false, 0).clicked() {
         app.overlay.close();
     }
-    if cfg!(windows) && w::icon_button(&mut r, t, icons::POWER, t!("Power"), app.overlay.win(Win::Power).open, 0).clicked() {
+    if w::icon_button(&mut r, t, icons::POWER, t!("Power"), app.overlay.win(Win::Power).open, 0).clicked() {
         let s = app.overlay.win_mut(Win::Power);
         s.open = !s.open;
     }
@@ -1382,7 +1382,17 @@ fn notes_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
 /// How long "Press again to confirm" waits for the second press.
 const CONFIRM: std::time::Duration = std::time::Duration::from_secs(4);
 
-/// Sleep, restart and shut down, big enough for a controller's pointer.
+/// What the Power window can do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leave {
+    Game,
+    /// The game and SteamInRust.
+    App,
+    Pc(Power),
+}
+
+/// Leaving the game, SteamInRust or the PC, big enough for a controller's
+/// pointer.
 fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
     // Closed with the overlay, so it never waits there for the next time.
     if !app.overlay.open {
@@ -1390,25 +1400,38 @@ fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
         app.overlay.power_asked = None;
         return;
     }
-    let size = vec2(300.0, 230.0);
+    let mut choices = vec![(Leave::Game, icons::X, t!("Close the game")), (Leave::App, icons::SIGN_OUT, t!("Exit SteamInRust"))];
+    if cfg!(windows) {
+        choices.extend([(Leave::Pc(Power::Sleep), icons::CLOCK, t!("Sleep")), (Leave::Pc(Power::Restart), icons::REFRESH, t!("Restart the PC")), (Leave::Pc(Power::ShutDown), icons::POWER, t!("Shut down the PC"))]);
+    }
+    let size = vec2(300.0, 100.0 + 44.0 * choices.len() as f32);
     let pos = pos2(ctx.content_rect().right() - size.x - 60.0, STRIP + 16.0);
     ov_window(app, ctx, t, Win::Power, t!("Power"), pos, size, |app, ui| {
-        ui.label(w::text(t!("Save your game first: restarting or shutting down closes it."), 12.0, t.text_dim));
+        ui.label(w::text(t!("Save your game first: all of these close it, except Sleep."), 12.0, t.text_dim));
         ui.add_space(6.0);
         let asked = app.overlay.power_asked.filter(|(_, at)| at.elapsed() < CONFIRM).map(|(what, _)| what);
-        for (what, icon, label) in [(Power::Sleep, icons::CLOCK, t!("Sleep")), (Power::Restart, icons::REFRESH, t!("Restart the PC")), (Power::ShutDown, icons::POWER, t!("Shut down the PC"))] {
+        for (what, icon, label) in choices {
             let sure = asked == Some(what);
             let (label, kind) = if sure { (t!("Press again to confirm"), w::Kind::Primary) } else { (label, w::Kind::Secondary) };
             if !w::button(ui, t, Some(icon), label, kind, w::Size::Lg).clicked() {
                 continue;
             }
-            if what != Power::Sleep && !sure {
+            if what != Leave::Pc(Power::Sleep) && !sure {
                 app.overlay.power_asked = Some((what, Instant::now()));
                 continue;
             }
             app.overlay.close();
-            if !crate::app::demo() {
-                crate::power::run(what);
+            if crate::app::demo() {
+                continue;
+            }
+            match what {
+                Leave::Game => {
+                    if let Some(app_id) = app.state.playing {
+                        app.client.send(Command::StopGame { app_id });
+                    }
+                }
+                Leave::App => app.exit_with_game(),
+                Leave::Pc(what) => crate::power::run(what),
             }
         }
     });

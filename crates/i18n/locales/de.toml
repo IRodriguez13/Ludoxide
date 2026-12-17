@@ -940,7 +940,7 @@
 "Restart the PC" = "PC neu starten"
 "Shut down the PC" = "PC herunterfahren"
 "Press again to confirm" = "Zum Bestätigen erneut drücken"
-"Save your game first: restarting or shutting down closes it." = "Speichere zuerst dein Spiel: Neustarten oder Herunterfahren schließt es."
+"Save your game first: all of these close it, except Sleep." = "Speichere zuerst dein Spiel: Alles hier außer dem Energiesparmodus schließt es."
 "Shift+Tab or Esc to return to the game" = "Umschalt+Tab oder Esc, um zum Spiel zurückzukehren"
 "Esc to close" = "Esc zum Schließen"
 "No friends match." = "Keine passenden Freunde."

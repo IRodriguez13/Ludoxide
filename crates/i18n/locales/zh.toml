@@ -940,7 +940,7 @@
 "Restart the PC" = "重启电脑"
 "Shut down the PC" = "关闭电脑"
 "Press again to confirm" = "再按一次确认"
-"Save your game first: restarting or shutting down closes it." = "请先保存游戏：重启或关机会关闭游戏。"
+"Save your game first: all of these close it, except Sleep." = "请先保存游戏：除睡眠外，以下操作都会关闭游戏。"
 "Shift+Tab or Esc to return to the game" = "按 Shift+Tab 或 Esc 返回游戏"
 "Esc to close" = "按 Esc 关闭"
 "No friends match." = "没有匹配的好友。"

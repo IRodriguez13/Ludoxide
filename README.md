@@ -152,7 +152,7 @@ Everything below is in the current release. Area-by-area status:
   achievements, guides and notes. Like Steam's, it's drawn inside the game
   (D3D11 and D3D12 games), so it works in full screen, and the game gets no input while
   it's open. The controller's Guide or PS button opens it too, and the
-  controller can use it and put the PC to sleep or shut it down. You can pin any of
+  controller can use it, close the game or put the PC to sleep. You can pin any of
   them over the game, take screenshots with F12 and show an FPS counter.
 - **Offline mode.** It works like Steam's. If the connection drops, SteamInRust
   reconnects without signing you out, and your running games keep going.

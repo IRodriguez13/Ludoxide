@@ -940,7 +940,7 @@
 "Restart the PC" = "Redémarrer le PC"
 "Shut down the PC" = "Éteindre le PC"
 "Press again to confirm" = "Appuyez encore pour confirmer"
-"Save your game first: restarting or shutting down closes it." = "Sauvegardez d'abord votre partie : redémarrer ou éteindre ferme le jeu."
+"Save your game first: all of these close it, except Sleep." = "Sauvegardez d'abord votre partie : tout ceci ferme le jeu, sauf la mise en veille."
 "Shift+Tab or Esc to return to the game" = "Maj+Tab ou Échap pour revenir au jeu"
 "Esc to close" = "Échap pour fermer"
 "No friends match." = "Aucun ami ne correspond."

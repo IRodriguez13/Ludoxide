@@ -222,7 +222,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | While it's open the game gets no mouse, keyboard or controller input (window messages on any of its windows, including the pointer input Unity 6 uses, raw input, XInput, a PlayStation controller the game reads itself) and can't hide or lock the cursor; it gets `GameOverlayActivated_t` | Done. Other DirectInput and Windows.Gaming.Input controllers still reach the game |
 | Open and close with a controller: the Guide (Xbox) or PS button, like Steam; B or Circle also closes it | Done for XInput controllers, DualShock 4 and DualSense. Windows' Game Bar may open on the Guide button too unless it's turned off for controllers |
 | Use it with a controller: the D-pad goes from button to button, the left stick moves the pointer, A or Cross clicks, the right stick scrolls | Done in games that draw the overlay inside. There's no on-screen keyboard |
-| Power window: sleep, restart or shut down the PC | Done on Windows |
+| Power window: close the game, exit SteamInRust (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done; the PC part on Windows only |
 | Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
 | Pin windows over the game with adjustable opacity | Done |
 | Games with anti-cheat | They start through the official client, so they get Steam's own overlay |

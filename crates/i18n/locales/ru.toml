@@ -940,7 +940,7 @@
 "Restart the PC" = "Перезагрузить ПК"
 "Shut down the PC" = "Выключить ПК"
 "Press again to confirm" = "Нажмите ещё раз для подтверждения"
-"Save your game first: restarting or shutting down closes it." = "Сначала сохраните игру: при перезагрузке или выключении она закроется."
+"Save your game first: all of these close it, except Sleep." = "Сначала сохраните игру: всё это закроет её, кроме спящего режима."
 "Shift+Tab or Esc to return to the game" = "Shift+Tab или Esc — вернуться в игру"
 "Esc to close" = "Esc — закрыть"
 "No friends match." = "Друзья не найдены."

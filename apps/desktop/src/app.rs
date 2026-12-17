@@ -229,6 +229,8 @@ pub struct SteamApp {
     cart_count: Option<usize>,
     /// "A download is in progress, exit anyway?" is showing.
     confirm_exit: bool,
+    /// Exiting once the running game has closed, and since when.
+    exit_after_game: Option<std::time::Instant>,
     window_mode: Option<WindowMode>,
     pub tray: crate::tray::Tray,
     flags: crate::builtin::settings::SharedFlags,
@@ -414,6 +416,7 @@ impl SteamApp {
             exiting: false,
             cart_count: None,
             confirm_exit: false,
+            exit_after_game: None,
             window_mode: None,
             tray: crate::tray::Tray::new(&cc.egui_ctx, tray_icon),
             flags,
@@ -978,6 +981,33 @@ impl SteamApp {
         }
     }
 
+    /// Close the running game, then exit (from the overlay). Its changed saves
+    /// go up to Steam Cloud after it closes, so that's waited for too.
+    pub fn exit_with_game(&mut self) {
+        if let Some(app_id) = self.state.playing {
+            self.client.send(Command::StopGame { app_id });
+        }
+        self.exit_after_game = Some(std::time::Instant::now());
+    }
+
+    fn finish_exit_with_game(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.exit_after_game else { return };
+        let playing = self.state.playing.is_some();
+        if playing && since.elapsed().as_secs() >= 30 {
+            tracing::warn!("the game didn't close, so SteamInRust stays open");
+            self.exit_after_game = None;
+        } else if playing || !self.state.cloud_syncing.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        } else {
+            self.exit_after_game = None;
+            if self.downloading() {
+                // It asks first, in the main window.
+                self.show_window(ctx);
+            }
+            self.request_exit(ctx);
+        }
+    }
+
     fn exit_dialog(&mut self, ctx: &egui::Context) {
         if !self.confirm_exit {
             return;
@@ -1362,6 +1392,8 @@ impl eframe::App for SteamApp {
         self.handle_tray(&ctx, &mut actions);
         self.handle_links(&ctx, &mut actions);
         self.keep_launch_question_visible(&ctx);
+
+        self.finish_exit_with_game(&ctx);
 
         // Closing the window hides it in the tray (like Steam) unless "Exit" was chosen.
         let signed_in_now = self.state.phase == Phase::LoggedIn;
