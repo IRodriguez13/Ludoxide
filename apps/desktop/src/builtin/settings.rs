@@ -90,6 +90,10 @@ pub struct AppFlags {
     pub tray_icon: ui::brand::Logo,
     /// macOS: a Dock icon (off: the menu bar only).
     pub show_in_dock: bool,
+    /// Open Big Picture fullscreen when SteamInRust starts.
+    pub start_big_picture: bool,
+    /// How fast pages scroll with the mouse wheel or trackpad (1.0 = normal).
+    pub scroll_speed: f32,
     pub fps_corner: FpsCorner,
     /// The shortcut that opens the in-game overlay (`"shift+Tab"`).
     pub overlay_hotkey: String,
@@ -226,7 +230,7 @@ impl Extension for Settings {
                 Section::Downloads => downloads(ui, &t, ctx, &self.flags),
                 Section::Compatibility => compatibility(ui, &t),
                 Section::Cloud => cloud(ui, &t, &self.flags),
-                Section::Accessibility => accessibility(ui, &t, ctx),
+                Section::Accessibility => accessibility(ui, &t, ctx, &self.flags),
                 Section::Appearance => self.appearance(ui, &t, ctx),
                 Section::Language => language(ui, &t, ctx),
                 Section::Plugins => group(ui, &t, t!("Plugins"), |ui| {
@@ -1006,7 +1010,8 @@ fn cloud(ui: &mut Ui, t: &Theme, flags: &SharedFlags) {
     *flags.lock().unwrap() = f;
 }
 
-fn accessibility(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
+fn accessibility(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
+    let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Accessibility"), |ui| {
         row(ui, t, t!("Interface size"), t!("Makes text and everything else bigger or smaller."), |ui| {
             let mut zoom = ctx.zoom;
@@ -1014,7 +1019,11 @@ fn accessibility(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
                 ctx.act(Action::SetZoom(zoom));
             }
         }, |_| {});
+        row(ui, t, t!("Scroll speed"), t!("How fast pages scroll with the mouse wheel or trackpad."), |ui| {
+            ui.add(egui::Slider::new(&mut f.scroll_speed, 0.5..=3.0).step_by(0.25).custom_formatter(|v, _| format!("{v:.2}x")));
+        }, |_| {});
     });
+    *flags.lock().unwrap() = f;
 }
 
 fn language(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
@@ -1038,6 +1047,7 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
             switch_row(ui, t, t!("Close Steam after the game"), t!("Games with anti-cheat run through the official Steam client. If SteamInRust started it for the game, it closes again a few seconds after the game does."), &mut f.close_steam);
         }
         switch_row(ui, t, t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), &mut f.ask_account);
+        switch_row(ui, t, t!("Start SteamInRust in Big Picture"), t!("Open Big Picture fullscreen when SteamInRust starts."), &mut f.start_big_picture);
         let mut on = *handler.get_or_insert_with(crate::links::is_default_handler);
         if switch_row(ui, t, t!("Open steam:// links"), t!("Store buttons, desktop shortcuts and links like steam://rungameid/570 will open here. Turning it off gives them back to the official Steam client."), &mut on) {
             let r = if on { crate::links::register() } else { crate::links::unregister() };

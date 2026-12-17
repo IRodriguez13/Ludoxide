@@ -33,6 +33,7 @@ impl SettingsState {
 }
 
 const SIZES: [f32; 4] = [0.85, 1.0, 1.15, 1.3];
+const SCROLL_SPEEDS: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 const SPEEDS_KBPS: [u32; 7] = [1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000];
 const CONNECTIONS: [u32; 6] = [4, 8, 16, 24, 32, 48];
 const STATUSES: [PersonaState; 5] = [PersonaState::Online, PersonaState::Away, PersonaState::Busy, PersonaState::Invisible, PersonaState::Offline];
@@ -318,7 +319,13 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                     let at = SIZES.iter().position(|x| (*x - f.app.prefs.bigpicture_scale).abs() < 0.01).unwrap_or(0);
                     f.app.prefs.bigpicture_scale = SIZES[(at + 1) % SIZES.len()];
                 })),
-                toggle(t!("Start SteamInRust in Big Picture"), "", f.app.prefs.bigpicture_start, act(|_, f, _| f.app.prefs.bigpicture_start = !f.app.prefs.bigpicture_start)),
+                toggle(t!("Start SteamInRust in Big Picture"), "", flags.start_big_picture, flag(|f| &mut f.start_big_picture)),
+                choice(t!("Scroll speed"), "", format!("{:.2}x", flags.scroll_speed), act(|_, f, _| {
+                    let flags = f.app.shared_flags();
+                    let mut l = flags.lock().unwrap();
+                    let at = SCROLL_SPEEDS.iter().position(|x| (*x - l.scroll_speed).abs() < 0.02).unwrap_or(2);
+                    l.scroll_speed = SCROLL_SPEEDS[(at + 1) % SCROLL_SPEEDS.len()];
+                })),
                 choice(t!("Language"), "", lang.native_name().to_string(), act(move |_, f, _| f.actions.push(Action::SetLanguage(other.code().into())))),
                 Row::Button {
                     icon: icons::GEAR,

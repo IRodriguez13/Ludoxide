@@ -21,6 +21,9 @@ pub struct Prefs {
     #[serde(rename = "theme", skip_serializing)]
     legacy_theme: ui::themes::LegacyTheme,
     pub zoom: f32,
+    /// How fast pages scroll with the mouse wheel or trackpad (1.0 = normal).
+    #[serde(default = "normal_scroll")]
+    pub scroll_speed: f32,
     pub disabled: Vec<String>,
     pub ext_data: HashMap<String, String>,
     pub page: String,
@@ -132,6 +135,10 @@ fn yes() -> bool {
     true
 }
 
+fn normal_scroll() -> f32 {
+    1.0
+}
+
 impl Default for Prefs {
     fn default() -> Self {
         Self {
@@ -140,6 +147,7 @@ impl Default for Prefs {
             skin: ui::ThemeChoice::default(),
             legacy_theme: Default::default(),
             zoom: 1.0,
+            scroll_speed: 1.0,
             disabled: Vec::new(),
             ext_data: HashMap::new(),
             page: "library".into(),
@@ -333,6 +341,8 @@ impl SteamApp {
             toast_notifications: prefs.toast_notifications,
             tray_icon: prefs.tray_icon,
             show_in_dock: prefs.show_in_dock,
+            start_big_picture: prefs.bigpicture_start,
+            scroll_speed: prefs.scroll_speed,
             fps_corner: prefs.fps_corner,
             overlay_hotkey: prefs.overlay_hotkey.clone(),
             screenshot_hotkey: prefs.screenshot_hotkey.clone(),
@@ -1261,6 +1271,18 @@ impl eframe::App for SteamApp {
             return;
         }
         self.preview_input(ctx, raw_input);
+        let speed = self.prefs.scroll_speed.clamp(0.5, 3.0);
+        if (speed - 1.0).abs() > f32::EPSILON {
+            for event in &mut raw_input.events {
+                if let egui::Event::MouseWheel { delta, modifiers, .. } = event {
+                    // Ctrl/Cmd + wheel zooms; leave its speed alone.
+                    if !modifiers.command && !modifiers.ctrl {
+                        delta.x *= speed;
+                        delta.y *= speed;
+                    }
+                }
+            }
+        }
         self.bigpicture.feed_wheel(raw_input);
     }
 
@@ -1310,6 +1332,8 @@ impl eframe::App for SteamApp {
             self.prefs.close_steam = f.close_steam;
             client::set_close_steam(f.close_steam);
             self.prefs.ask_account = f.ask_account;
+            self.prefs.bigpicture_start = f.start_big_picture;
+            self.prefs.scroll_speed = f.scroll_speed.clamp(0.5, 3.0);
             self.prefs.auto_updates = f.auto_updates;
             self.prefs.toast_messages = f.toast_messages;
             self.prefs.toast_notifications = f.toast_notifications;
