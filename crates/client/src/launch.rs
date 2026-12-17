@@ -398,6 +398,16 @@ pub fn steamclient_dll(is64: bool) -> Option<PathBuf> {
     candidates.into_iter().find(|p| pe_is_64bit(p) == Some(is64))
 }
 
+/// `PATH` with `dir` first, keeping the existing entries.
+#[cfg(windows)]
+fn path_with_dll_dir(dir: &Path, old: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    let mut dirs = vec![dir.to_path_buf()];
+    if let Some(old) = old {
+        dirs.extend(std::env::split_paths(old));
+    }
+    std::env::join_paths(dirs).ok()
+}
+
 /// Arguments for starting an installed game: `user` comes from the player's
 /// local Launch Options, while `connect` comes from an untrusted remote
 /// invite, link, or Rich Presence and is strictly validated by [`safe_connect_args`].
@@ -432,6 +442,18 @@ pub fn spawn(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs) -> Result<Ch
 pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs, ipc_env: &str, account: &str) -> Result<Child, String> {
     let connect = safe_connect_args(&args.connect)?;
     let mut cmd = command(app, install_dir, &args.user, &connect)?;
+    // Some games (Monster Hunter Wilds, #179) load `steamclient64.dll` by bare
+    // name instead of reading the registry path. Put our DLL's folder first on
+    // the game's PATH, as it can find Valve's under the official client.
+    #[cfg(windows)]
+    {
+        let is64 = exe_is_64bit(app, install_dir).unwrap_or(true);
+        if let Some(dir) = steamclient_dll(is64).and_then(|d| d.parent().map(Path::to_path_buf)) {
+            if let Some(path) = path_with_dll_dir(&dir, std::env::var_os("PATH").as_deref()) {
+                cmd.env("PATH", path);
+            }
+        }
+    }
     let id = app.app_id.to_string();
     cmd.env(crate::ipc::protocol::ENV_IPC, ipc_env)
         .env("SteamOverlayGameId", &id)
@@ -1975,6 +1997,15 @@ mod tests {
         ] {
             assert!(safe_connect_args(bad).is_err(), "expected rejection for {bad:?}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dll_folder_goes_first_on_path() {
+        let old = std::env::join_paths([r"C:\Windows", r"C:\Windows\System32"]).unwrap();
+        let path = super::path_with_dll_dir(Path::new(r"D:\Games\SteamInRust"), Some(&old)).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(dirs, [PathBuf::from(r"D:\Games\SteamInRust"), PathBuf::from(r"C:\Windows"), PathBuf::from(r"C:\Windows\System32")]);
     }
 
     #[test]

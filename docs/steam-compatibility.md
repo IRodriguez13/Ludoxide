@@ -30,7 +30,10 @@ Valve's). For a launch, SteamInRust:
    games) at its DLL, sets `pid` to itself and
    `ActiveUser` to your account (old values are saved);
 3. starts the game with `SteamAppId`, `SteamGameId`, `SteamClientLaunch=1`
-   and `STEAMINRUST_IPC=<pipe>|<token>`;
+   and `STEAMINRUST_IPC=<pipe>|<token>`, with SteamInRust's folder first on
+   `PATH` and the DLL shipped under Valve's names (`steamclient64.dll` for
+   64-bit games, `steamclient.dll` for 32-bit ones), so games that call
+   `LoadLibrary("steamclient64.dll")` by bare name find ours too;
 4. puts Valve's DLL path back as soon as the game has connected (or after
    5 minutes, for games that never use Steam), and the rest when the game
    closes. Values the official client

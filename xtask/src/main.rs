@@ -124,12 +124,19 @@ fn package_windows() -> Result {
     cargo(&root, &["build", "--release", "-p", "steam-rs", "-p", "steamclient"], &[], None)?;
     let release = root.join("target").join("release");
     copy(&release.join("steam-rs.exe"), &stage.join("steam-rs.exe"))?;
-    copy(&release.join("steamclient.dll"), &stage.join("steamclient.dll"))?;
+    // Same names as Valve's files: steamclient64.dll for 64-bit games and
+    // steamclient.dll for 32-bit ones. Some games load them by bare name
+    // instead of reading the registry path (#179).
+    copy(&release.join("steamclient.dll"), &stage.join("steamclient64.dll"))?;
 
-    // The same DLL for 32-bit games, when a 32-bit MinGW is around.
+    // The 32-bit DLL for 32-bit games, when a 32-bit MinGW is around.
     if gcc32().is_some() {
-        copy(&steamclient32(true)?, &stage.join("steamclient32.dll"))?;
+        let dll32 = steamclient32(true)?;
+        copy(&dll32, &stage.join("steamclient.dll"))?;
+        copy(&dll32, &stage.join("steamclient32.dll"))?;
     } else {
+        // Keep the old name usable for 64-bit games when no 32-bit build exists.
+        copy(&release.join("steamclient.dll"), &stage.join("steamclient.dll"))?;
         eprintln!("warning: no 32-bit MinGW found: 32-bit games will start without Steam features (no steamclient32.dll).");
     }
     copy(&root.join("LICENSE"), &stage.join("LICENSE"))?;
