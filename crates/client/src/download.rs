@@ -314,13 +314,11 @@ pub async fn run(
     if depots.is_empty() {
         return Err(format!("{} has no downloadable content for {}", app.name, os_name(&os)));
     }
-    let mut servers = content_servers(&conn, cell_id).await?;
-    // A host the player picked goes first (the others stay as fallbacks).
-    if let Some(host) = preferred_host.filter(|h| depot::cdn::valid_host(h)) {
-        servers.retain(|s| s.host != host);
-        servers.insert(0, depot::Server { host, https: true, load: 0.0 });
+    let mut cdn = depot::Cdn::new(content_servers(&conn, cell_id).await?);
+    if let Some(host) = preferred_host {
+        cdn = cdn.prefer(&host);
     }
-    let cdn = Arc::new(depot::Cdn::new(servers));
+    let cdn = Arc::new(cdn);
     if cdn.server_count() == 0 {
         return Err("Steam returned no HTTPS content servers".into());
     }

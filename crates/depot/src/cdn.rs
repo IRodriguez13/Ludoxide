@@ -17,6 +17,8 @@ pub struct Cdn {
     http: reqwest::Client,
     /// Servers best-first; reordered as we learn which are fast.
     servers: Mutex<Vec<(Server, f64)>>,
+    /// The server the player picked, used before the others.
+    picked: Option<String>,
 }
 
 pub fn valid_host(host: &str) -> bool {
@@ -42,14 +44,27 @@ impl Cdn {
             .map(|s| (s, 0.0))
             .collect();
         s.sort_by(|a, b| a.0.load.total_cmp(&b.0.load));
-        Self { http, servers: Mutex::new(s) }
+        Self { http, servers: Mutex::new(s), picked: None }
+    }
+
+    /// Use `host`, the server the player picked, before the others (they stay
+    /// as fallbacks).
+    pub fn prefer(mut self, host: &str) -> Self {
+        if valid_host(host) {
+            let servers = self.servers.get_mut().unwrap();
+            servers.retain(|s| s.0.host != host);
+            servers.insert(0, (Server { host: host.to_string(), https: true, load: 0.0 }, 0.0));
+            self.picked = Some(host.to_string());
+        }
+        self
     }
 
     pub fn server_count(&self) -> usize {
         self.servers.lock().unwrap().len()
     }
 
-    /// Measure each server with a tiny request and put the fastest first.
+    /// Measure each server with a tiny request and put the fastest first
+    /// (after the one the player picked).
     /// (Steam just takes the directory's order; this is noticeably quicker.)
     pub async fn rank(&self) {
         let list: Vec<Server> = self.servers.lock().unwrap().iter().map(|s| s.0.clone()).collect();
@@ -62,8 +77,9 @@ impl Cdn {
             timed.push((s, ms));
         }
         if !timed.is_empty() {
-            timed.sort_by(|a, b| a.1.total_cmp(&b.1));
-            tracing::info!("fastest content server: {} ({:.0} ms)", timed[0].0.host, timed[0].1);
+            let others = |s: &Server| self.picked.as_ref() != Some(&s.host);
+            timed.sort_by(|a, b| others(&a.0).cmp(&others(&b.0)).then(a.1.total_cmp(&b.1)));
+            tracing::info!("first content server: {} ({:.0} ms)", timed[0].0.host, timed[0].1);
             let mut servers = self.servers.lock().unwrap();
             let rest: Vec<(Server, f64)> = servers.drain(..).filter(|s| !timed.iter().any(|t| t.0.host == s.0.host)).collect();
             servers.extend(timed);
@@ -140,5 +156,18 @@ mod tests {
         let only_http = Cdn::new(vec![Server { host: "plain.example.com".into(), https: false, load: 0.0 }]);
         assert_eq!(only_http.server_count(), 0);
         assert!(matches!(only_http.pick(0), Err(Error::NoServers)));
+    }
+
+    #[tokio::test]
+    async fn the_server_the_player_picked_stays_first() {
+        // Never answers, so it's the slowest to reach.
+        let picked = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = |port: u16| Server { host: format!("127.0.0.1:{port}"), https: true, load: 1.0 };
+        let host = server(picked.local_addr().unwrap().port()).host;
+        // Nothing listens on port 1: the answer (a refusal) is immediate.
+        let c = Cdn::new(vec![server(1)]).prefer(&host);
+        assert_eq!(c.server_count(), 2);
+        c.rank().await;
+        assert_eq!(c.pick(0).unwrap().host, host);
     }
 }
