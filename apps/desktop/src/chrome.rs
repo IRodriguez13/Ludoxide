@@ -124,6 +124,19 @@ pub fn frame(builder: ViewportBuilder) -> ViewportBuilder {
     }
 }
 
+/// Take the main window in or out of full screen.
+///
+/// On Windows our frameless windows have a system shadow, which keeps the
+/// top row of pixels for itself: a light line over a full-screen window.
+/// egui only decides on the shadow when the decorations are set, so set them
+/// again: no shadow in full screen, and back with the normal window.
+pub fn set_fullscreen(ctx: &egui::Context, on: bool) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+    if cfg!(windows) && !system_frame() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+    }
+}
+
 /// Room at the left of a title bar for the macOS traffic-light buttons.
 pub fn traffic_light_space(ui: &mut Ui) {
     if MAC_FRAME {

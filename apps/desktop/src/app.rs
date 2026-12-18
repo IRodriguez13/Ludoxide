@@ -979,7 +979,7 @@ impl SteamApp {
         }
         if now - self.unfullscreen_asked >= 0.25 {
             self.unfullscreen_asked = now;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            crate::chrome::set_fullscreen(ctx, false);
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(250));
     }

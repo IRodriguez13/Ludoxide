@@ -267,7 +267,7 @@ impl BigPicture {
         self.menu = None;
         self.chat.sheet = None;
         if !self.windowed {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            crate::chrome::set_fullscreen(ctx, false);
         }
     }
 
@@ -433,7 +433,7 @@ impl BigPicture {
                 self.was_maximized = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            crate::chrome::set_fullscreen(&ctx, true);
         }
 
         plugins::refresh(self, app, actions, now);
