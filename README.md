@@ -371,6 +371,7 @@ crates/
   auth           sign-in: RSA password, QR, Steam Guard, refresh tokens
   depot          depot downloader
   steamclient    the steamclient DLL that games load
+  sonypad        PlayStation controllers' HID reports (Windows)
   store          store APIs: browse, reviews, tags, trailers, news
   video          trailer player: HLS; Media Foundation and WASAPI (Windows),
                  VideoToolbox and AudioToolbox (macOS)

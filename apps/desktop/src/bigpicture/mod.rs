@@ -358,8 +358,8 @@ impl BigPicture {
 
 /// Read controllers every frame. Outside Big Picture, Guide opens it.
 pub fn poll(app: &mut SteamApp, ctx: &egui::Context) {
-    input::tune(app.prefs.bigpicture_swap_ab, app.prefs.bigpicture_repeat, app.prefs.bigpicture_stick);
     let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+    input::tune(app.prefs.bigpicture_swap_ab, app.prefs.bigpicture_repeat, app.prefs.bigpicture_stick, focused);
     let mut events = Vec::new();
     if let Some(rx) = &app.bigpicture.pad {
         while let Ok(e) = rx.try_recv() {

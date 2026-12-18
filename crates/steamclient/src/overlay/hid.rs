@@ -3,7 +3,6 @@
 //! its reports say that nobody touches it. `input.rs` points the game's
 //! imports of `ReadFile` and `GetOverlappedResult` here.
 
-use super::sony;
 use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -91,8 +90,8 @@ unsafe fn let_go(file: HANDLE, buffer: *mut u8, n: u32) {
     if buffer.is_null() || !(2..=LONGEST).contains(&n) || !unsafe { HidD_GetAttributes(file, &mut about) } {
         return;
     }
-    if let Some(model) = sony::model(about.VendorID, about.ProductID) {
-        sony::let_go(model, unsafe { std::slice::from_raw_parts_mut(buffer, n as usize) });
+    if let Some(model) = sonypad::model(about.VendorID, about.ProductID) {
+        sonypad::let_go(model, unsafe { std::slice::from_raw_parts_mut(buffer, n as usize) });
     }
 }
 

@@ -257,7 +257,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture` |
+| Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture`. A DualShock 4 or DualSense works on Windows even when Windows lists no controller |
 | Home: continue playing, recently played, what's new | Done |
 | Library: cover grid with Installed and All games | Done |
 | Game page: Play, Install, Update, Pause and Resume, play time, size, achievements | Done |

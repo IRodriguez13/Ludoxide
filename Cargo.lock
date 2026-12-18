@@ -5712,6 +5712,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonypad"
+version = "0.18.1"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "spin"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5784,6 +5791,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sonypad",
  "store",
  "tokio",
  "tracing",
@@ -5812,6 +5820,7 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "sonypad",
  "vdf",
  "windows",
  "x25519-dalek 2.0.1",

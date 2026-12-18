@@ -50,9 +50,12 @@ pub fn spawn(ctx: egui::Context) -> mpsc::Receiver<PadEvent> {
 static SWAP_AB: AtomicBool = AtomicBool::new(false);
 static REPEAT_LEVEL: AtomicU8 = AtomicU8::new(1);
 static STICK_LEVEL: AtomicU8 = AtomicU8::new(1);
+/// Our window is in front, so presses count.
+static FRONT: AtomicBool = AtomicBool::new(true);
 
 /// Apply the controller settings.
-pub fn tune(swap_ab: bool, repeat: u8, stick: u8) {
+pub fn tune(swap_ab: bool, repeat: u8, stick: u8, front: bool) {
+    FRONT.store(front, Ordering::Relaxed);
     SWAP_AB.store(swap_ab, Ordering::Relaxed);
     REPEAT_LEVEL.store(repeat, Ordering::Relaxed);
     STICK_LEVEL.store(stick, Ordering::Relaxed);
@@ -114,6 +117,15 @@ fn read_pads(tx: mpsc::Sender<PadEvent>, ctx: egui::Context) {
     loop {
         #[cfg(windows)]
         if plugged::count() == 0 {
+            // Windows has no controller for us, but a PlayStation one may be
+            // there all the same.
+            if let Some(pad) = sonypad::connected().find_map(|(path, model)| sonypad::Pad::open(&path, model).ok()) {
+                announced = None;
+                if !read_playstation(pad, &tx, &ctx) {
+                    return;
+                }
+                continue;
+            }
             if announced != Some(0) {
                 announced = Some(0);
                 if tx.send(PadEvent::Connected(0)).is_err() {
@@ -122,7 +134,7 @@ fn read_pads(tx: mpsc::Sender<PadEvent>, ctx: egui::Context) {
                 ctx.request_repaint();
             }
             // Sleep until one is plugged in (and look again now and then).
-            let _ = wake_rx.recv_timeout(Duration::from_secs(10));
+            let _ = wake_rx.recv_timeout(Duration::from_secs(5));
             while wake_rx.try_recv().is_ok() {}
             continue;
         }
@@ -173,6 +185,125 @@ mod plugged {
     }
 }
 
+/// Read a PlayStation controller's own reports until the app is gone (`false`)
+/// or it's unplugged, or Windows has a controller for us after all (`true`).
+/// Windows.Gaming.Input lists none at all on some PCs where other programs
+/// see them fine.
+#[cfg(windows)]
+fn read_playstation(mut pad: sonypad::Pad, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
+    let send = |e: PadEvent| {
+        let ok = tx.send(e).is_ok();
+        ctx.request_repaint();
+        ok
+    };
+    tracing::info!("controllers: reading a PlayStation controller directly");
+    if !send(PadEvent::Connected(1)) {
+        return false;
+    }
+    let mut held = Held::default();
+    // What was held when we started isn't a press.
+    let mut before: Option<Vec<gilrs::Button>> = None;
+    let mut looked = Instant::now();
+    loop {
+        // It reports up to 1000 times a second: look 125 times like the
+        // library does. While a game is in front presses are for the game, so
+        // only keep up with what's held, without waking the app.
+        let front = FRONT.load(Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(if front { 8 } else { 100 }));
+        pad.skip_old();
+        let Ok(state) = pad.read() else { return true };
+        let Some(state) = state else { continue };
+        let now = playstation_buttons(&state);
+        if let Some(before) = before.as_ref().filter(|_| front) {
+            for b in now.iter().filter(|b| !before.contains(b)) {
+                if let Some(p) = button_press(*b, SWAP_AB.load(Ordering::Relaxed))
+                    && !send(PadEvent::Press(p))
+                {
+                    return false;
+                }
+            }
+        }
+        before = Some(now);
+        held.dpad = state.dpad;
+        let axis = |v: u8| (v as f32 - 127.5) / 127.5;
+        held.stick_x(axis(state.sticks[0]));
+        held.stick_y(-axis(state.sticks[1]));
+        if front && !held.fire(&send) {
+            return false;
+        }
+        if looked.elapsed() > Duration::from_secs(1) {
+            looked = Instant::now();
+            if plugged::count() > 0 {
+                return true;
+            }
+        }
+    }
+}
+
+/// The buttons held, under the library's names.
+#[cfg(windows)]
+fn playstation_buttons(state: &sonypad::State) -> Vec<gilrs::Button> {
+    use gilrs::Button;
+    use sonypad::button::*;
+    let all = [(CROSS, Button::South), (CIRCLE, Button::East), (SQUARE, Button::West), (TRIANGLE, Button::North), (L1, Button::LeftTrigger), (R1, Button::RightTrigger), (OPTIONS, Button::Start)];
+    all.iter().filter(|(bit, _)| state.buttons & bit != 0).map(|(_, b)| *b).chain(state.ps.then_some(Button::Mode)).collect()
+}
+
+/// The directions held, on the D-pad and the left stick: up, down, left, right.
+#[derive(Default)]
+struct Held {
+    dpad: [bool; 4],
+    stick: [bool; 4],
+    /// When each held direction fires next.
+    next: [Option<Instant>; 4],
+}
+
+impl Held {
+    /// Up is positive on the stick's Y axis.
+    fn stick_y(&mut self, v: f32) {
+        self.push(0, v);
+        self.push(1, -v);
+    }
+
+    fn stick_x(&mut self, v: f32) {
+        self.push(2, -v);
+        self.push(3, v);
+    }
+
+    /// Past the "on" line to start, back inside the "off" line to stop.
+    fn push(&mut self, way: usize, v: f32) {
+        let (on, off) = stick_edges(STICK_LEVEL.load(Ordering::Relaxed));
+        self.stick[way] = v > if self.stick[way] { off } else { on };
+    }
+
+    /// Held directions fire on press, then repeat. False once nobody listens.
+    fn fire(&mut self, send: &impl Fn(PadEvent) -> bool) -> bool {
+        let dirs = [Dir::Up, Dir::Down, Dir::Left, Dir::Right];
+        let (first_repeat, repeat) = repeat_times(REPEAT_LEVEL.load(Ordering::Relaxed));
+        let now = Instant::now();
+        for i in 0..4 {
+            let held = self.dpad[i] || self.stick[i];
+            match (held, self.next[i]) {
+                (true, None) => {
+                    self.next[i] = Some(now + first_repeat);
+                    if !send(PadEvent::Press(Press::Move(dirs[i]))) {
+                        return false;
+                    }
+                }
+                (true, Some(at)) if now >= at => {
+                    self.next[i] = Some(now + repeat);
+                    if !send(PadEvent::Press(Press::Move(dirs[i]))) {
+                        return false;
+                    }
+                }
+                (false, Some(_)) => self.next[i] = None,
+                _ => {}
+            }
+        }
+        true
+    }
+}
+
 /// Read pads until the app is gone (`false`) or, on Windows, the last pad is
 /// unplugged (`true`).
 fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
@@ -182,11 +313,7 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
         ctx.request_repaint();
         ok
     };
-    let dirs = [Dir::Up, Dir::Down, Dir::Left, Dir::Right];
-    let mut dpad = [false; 4];
-    let mut stick = [false; 4];
-    // When each held direction fires next.
-    let mut next: [Option<Instant>; 4] = [None; 4];
+    let mut held = Held::default();
     let mut connected = gilrs.gamepads().count();
     if !send(PadEvent::Connected(connected)) {
         return false;
@@ -196,47 +323,37 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
             let press = match ev.event {
                 EventType::ButtonPressed(b, _) => match b {
                     Button::DPadUp => {
-                        dpad[0] = true;
+                        held.dpad[0] = true;
                         None
                     }
                     Button::DPadDown => {
-                        dpad[1] = true;
+                        held.dpad[1] = true;
                         None
                     }
                     Button::DPadLeft => {
-                        dpad[2] = true;
+                        held.dpad[2] = true;
                         None
                     }
                     Button::DPadRight => {
-                        dpad[3] = true;
+                        held.dpad[3] = true;
                         None
                     }
                     other => button_press(other, SWAP_AB.load(Ordering::Relaxed)),
                 },
                 EventType::ButtonReleased(b, _) => {
                     match b {
-                        Button::DPadUp => dpad[0] = false,
-                        Button::DPadDown => dpad[1] = false,
-                        Button::DPadLeft => dpad[2] = false,
-                        Button::DPadRight => dpad[3] = false,
+                        Button::DPadUp => held.dpad[0] = false,
+                        Button::DPadDown => held.dpad[1] = false,
+                        Button::DPadLeft => held.dpad[2] = false,
+                        Button::DPadRight => held.dpad[3] = false,
                         _ => {}
                     }
                     None
                 }
                 EventType::AxisChanged(axis, v, _) => {
-                    // Past the "on" line to start, back inside the "off" line to stop.
-                    let (on, off) = stick_edges(STICK_LEVEL.load(Ordering::Relaxed));
-                    let edge = |held: bool| if held { off } else { on };
                     match axis {
-                        // Up is positive on the stick's Y axis.
-                        Axis::LeftStickY => {
-                            stick[0] = v > edge(stick[0]);
-                            stick[1] = -v > edge(stick[1]);
-                        }
-                        Axis::LeftStickX => {
-                            stick[2] = -v > edge(stick[2]);
-                            stick[3] = v > edge(stick[3]);
-                        }
+                        Axis::LeftStickY => held.stick_y(v),
+                        Axis::LeftStickX => held.stick_x(v),
                         _ => {}
                     }
                     None
@@ -263,27 +380,8 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
                 }
             }
         }
-        // Held directions: fire on press, then repeat.
-        let (first_repeat, repeat) = repeat_times(REPEAT_LEVEL.load(Ordering::Relaxed));
-        let now = Instant::now();
-        for i in 0..4 {
-            let held = dpad[i] || stick[i];
-            match (held, next[i]) {
-                (true, None) => {
-                    next[i] = Some(now + first_repeat);
-                    if !send(PadEvent::Press(Press::Move(dirs[i]))) {
-                        return false;
-                    }
-                }
-                (true, Some(at)) if now >= at => {
-                    next[i] = Some(now + repeat);
-                    if !send(PadEvent::Press(Press::Move(dirs[i]))) {
-                        return false;
-                    }
-                }
-                (false, Some(_)) => next[i] = None,
-                _ => {}
-            }
+        if !held.fire(&send) {
+            return false;
         }
     }
 }
@@ -370,6 +468,40 @@ mod tests {
         assert_eq!(button_press(Button::West, true), Some(Press::X));
         assert_eq!(button_press(Button::Mode, true), Some(Press::Guide));
         assert_eq!(button_press(Button::DPadUp, false), None);
+    }
+
+    #[test]
+    fn held_directions_fire_once_then_wait() {
+        let sent = std::cell::RefCell::new(Vec::new());
+        let send = |e: PadEvent| {
+            if let PadEvent::Press(p) = e {
+                sent.borrow_mut().push(p);
+            }
+            true
+        };
+        let mut held = Held::default();
+        held.dpad[1] = true;
+        held.stick_x(1.0);
+        assert!(held.fire(&send) && held.fire(&send));
+        assert_eq!(*sent.borrow(), [Press::Move(Dir::Down), Press::Move(Dir::Right)]);
+        // Let go, then pressed again.
+        held.dpad[1] = false;
+        assert!(held.fire(&send));
+        held.dpad[1] = true;
+        assert!(held.fire(&send));
+        assert_eq!(sent.borrow().len(), 3);
+        assert!(!Held { dpad: [true; 4], ..Default::default() }.fire(&|_| false), "nobody listens any more");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn playstation_buttons_mean_what_they_do_in_steam() {
+        use sonypad::{State, button::*};
+        let presses = |buttons, ps| playstation_buttons(&State { sticks: [128; 4], buttons, ps, dpad: [false; 4] }).into_iter().filter_map(|b| button_press(b, false)).collect::<Vec<_>>();
+        assert_eq!(presses(CROSS | CIRCLE, false), [Press::A, Press::B]);
+        assert_eq!(presses(SQUARE | TRIANGLE, false), [Press::X, Press::Y]);
+        assert_eq!(presses(L1 | R1 | OPTIONS, true), [Press::Lb, Press::Rb, Press::Start, Press::Guide]);
+        assert!(presses(0, false).is_empty());
     }
 
     #[test]
