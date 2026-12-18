@@ -142,8 +142,8 @@ Everything below is in the current release. Area-by-area status:
   Input from SteamInRust's own `steamclient`, 32-bit games included. Older
   multiplayer games (like Human Fall Flat) play with friends and strangers on
   the official client.
-  Games with VAC, Easy Anti-Cheat or BattlEye always start through the official
-  client, silently, so their anti-cheat runs as intended
+  Games with VAC, Easy Anti-Cheat, BattlEye or Blizzard's own anti-cheat always
+  start through the official client, silently, so their anti-cheat runs as intended
   ([how](docs/steam-compatibility.md)).
   On a Mac, Windows games run through Steam Play with CrossOver or Wine
   ([how to set it up](#windows-games-on-a-mac-steam-play)). You can also host a

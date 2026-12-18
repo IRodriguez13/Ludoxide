@@ -203,6 +203,10 @@ const ANTI_CHEAT_MARKERS: &[(&str, &str)] = &[
     ("blackcipher", "BlackCipher"),
     ("nexonguard", "Nexon Guard"),
     ("hackshield", "HackShield"),
+    // Built into the game's own program (Overwatch), so there's no file of
+    // its own: go by the two programs Blizzard ships with its games.
+    ("blizzardbrowser", "Blizzard's anti-cheat"),
+    ("blizzarderror", "Blizzard's anti-cheat"),
     ("anticheat", "anti-cheat"),
     ("anti-cheat", "anti-cheat"),
     ("anti_cheat", "anti-cheat"),
@@ -1840,6 +1844,12 @@ mod tests {
         // A BattlEye folder a level down.
         std::fs::create_dir_all(dir.join("bin").join("BattlEye")).unwrap();
         assert_eq!(anti_cheat(&app(vec![], "game.exe"), &dir).as_deref(), Some("BattlEye"));
+        // Overwatch: nothing is named after its anti-cheat.
+        let overwatch = dir.join("Overwatch");
+        std::fs::create_dir_all(overwatch.join("ErrorReporting").join("x64")).unwrap();
+        assert_eq!(anti_cheat(&app(vec![], "Overwatch.exe"), &overwatch), None);
+        std::fs::write(overwatch.join("ErrorReporting").join("x64").join("BlizzardError.exe"), b"").unwrap();
+        assert_eq!(anti_cheat(&app(vec![], "Overwatch.exe"), &overwatch).as_deref(), Some("Blizzard's anti-cheat"));
         // Unreadable folder: treated as anti-cheat.
         assert!(anti_cheat(&app(vec![], "game.exe"), &dir.join("missing")).is_some());
         let _ = std::fs::remove_dir_all(&dir);

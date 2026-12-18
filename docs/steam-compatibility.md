@@ -443,6 +443,9 @@ Detection (`launch::anti_cheat`), safe side when unsure:
   `BattlEye`, `BEService`, `EAAntiCheat`, PunkBuster, XIGNCODE, GameGuard,
   EQU8, ACE, FACEIT, RICOCHET and other known names, or anything with
   "anticheat" in it;
+- `BlizzardBrowser` or `BlizzardError.exe` in the install folder: Blizzard's
+  anti-cheat is inside the game's own program (Overwatch), with no file to
+  recognize, so its games on Steam all count;
 - an install folder that can't be read.
 
 How it runs:
