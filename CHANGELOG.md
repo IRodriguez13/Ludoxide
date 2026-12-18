@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.20.0](https://github.com/madonchik123/SteamInRust/compare/v0.19.0...v0.20.0) (2026-12-18)
+
+
+### New
+
+* add a screensaver to Big Picture ([#212](https://github.com/madonchik123/SteamInRust/issues/212)) ([4b12c0f](https://github.com/madonchik123/SteamInRust/commit/4b12c0faa55edd76f0dc80809721671304a8969a))
+* close the game or exit SteamInRust from the in-game overlay ([#206](https://github.com/madonchik123/SteamInRust/issues/206)) ([40ea671](https://github.com/madonchik123/SteamInRust/commit/40ea6719c22ac6578d5ed3a4c0f761fc4fd69024))
+* start in Big Picture and scroll speed settings ([#202](https://github.com/madonchik123/SteamInRust/issues/202)) ([2a8d07b](https://github.com/madonchik123/SteamInRust/commit/2a8d07b1b562168489041e0f6e5d4ca80519ba0b)), closes [#196](https://github.com/madonchik123/SteamInRust/issues/196) [#198](https://github.com/madonchik123/SteamInRust/issues/198)
+* the tray menu offers the last games you played ([#207](https://github.com/madonchik123/SteamInRust/issues/207)) ([dc23a30](https://github.com/madonchik123/SteamInRust/commit/dc23a300458ebc676fefdc1f678247ba70cf3cce))
+* use the in-game overlay with a controller, with power options ([#205](https://github.com/madonchik123/SteamInRust/issues/205)) ([27fa5c2](https://github.com/madonchik123/SteamInRust/commit/27fa5c2a2e4985503aa3fdc09e47aaaf356a6c23))
+
+
+### Fixes
+
+* automatic game updates keep to the hours you pick ([#204](https://github.com/madonchik123/SteamInRust/issues/204)) ([baa105e](https://github.com/madonchik123/SteamInRust/commit/baa105e01756c3440d72235c724b496dc823d171))
+* downloads use the server you picked in the download region list ([#214](https://github.com/madonchik123/SteamInRust/issues/214)) ([52209c7](https://github.com/madonchik123/SteamInRust/commit/52209c7fddf12062fe3c531540e0947f4b33de60))
+* finish CheckFileSignature and GetFileDetails calls so Source games load ([#201](https://github.com/madonchik123/SteamInRust/issues/201)) ([ed2f6dd](https://github.com/madonchik123/SteamInRust/commit/ed2f6dd97bcc6309dc5e71fd39e9f1d61872a4df))
+* load steamclient64.dll by bare name in games ([#203](https://github.com/madonchik123/SteamInRust/issues/203)) ([b621bbd](https://github.com/madonchik123/SteamInRust/commit/b621bbdaad9359076418e5ff93f2eab3d3661aab)), closes [#179](https://github.com/madonchik123/SteamInRust/issues/179)
+* Overwatch starts through the official client, like other games with anti-cheat ([#210](https://github.com/madonchik123/SteamInRust/issues/210)) ([0ff6141](https://github.com/madonchik123/SteamInRust/commit/0ff6141ce20b6a48290a130bbe7a2f5fb9d4c9d9))
+* PlayStation controllers work in Big Picture when Windows lists none ([#209](https://github.com/madonchik123/SteamInRust/issues/209)) ([87af603](https://github.com/madonchik123/SteamInRust/commit/87af603691e272d743dea899122918753f1a4df4))
+* remove the light line at the top of full-screen Big Picture on Windows ([#211](https://github.com/madonchik123/SteamInRust/issues/211)) ([2e858e8](https://github.com/madonchik123/SteamInRust/commit/2e858e809a92fd04dd130e48414d6b49b026b72d))
+* stopping a download no longer throws away chunks it already received ([#213](https://github.com/madonchik123/SteamInRust/issues/213)) ([05b5d36](https://github.com/madonchik123/SteamInRust/commit/05b5d3628a27264ac58c2b5c536d6777b01cc8e8))
+
+
+### Faster
+
+* games download several times faster on fast connections ([#195](https://github.com/madonchik123/SteamInRust/issues/195)) ([aff559e](https://github.com/madonchik123/SteamInRust/commit/aff559e95bb12854d78a444cd3f37a6a8ad1fc1d))
+
 ## [0.19.0](https://github.com/madonchik123/SteamInRust/compare/v0.18.1...v0.19.0) (2026-12-16)
 
 
