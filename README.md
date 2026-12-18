@@ -158,9 +158,9 @@ Everything below is in the current release. Area-by-area status:
   reconnects without signing you out, and your running games keep going.
 - **Big Picture.** A full-screen mode for the TV, driven by a controller or the
   keyboard: home, library, game pages with trailers, installing, store with an
-  on-screen keyboard, downloads, friends with a full-screen chat, and the
-  settings you'd change from the couch. Open it from the menu, with the
-  controller's Guide button, or start with `--bigpicture`.
+  on-screen keyboard, downloads, friends with a full-screen chat, a
+  screensaver, and the settings you'd change from the couch. Open it from the
+  menu, with the controller's Guide button, or start with `--bigpicture`.
 - **Themes.** A theme sets the whole look: colors, fonts, pictures, icons,
   how each control looks and the layout (navigation on top or on the left,
   where the friends list docks, compact or roomy). **SteamInRust** (the new

@@ -71,6 +71,15 @@ pub struct Prefs {
     pub bigpicture_repeat: u8,
     /// Controller: how little the stick needs to move (0 low, 1 normal, 2 high).
     pub bigpicture_stick: u8,
+    /// Big Picture's screensaver: 0 off, 1 the bouncing logo, 2 a slideshow.
+    pub bigpicture_saver: u8,
+    /// Minutes without input before it starts.
+    pub bigpicture_saver_minutes: u8,
+    /// The logo that bounces.
+    pub bigpicture_saver_logo: ui::brand::Logo,
+    /// Your own pictures bounce instead of the logo, and their files.
+    pub bigpicture_saver_own: bool,
+    pub bigpicture_saver_pictures: Vec<std::path::PathBuf>,
     /// Which version of the logo the taskbar button and tray icon show.
     pub tray_icon: ui::brand::Logo,
     /// macOS: SteamInRust has a Dock icon (off: the menu bar only).
@@ -172,6 +181,11 @@ impl Default for Prefs {
             bigpicture_swap_ab: false,
             bigpicture_repeat: 1,
             bigpicture_stick: 1,
+            bigpicture_saver: 1,
+            bigpicture_saver_minutes: 5,
+            bigpicture_saver_logo: ui::brand::Logo::CutoutWhite,
+            bigpicture_saver_own: false,
+            bigpicture_saver_pictures: Vec::new(),
             tray_icon: ui::brand::Logo::default(),
             show_in_dock: true,
             new_look_offered: false,

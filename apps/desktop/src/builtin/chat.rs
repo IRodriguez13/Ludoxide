@@ -15,7 +15,7 @@ mod render;
 
 pub use cards::init;
 pub(crate) use cards::{is_image, link_label};
-pub(crate) use media::{allow as allow_preview, decode_small, host, incoming as incoming_picture, is_playing, is_video, may_load, play as play_video, plays_here, stop as stop_video};
+pub(crate) use media::{allow as allow_preview, decode_small, decode_within, host, incoming as incoming_picture, is_playing, is_video, may_load, play as play_video, plays_here, stop as stop_video};
 pub(crate) use input::{EMOJI, ask_trade_link, command_help, picker_items, send, share_trade_when_ready, slash_rows, use_picked, use_slash_row};
 
 use client::{ChatTarget, Command, State};

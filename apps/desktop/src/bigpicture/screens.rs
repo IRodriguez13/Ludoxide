@@ -225,7 +225,7 @@ fn main_button(a: MainAction) -> (String, &'static str, Kind, Option<f32>) {
 }
 
 /// Recently played games across the account, newest first: (id, name, when).
-fn recent_games(app: &SteamApp) -> Vec<(AppId, String, u64)> {
+pub(super) fn recent_games(app: &SteamApp) -> Vec<(AppId, String, u64)> {
     let mut list: Vec<(AppId, String, u64)> = match app.state.player_games.get(&app.state.steam_id) {
         Some(Ok(list)) if !list.is_empty() => list.iter().filter_map(|g| Some((g.app_id, g.name.clone(), g.last_played?))).collect(),
         _ => app.local.games.iter().filter_map(|g| Some((g.app_id, g.name.clone(), g.last_played?))).collect(),

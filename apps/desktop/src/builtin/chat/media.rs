@@ -382,13 +382,18 @@ pub(crate) fn confirm(ui: &mut Ui, t: &Theme, out: &mut Outgoing) -> Option<Answ
 
 /// A picture file, at most 960 pixels wide or tall.
 pub(crate) fn decode_small(path: &Path) -> Option<ColorImage> {
+    decode_within(path, 960)
+}
+
+/// A picture file, at most `side` pixels wide or tall.
+pub(crate) fn decode_within(path: &Path, side: u32) -> Option<ColorImage> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
     limits.max_alloc = Some(256 << 20);
     let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     reader.limits(limits);
-    let img = reader.decode().ok()?.thumbnail(960, 960).to_rgba8();
+    let img = reader.decode().ok()?.thumbnail(side, side).to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     Some(ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
 }

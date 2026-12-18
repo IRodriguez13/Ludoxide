@@ -67,8 +67,20 @@ impl egui::load::BytesLoader for ShotLoader {
     }
 }
 
-pub(super) fn uri(p: &Path) -> String {
+pub(crate) fn uri(p: &Path) -> String {
     format!("{SCHEME}{}", p.display())
+}
+
+/// The account's `760/remote` folder.
+fn remote(root: &Path, account: u32) -> PathBuf {
+    shots::game_folder(root, account, 0).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// Every screenshot on this PC, newest first, for Big Picture's screensaver
+/// (which may start before this page was ever open). It reads the disk.
+pub(crate) fn for_slideshow(root: &Path, account: u32) -> Vec<Shot> {
+    *ROOT.write().unwrap_or_else(|e| e.into_inner()) = Some(remote(root, account));
+    shots::list(root, account)
 }
 
 /// `--demo --demo-screenshots=<folder>`: a made-up Steam folder to test with.
@@ -358,7 +370,7 @@ impl Screenshots {
             self.up_total = 0;
             self.selected.clear();
             self.stale = true;
-            *ROOT.write().unwrap_or_else(|e| e.into_inner()) = place.as_ref().map(|(root, a)| shots::game_folder(root, *a, 0).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default());
+            *ROOT.write().unwrap_or_else(|e| e.into_inner()) = place.as_ref().map(|(root, a)| remote(root, *a));
             self.refresh_uploaded(ctx);
         } else if self.up_page == 0 && !self.up_loading && self.up_error.is_none() {
             self.refresh_uploaded(ctx);
