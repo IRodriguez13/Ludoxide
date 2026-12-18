@@ -14,7 +14,7 @@ use crate::cdn::Cdn;
 use crate::manifest::{Chunk, FileEntry, Manifest};
 use crate::resume::{self, FileState, Fingerprint, Record};
 use crate::{Error, Result, chunk};
-use futures_util::{StreamExt, TryStreamExt};
+use futures_util::StreamExt;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -496,11 +496,16 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
     // busy while other chunks are unpacked and written.
     let under_way = concurrency * 2;
     let (net, disk) = (Arc::new(Semaphore::new(concurrency)), Arc::new(Semaphore::new(under_way)));
-    let result: Result<()> = futures_util::stream::iter(work.into_iter().map(|w| {
+    // Closed once the download fails or stops.
+    let ended = Arc::new(Semaphore::new(0));
+    let mut chunks = futures_util::stream::iter(work.into_iter().map(|w| {
         let (cdn, files, remaining, progress, reused, checkpoint) = (cdn.clone(), files.clone(), remaining.clone(), progress.clone(), reused.clone(), checkpoint.clone());
-        let (cpu, net, disk) = (cpu.clone(), net.clone(), disk.clone());
+        let (cpu, net, disk, ended) = (cpu.clone(), net.clone(), disk.clone(), ended.clone());
         async move {
-            wait_while_paused(&progress).await?;
+            if ended.is_closed() {
+                return Err(Error::Cancelled);
+            }
+            until_ended(&ended, wait_while_paused(&progress)).await.unwrap_or(Err(Error::Cancelled))?;
             let reusable = match w.reuse_from.clone() {
                 Some((src, off)) => {
                     let (size, sha) = (w.chunk.size as usize, w.chunk.sha.clone());
@@ -518,11 +523,11 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
                         progress.download_total.fetch_add(w.chunk.compressed as u64, Ordering::Relaxed);
                     }
                     loop {
-                        match download(&cdn, &w, &progress, started, &net, &cpu).await {
+                        match download(&cdn, &w, &progress, started, &net, &cpu, &ended).await {
                             Ok(d) => break d,
                             // Paused meanwhile (the connection dropped, say):
                             // try again once the download resumes.
-                            Err(_) if progress.paused.load(Ordering::Relaxed) => wait_while_paused(&progress).await?,
+                            Err(_) if progress.paused.load(Ordering::Relaxed) => until_ended(&ended, wait_while_paused(&progress)).await.unwrap_or(Err(Error::Cancelled))?,
                             Err(e) => return Err(e),
                         }
                     }
@@ -547,11 +552,16 @@ pub async fn install(cdn: Arc<Cdn>, dir: &Path, jobs: Vec<DepotJob>, progress: A
             Ok(())
         }
     }))
-    .buffer_unordered(under_way)
+    .buffer_unordered(under_way);
     // The first failure ends the download: the chunks still waiting are
-    // never started.
-    .try_collect()
-    .await;
+    // never started, but those already here are unpacked, written and noted.
+    let mut result: Result<()> = Ok(());
+    while let Some(done) = chunks.next().await {
+        if result.is_ok() && done.is_err() {
+            result = done;
+            ended.close();
+        }
+    }
     saver.abort();
     if let Err(e) = result {
         // Writes already handed to the disk finish first: nothing may touch
@@ -720,20 +730,21 @@ async fn blocking<T: Send + 'static>(slots: &Arc<Semaphore>, work: impl FnOnce()
     run.await.map_err(|e| if e.is_panic() { std::panic::resume_unwind(e.into_panic()) } else { Error::Cancelled })
 }
 
-async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant, net: &Semaphore, cpu: &Arc<Semaphore>) -> Result<Vec<u8>> {
+async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant, net: &Semaphore, cpu: &Arc<Semaphore>, ended: &Semaphore) -> Result<Vec<u8>> {
     let mut last = None;
     for _ in 0..3 {
-        let raw = {
+        let fetch = async {
             let _connection = net.acquire().await.map_err(|_| Error::Cancelled)?;
-            cdn.chunk(w.depot, &w.chunk.sha).await?
+            cdn.chunk(w.depot, &w.chunk.sha).await
         };
+        let raw = until_ended(ended, fetch).await.unwrap_or(Err(Error::Cancelled))?;
         let len = raw.len() as u64;
         let (key, sha) = (w.key.clone(), w.chunk.sha.clone());
         let unpacked = on_cpu(cpu, move || chunk::decode(&raw, &key).map(|data| chunk::verify(&data, &sha).then_some(data))).await?;
         match unpacked {
             Ok(Some(data)) => {
                 let total = progress.downloaded.fetch_add(len, Ordering::Relaxed) + len;
-                throttle(progress, total, started).await;
+                until_ended(ended, throttle(progress, total, started)).await;
                 return Ok(data);
             }
             Ok(None) => last = Some(Error::Format(format!("chunk {} failed verification", chunk::hex(&w.chunk.sha)))),
@@ -741,6 +752,16 @@ async fn download(cdn: &Cdn, w: &Work, progress: &Progress, started: Instant, ne
         }
     }
     Err(last.unwrap_or(Error::NoServers))
+}
+
+/// Wait for `work`, or `None` once the download has ended. What is ready at
+/// that very moment still counts: a chunk that arrived isn't thrown away.
+async fn until_ended<T>(ended: &Semaphore, work: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        done = work => Some(done),
+        _ = ended.acquire() => None,
+    }
 }
 
 /// Hold here while the download is paused; an error once it's cancelled or
@@ -981,6 +1002,21 @@ mod resume_tests {
         // Finished: nothing left behind.
         assert!(!Record::path(&dir).exists());
         assert!(!dir.join("game.bin.sirpart").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failure_keeps_the_chunks_under_way() {
+        let dir = temp("under-way");
+        // All three start together: chunk 2 fails while 0 and 1 are read.
+        let progress = Arc::new(Progress::default());
+        progress.concurrency.store(4, Ordering::Relaxed);
+        let result = install(Arc::new(Cdn::new(Vec::new())), &dir, vec![job(&dir, &[0, 1])], progress).await;
+        assert!(matches!(result, Err(Error::NoServers)), "{result:?}");
+        let fp = resume::fingerprint(&entry("game.bin", &[0, 1, 2]));
+        let saved = Record::load(&dir);
+        let Some(FileState::Partial(bits)) = saved.files.get(&fp) else { panic!("no record") };
+        assert_eq!((bits.get(0), bits.get(1), bits.get(2)), (true, true, false));
         let _ = fs::remove_dir_all(&dir);
     }
 
