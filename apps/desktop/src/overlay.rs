@@ -72,7 +72,7 @@ pub struct Overlay {
     /// When the foreground window was last checked.
     checked: Option<Instant>,
     /// The game's window was in front at the last check.
-    game_front: bool,
+    pub(crate) game_front: bool,
     pressed: Arc<AtomicBool>,
     pub game: Option<(AppId, Instant)>,
     chat_with: Option<SteamId>,
@@ -105,7 +105,7 @@ pub struct Overlay {
     /// The running game draws the overlay itself.
     pub ingame: Option<crate::ingame::Session>,
     /// Actions from in-game overlay frames, for the main window to apply.
-    pending: Vec<Action>,
+    pub(crate) pending: Vec<Action>,
 }
 
 impl Overlay {
@@ -600,12 +600,16 @@ fn ingame_frame(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Actio
     let fps = s.fps.filter(|_| corner != crate::builtin::settings::FpsCorner::Off);
     // With the overlay open there's a pointer, so the notice stays to be clicked.
     let shot = s.shot.filter(|(ok, at)| at.elapsed() < if active && *ok { SHOT_NOTICE_OPEN } else { SHOT_NOTICE });
-    let draw = active || app.overlay.any_pinned() || fps.is_some() || shot.is_some();
+    let saver = app.bigpicture.over_game.inside();
+    let draw = active || app.overlay.any_pinned() || fps.is_some() || shot.is_some() || saver;
     let mut close = false;
     let mut open_shots = false;
     s.run(ctx, draw, |ui| {
         close |= content(app, ui, &t, actions, active);
         open_shots = ingame_extras(ui, &t, corner, fps, shot, active);
+        if saver {
+            crate::bigpicture::over_game::in_game(app, ui);
+        }
     });
     if close {
         app.overlay.open = false;
@@ -736,6 +740,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
     if app.overlay.pressed.swap(false, Ordering::Relaxed) {
         app.overlay.toggle();
     }
+    crate::bigpicture::over_game::tick(app, ctx);
     let active = app.overlay.open;
     let ingame = app.overlay.ingame.is_some();
     // Pinned windows only float over the game, not over other apps.

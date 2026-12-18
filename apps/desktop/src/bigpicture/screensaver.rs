@@ -102,22 +102,36 @@ impl Screensaver {
             let wait = f64::from(app.prefs.bigpicture_saver_minutes.max(1)) * 60.0;
             let due = (now - self.last_input >= wait).then_some(app.prefs.bigpicture_saver);
             if let Some(kind) = start.or(due).filter(|k| *k != OFF) {
-                if app.prefs.bigpicture_saver_own {
-                    let side = ui.max_rect().height() / 1080.0 * SIDE * ui.ctx().pixels_per_point();
-                    self.read_own(app.prefs.bigpicture_saver_pictures.clone(), side);
-                }
-                self.start(app, actions, kind, now);
+                self.begin(app, ui, actions, kind);
             }
             return false;
         };
         let moved = self.moved(now, since, ui.input(|i| i.pointer.delta().length() > 2.0));
-        let screen = ui.max_rect();
-        ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
         if pressed || busy || !front || moved || touched(ui) {
+            ui.painter().rect_filled(ui.max_rect(), 0.0, Color32::BLACK);
             *self = Self { last_input: now, ..Default::default() };
             ui.ctx().request_repaint();
             return true;
         }
+        self.paint(app, ui, actions);
+        true
+    }
+
+    /// Start it in `ui`'s context, which then draws it with [`Self::paint`].
+    pub(crate) fn begin(&mut self, app: &mut SteamApp, ui: &Ui, actions: &mut Vec<Action>, kind: u8) {
+        if app.prefs.bigpicture_saver_own {
+            let side = ui.max_rect().height() / 1080.0 * SIDE * ui.ctx().pixels_per_point();
+            self.read_own(app.prefs.bigpicture_saver_pictures.clone(), side);
+        }
+        self.start(app, actions, kind, ui.input(|i| i.time));
+    }
+
+    /// Draw it over all of `ui`, once it was started there.
+    pub(crate) fn paint(&mut self, app: &mut SteamApp, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let now = ui.input(|i| i.time);
+        let since = self.since.unwrap_or(now);
+        let screen = ui.max_rect();
+        ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
         ui.ctx().set_cursor_icon(egui::CursorIcon::None);
         let fade = ((now - since) as f32).clamp(0.0, 1.0);
         // The slideshow's first picture fades in over the logo.
@@ -138,7 +152,6 @@ impl Screensaver {
         if self.kind == SLIDESHOW {
             self.slideshow(app, ui, actions, now);
         }
-        true
     }
 
     /// Whether a mouse move ends it. The hand that clicked "Show it now" may

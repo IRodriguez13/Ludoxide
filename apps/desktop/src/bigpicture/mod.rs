@@ -9,11 +9,13 @@
 
 mod chat;
 mod focus;
+mod idle;
 mod input;
 mod menu;
 mod paint;
 mod plugins;
 pub(crate) mod screens;
+pub(crate) mod over_game;
 pub(crate) mod screensaver;
 mod settings;
 
@@ -165,6 +167,8 @@ pub struct BigPicture {
     /// Plugin pages: the list, typing, a picked slider.
     plugins: plugins::PluginUi,
     saver: screensaver::Screensaver,
+    /// The screensaver over a game.
+    pub(crate) over_game: over_game::OverGame,
 }
 
 impl BigPicture {
