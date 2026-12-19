@@ -18,6 +18,8 @@ pub struct Menu {
     /// Quit was chosen while something downloads: ask first, here, so a
     /// controller can answer (the desktop dialog needs a mouse).
     confirm_quit: bool,
+    /// Showing the system power submenu (Sleep / Restart / Shut down).
+    power_menu: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -28,7 +30,7 @@ pub enum Outcome {
 
 impl Menu {
     pub fn new(now: f64) -> Self {
-        Self { focus: Focus::default(), opened: now, closing: None, dir: None, press: false, confirm_quit: false }
+        Self { focus: Focus::default(), opened: now, closing: None, dir: None, press: false, confirm_quit: false, power_menu: false }
     }
 
     pub fn input(&mut self, presses: &[(Press, bool)], now: f64) -> Outcome {
@@ -95,12 +97,23 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
 
     let (items, salt) = if m.confirm_quit {
         (vec![(icons::POWER, t!("Exit anyway"), true), (icons::X, t!("Cancel"), false)], "bp-menu-quit")
+    } else if m.power_menu {
+        (
+            vec![
+                (icons::SUN_HORIZON, t!("Sleep"), false),
+                (icons::REFRESH, t!("Restart"), false),
+                (icons::POWER, t!("Shut down"), true),
+                (icons::ARROW_LEFT, t!("Back"), false),
+            ],
+            "bp-menu-power",
+        )
     } else {
         let items = vec![
             (icons::DESKTOP, t!("Exit Big Picture"), false),
             (icons::GEAR, t!("Settings"), false),
+            (icons::POWER, t!("Power"), false),
             (icons::X, t!("Close menu"), false),
-            (icons::POWER, t!("Quit SteamInRust"), true),
+            (icons::SIGN_OUT, t!("Quit SteamInRust"), true),
         ];
         (items, "bp-menu")
     };
@@ -134,7 +147,7 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
         }
         y += row_h + 8.0 * s;
         // A line before the quit row.
-        if i == 2 && !m.confirm_quit {
+        if i == 3 && !m.confirm_quit && !m.power_menu {
             p.hline(r.x_range(), y + 4.0 * s, egui::Stroke::new(1.0, Color32::from_white_alpha(20)));
             y += 16.0 * s;
         }
@@ -145,23 +158,37 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
     let tip = if bp.device == super::input::Device::Pad { t!("Press Guide again to leave Big Picture") } else { t!("Press Home to leave Big Picture") };
     p.text(pos2(panel.left() + pad, panel.bottom() - 40.0 * s), Align2::LEFT_BOTTOM, tip, w::font(17.0 * s), t.text_faint);
 
-    match (m.confirm_quit, chosen) {
-        (true, Some(0)) => {
+    match (m.confirm_quit, m.power_menu, chosen) {
+        (true, _, Some(0)) => {
             f.app.exiting = true;
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        (true, Some(_)) => m.confirm_quit = false,
-        (_, Some(0)) => {
+        (true, _, Some(_)) => m.confirm_quit = false,
+        (_, true, Some(0)) => {
+            m.closing = Some(now);
+            crate::power::run(crate::power::Power::Sleep);
+        }
+        (_, true, Some(1)) => {
+            m.closing = Some(now);
+            crate::power::run(crate::power::Power::Restart);
+        }
+        (_, true, Some(2)) => {
+            m.closing = Some(now);
+            crate::power::run(crate::power::Power::ShutDown);
+        }
+        (_, true, Some(_)) => m.power_menu = false,
+        (_, _, Some(0)) => {
             bp.leave(ui.ctx());
             return;
         }
-        (_, Some(1)) => {
+        (_, _, Some(1)) => {
             bp.open(Page::Settings, now);
             m.closing = Some(now);
         }
-        (_, Some(2)) => m.closing = Some(now),
-        (_, Some(3)) if f.app.downloading() => m.confirm_quit = true,
-        (_, Some(3)) => {
+        (_, _, Some(2)) => m.power_menu = true,
+        (_, _, Some(3)) => m.closing = Some(now),
+        (_, _, Some(4)) if f.app.downloading() => m.confirm_quit = true,
+        (_, _, Some(4)) => {
             m.closing = Some(now);
             f.app.request_exit(ui.ctx());
         }

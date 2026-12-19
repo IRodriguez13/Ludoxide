@@ -1,6 +1,6 @@
 //! The engine loop: idle -> connect -> authenticate -> logon -> online -> idle.
 
-use crate::{Command, Error, Event, Link, Sink, launch, offline, pics, store};
+use crate::{Command, Error, Event, IdleStatus, Link, Sink, launch, offline, pics, store};
 use auth::{Device, Guard, PendingAuth};
 use model::{AppId, OwnedApp, Persona, PersonaState, Relationship, SteamId};
 use net::{Connection, Packet, emsg, eresult};
@@ -346,6 +346,9 @@ struct Online {
     friend_updates: std::collections::HashSet<AppId>,
     apps: HashMap<AppId, OwnedApp>,
     playing: Option<AppId>,
+    /// Idle farming: games reported as played without starting them.
+    idle: IdleFarm,
+
     /// Process ids of games we started.
     running: HashMap<AppId, u32>,
     cell_id: u32,
@@ -500,6 +503,7 @@ async fn online(
         friend_updates: Default::default(),
         apps: HashMap::new(),
         playing: None,
+        idle: Default::default(),
         running: HashMap::new(),
         cell_id: info.cell_id,
         download_cell: None,
@@ -634,6 +638,7 @@ async fn online(
 
     loop {
         let conn = st.conn.clone();
+        let idle_stop = st.idle.stop_at();
         tokio::select! {
             p = events.recv() => match p {
                 Some(p) => {
@@ -663,6 +668,11 @@ async fn online(
                 Some(Command::GoOffline) => {
                     st.want_online = false;
                     retry_at = None;
+                    // Farming needs Steam: it stops going into offline mode.
+                    if st.idle.active() {
+                        st.idle = IdleFarm::default();
+                        sink(Event::Idle(IdleStatus::default()));
+                    }
                     if st.link == Link::Online {
                         let _ = conn.send(emsg::CLIENT_LOG_OFF, &CMsgClientLogOff {});
                         let (tx, rx) = st.drop_connection(sink, true);
@@ -810,6 +820,45 @@ async fn online(
                         tokio::task::spawn_blocking(move || launch::kill_tree(pid));
                     }
                 }
+                Some(Command::IdleStart { app_ids, duration, pause_on_launch }) => {
+                    if st.link != Link::Online {
+                        sink(Event::Error("Farming needs a connection to Steam".into()));
+                    } else if app_ids.is_empty() {
+                        st.stop_idle(false, sink);
+                    } else {
+                        let mut farm = IdleFarm { duration, pause_on_launch, ..Default::default() };
+                        farm.start(app_ids);
+                        st.idle = farm;
+                        st.sync_idle_pause();
+                        let _ = st.send_played();
+                        sink(Event::Idle(st.idle.status()));
+                    }
+                }
+                Some(Command::IdleGames { app_ids }) => {
+                    if st.idle.active() {
+                        if app_ids.is_empty() {
+                            st.stop_idle(false, sink);
+                        } else {
+                            st.idle.set_games(app_ids);
+                            let _ = st.send_played();
+                            sink(Event::Idle(st.idle.status()));
+                        }
+                    }
+                }
+                Some(Command::IdleOptions { pause_on_launch, duration }) => {
+                    st.idle.pause_on_launch = pause_on_launch;
+                    st.idle.duration = duration;
+                    if st.idle.active() {
+                        st.sync_idle_pause();
+                        if st.idle.expired() {
+                            st.stop_idle(true, sink);
+                        } else {
+                            let _ = st.send_played();
+                            sink(Event::Idle(st.idle.status()));
+                        }
+                    }
+                }
+                Some(Command::IdleStop) => st.stop_idle(false, sink),
                 Some(Command::ForgetAccount { account }) => store::remove(&account),
                 Some(Command::SendMessage { to, text }) => st.send_message(to, text, sink),
                 Some(Command::InviteToLobby { app_id, lobby, friend }) => {
@@ -1589,7 +1638,12 @@ async fn online(
                 }
                 if st.playing == Some(app_id) {
                     st.playing = None;
-                    let _ = games_played(&conn, None);
+                    // Launching paused idle farming; carry on now the game closed.
+                    st.sync_idle_pause();
+                    let _ = st.send_played();
+                    if st.idle.active() {
+                        sink(Event::Idle(st.idle.status()));
+                    }
                 }
                 sink(Event::GameStopped { app_id });
             }
@@ -1607,6 +1661,11 @@ async fn online(
                 tokio::spawn(async move {
                     let _ = tx.send(reconnect(acc).await);
                 });
+            }
+            _ = sleep_until(idle_stop), if idle_stop.is_some() => {
+                if st.idle.expired() {
+                    st.stop_idle(true, sink);
+                }
             }
             Some(result) = rc_rx.recv() => {
                 connecting = false;
@@ -1704,22 +1763,167 @@ fn set_persona(conn: &Connection, s: PersonaState) -> Result<(), Error> {
 /// older `ClientGamesPlayed` (742) Steam marks you "In-Game" but shows no game.
 const CLIENT_GAMES_PLAYED_WITH_DATA_BLOB: u32 = 5410;
 
-fn games_played(conn: &Connection, app: Option<AppId>) -> Result<(), Error> {
+fn games_played(conn: &Connection, apps: &[AppId]) -> Result<(), Error> {
     conn.send(
         CLIENT_GAMES_PLAYED_WITH_DATA_BLOB,
         &CMsgClientGamesPlayed {
-            games_played: app
-                .map(|id| c_msg_client_games_played::GamePlayed {
+            games_played: apps
+                .iter()
+                .map(|&id| c_msg_client_games_played::GamePlayed {
                     game_id: Some(id as u64),
                     ..Default::default()
                 })
-                .into_iter()
                 .collect(),
             client_os_type: Some(OS_TYPE_WIN11),
             ..Default::default()
         },
     )?;
     Ok(())
+}
+
+/// Idle farming: the games reported as played without a process, with how
+/// long each has gone and the stop-after timer. Time only counts while
+/// running (not paused for a launched game).
+#[derive(Default)]
+struct IdleFarm {
+    games: Vec<IdleGame>,
+    /// Active seconds banked before the current run.
+    elapsed: u64,
+    /// When the current run's timing started (`None` while paused or empty).
+    since: Option<std::time::Instant>,
+    duration: Option<u64>,
+    pause_on_launch: bool,
+    /// The launched game that paused farming, while it runs.
+    paused_for: Option<AppId>,
+}
+
+struct IdleGame {
+    app_id: AppId,
+    /// Seconds banked before the current run.
+    seconds: u64,
+    /// When this game's current run started (`None` while paused).
+    since: Option<std::time::Instant>,
+}
+
+impl IdleFarm {
+    fn active(&self) -> bool {
+        !self.games.is_empty()
+    }
+
+    /// Bank the time since timing started without stopping it.
+    fn bank(&mut self, now: std::time::Instant) {
+        let Some(t) = self.since else { return };
+        self.elapsed += now.saturating_duration_since(t).as_secs();
+        self.since = Some(now);
+        for g in &mut self.games {
+            if let Some(gs) = g.since.replace(now) {
+                g.seconds += now.saturating_duration_since(gs).as_secs();
+            }
+        }
+    }
+
+    /// Start a fresh session: every game's timer is at 0.
+    fn start(&mut self, app_ids: Vec<AppId>) {
+        let now = std::time::Instant::now();
+        self.games.clear();
+        for id in app_ids {
+            if self.games.iter().any(|g| g.app_id == id) {
+                continue;
+            }
+            self.games.push(IdleGame { app_id: id, seconds: 0, since: Some(now) });
+        }
+        if !self.games.is_empty() {
+            self.elapsed = 0;
+            self.since = Some(now);
+            self.paused_for = None;
+        }
+    }
+
+    /// Swap the farmed games without resetting the ones that stay; new
+    /// ones start at 0.
+    fn set_games(&mut self, app_ids: Vec<AppId>) {
+        if app_ids.is_empty() {
+            self.games.clear();
+            return;
+        }
+        let now = std::time::Instant::now();
+        self.bank(now);
+        let old = std::mem::take(&mut self.games);
+        let running = self.since.is_some();
+        for id in app_ids {
+            if self.games.iter().any(|g| g.app_id == id) {
+                continue;
+            }
+            let seconds = old.iter().find(|g| g.app_id == id).map_or(0, |g| g.seconds);
+            self.games.push(IdleGame { app_id: id, seconds, since: running.then_some(now) });
+        }
+    }
+
+    /// Stop timing for a launched game (keeps the games and their seconds).
+    fn pause(&mut self, app_id: AppId) {
+        let now = std::time::Instant::now();
+        if let Some(t) = self.since.take() {
+            self.elapsed += now.saturating_duration_since(t).as_secs();
+            for g in &mut self.games {
+                if let Some(gs) = g.since.take() {
+                    g.seconds += now.saturating_duration_since(gs).as_secs();
+                }
+            }
+        }
+        self.paused_for = Some(app_id);
+    }
+
+    /// Carry on timing where it paused.
+    fn resume(&mut self) {
+        if self.games.is_empty() || self.paused_for.is_none() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        self.paused_for = None;
+        self.since = Some(now);
+        for g in &mut self.games {
+            g.since = Some(now);
+        }
+    }
+
+    fn elapsed_now(&self) -> u64 {
+        let now = std::time::Instant::now();
+        self.elapsed + self.since.map_or(0, |t| now.saturating_duration_since(t).as_secs())
+    }
+
+    /// The stop-after timer has run out (and timing is running).
+    fn expired(&self) -> bool {
+        self.since.is_some() && self.duration.is_some_and(|d| self.elapsed_now() >= d)
+    }
+
+    /// When the stop-after timer runs out, while timing is running.
+    fn stop_at(&self) -> Option<tokio::time::Instant> {
+        if self.since.is_none() {
+            return None;
+        }
+        let left = self.duration?.saturating_sub(self.elapsed_now());
+        Some(tokio::time::Instant::now() + Duration::from_secs(left))
+    }
+
+    fn status(&self) -> IdleStatus {
+        let now = std::time::Instant::now();
+        let extra = self.since.map_or(0, |t| now.saturating_duration_since(t).as_secs());
+        IdleStatus {
+            games: self
+                .games
+                .iter()
+                .map(|g| {
+                    let more = g.since.map_or(0, |t| now.saturating_duration_since(t).as_secs());
+                    (g.app_id, g.seconds + more)
+                })
+                .collect(),
+            elapsed: self.elapsed + extra,
+            duration: self.duration,
+            paused_for: self.paused_for,
+            pause_on_launch: self.pause_on_launch,
+            timed_out: false,
+        }
+    }
 }
 
 fn is_individual(id: SteamId) -> bool {
@@ -3153,13 +3357,19 @@ impl Online {
         self.running.insert(app_id, child.id());
         self.launched_dirs.insert(app_id, dir.to_path_buf());
         self.playing = Some(app_id);
+        self.sync_idle_pause();
         if self.link == Link::Online {
-            let _ = games_played(&self.conn, Some(app_id));
+            if let Err(e) = self.send_played() {
+                tracing::warn!("couldn't report the game being played: {e}");
+            }
         } else {
             // Steam won't see this; keep the time here.
             self.unconnected_play.insert(app_id, (unix_now(), self.link == Link::Offline));
         }
         sink(Event::GameStarted { app_id });
+        if self.idle.active() {
+            sink(Event::Idle(self.idle.status()));
+        }
         let tx = exit_tx.clone();
         let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
@@ -3627,13 +3837,66 @@ impl Online {
         self.send_offline_lists(sink);
     }
 
+    /// The games Steam should show us playing now: the game we launched
+    /// and the idle-farmed ones (unless a launch paused them).
+    fn played_ids(&self) -> Vec<AppId> {
+        let mut ids = Vec::new();
+        if let Some(app) = self.playing {
+            ids.push(app);
+        }
+        if self.idle.paused_for.is_none() {
+            for g in &self.idle.games {
+                if !ids.contains(&g.app_id) {
+                    ids.push(g.app_id);
+                }
+            }
+        }
+        ids
+    }
+
+    /// Tell Steam what we're playing now.
+    fn send_played(&self) -> Result<(), Error> {
+        games_played(&self.conn, &self.played_ids())
+    }
+
+    /// Pause farming while a launched game runs ("Pause when I launch a
+    /// game"), or carry on when it closes or the option is off.
+    fn sync_idle_pause(&mut self) {
+        if !self.idle.active() {
+            return;
+        }
+        match self.playing {
+            Some(app) if self.idle.pause_on_launch => {
+                if self.idle.paused_for != Some(app) {
+                    self.idle.pause(app);
+                }
+            }
+            _ => {
+                if self.idle.paused_for.is_some() {
+                    self.idle.resume();
+                }
+            }
+        }
+    }
+
+    /// Stop idle farming (a launched game stays playing).
+    fn stop_idle(&mut self, timed_out: bool, sink: &Sink) {
+        if !self.idle.active() {
+            return;
+        }
+        self.idle = IdleFarm::default();
+        let _ = self.send_played();
+        sink(Event::Idle(IdleStatus { timed_out, ..Default::default() }));
+    }
+
     /// What a fresh connection needs: our status, the game we're in, level
     /// and notifications. Steam sends licenses, friends and personas itself.
     fn connected(&self, sink: &Sink) {
         self.voice.set_connection(self.conn.clone(), self.me);
         let _ = set_persona(&self.conn, self.persona_state);
-        if let Some(app) = self.playing {
-            let _ = games_played(&self.conn, Some(app));
+        let played = self.played_ids();
+        if !played.is_empty() {
+            let _ = games_played(&self.conn, &played);
         }
         let (conn, sink2) = (self.conn.clone(), sink.clone());
         tokio::spawn(async move {

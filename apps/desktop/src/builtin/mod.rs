@@ -10,6 +10,7 @@ pub mod chat;
 pub(crate) mod downloads;
 mod gallery;
 pub mod hub;
+mod idle;
 pub(crate) mod inventory;
 pub mod library;
 pub(crate) mod plugins;
@@ -41,6 +42,7 @@ pub fn registry(rt: tokio::runtime::Handle, ctx: egui::Context, flags: settings:
     r.register(support::Support::default());
     r.register(screenshots::Screenshots::default());
     r.register(plugins::Plugins::new(rt.clone(), ctx.clone()));
+    r.register(idle::Idle::default());
     r.register(settings::Settings::new(flags));
     // The design gallery, only when asked for (`--page=gallery`).
     if std::env::args().any(|a| a == "--page=gallery") {

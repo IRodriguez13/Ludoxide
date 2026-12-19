@@ -1,5 +1,5 @@
 //! Putting the PC to sleep, restarting it and shutting it down, from the
-//! overlay's Power window (Windows only for now).
+//! overlay's Power window and Big Picture's menu (Windows and macOS).
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Power {
@@ -8,7 +8,7 @@ pub enum Power {
     ShutDown,
 }
 
-/// Do it, like the Start menu would: programs get to save and may object.
+/// Do it, like the OS power menu would: programs get to save and may object.
 #[cfg(windows)]
 pub fn run(what: Power) {
     use std::os::windows::process::CommandExt;
@@ -36,5 +36,18 @@ pub fn run(what: Power) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn run(what: Power) {
+    let action = match what {
+        Power::Sleep => "sleep",
+        Power::Restart => "restart",
+        Power::ShutDown => "shut down",
+    };
+    let script = format!("tell application \"System Events\" to {action}");
+    if let Err(e) = std::process::Command::new("osascript").args(["-e", &script]).spawn() {
+        tracing::warn!("couldn't run macOS power action ({action}): {e}");
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn run(_: Power) {}

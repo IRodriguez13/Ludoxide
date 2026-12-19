@@ -39,6 +39,8 @@ struct View {
     stop: bool,
     /// "Choose" was clicked: show the main window, where a question waits.
     show_main: bool,
+    /// "Report issue" was clicked on a failed launch.
+    report: Option<String>,
 }
 
 #[derive(Clone)]
@@ -121,7 +123,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
         Stage::Running(_) => ShownStage::Running,
         Stage::Failed(e) => ShownStage::Failed(e.clone()),
     };
-    let (close, stop, show_main) = {
+    let (close, stop, show_main, report) = {
         let mut v = VIEW.lock().unwrap();
         if v.app_id != app_id {
             *v = View::default();
@@ -130,8 +132,14 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
         v.name = name.clone();
         v.stage = Some(stage);
         v.theme = app.prefs.theme.clone();
-        (std::mem::take(&mut v.close), std::mem::take(&mut v.stop), std::mem::take(&mut v.show_main))
+        (std::mem::take(&mut v.close), std::mem::take(&mut v.stop), std::mem::take(&mut v.show_main), v.report.take())
     };
+    if let Some(err) = report {
+        app.show_window(ctx);
+        app.open_report(format!("Failed to launch {name} ({app_id}): {err}"));
+        app.launch_popup = None;
+        return;
+    }
     if show_main {
         app.show_window(ctx);
     }
@@ -158,7 +166,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
         let mut v = view.lock().unwrap();
         let t = v.theme.clone();
         let (app_id, name, stage) = (v.app_id, v.name.clone(), v.stage.clone());
-        let (mut close, mut stop, mut show_main) = (false, false, false);
+        let (mut close, mut stop, mut show_main, mut report) = (false, false, false, None);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.chrome).stroke(Stroke::new(1.0, t.border)).inner_margin(Margin::same(18)))
             .show(ui, |ui| {
@@ -193,6 +201,11 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
                         if w::button(ui, &t, None, t!("Close"), w::Kind::Ghost, w::Size::Sm).clicked() {
                             close = true;
                         }
+                        if let Some(ShownStage::Failed(err)) = &stage {
+                            if w::button(ui, &t, Some(icons::WARNING), t!("Report issue"), w::Kind::Secondary, w::Size::Sm).clicked() {
+                                report = Some(err.clone());
+                            }
+                        }
                         if matches!(stage, Some(ShownStage::Waiting)) && w::button(ui, &t, Some(icons::CLOUD_CHECK), t!("Choose"), w::Kind::Primary, w::Size::Sm).clicked() {
                             show_main = true;
                         }
@@ -207,6 +220,9 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
         v.close |= close;
         v.stop |= stop;
         v.show_main |= show_main;
+        if report.is_some() {
+            v.report = report;
+        }
         let _ = Color32::TRANSPARENT;
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
     });

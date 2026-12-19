@@ -510,6 +510,25 @@ fn game(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: AppId) ->
         }
         x = r.right() + 20.0 * s;
     }
+    if installed.is_some() {
+        let choices = f.app.state.apps.as_ref().and_then(|a| a.get(&id)).map(crate::builtin::library::Library::launch_options).unwrap_or_default();
+        if choices.len() > 1 {
+            let current_idx = with_library(f.app, f.actions, |lib, _| lib.launch_index(id)).flatten();
+            let current_label = current_idx
+                .and_then(|idx| choices.iter().find(|(i, _)| *i == idx).map(|(_, l)| l.clone()))
+                .unwrap_or_else(|| t!("Default").to_string());
+            let (r, hit) = button(bp, ui, f, Id::unique(("bp-game-launch-opt", id)), pos2(x, y), 0.0, Some(icons::SLIDERS), &current_label, Kind::Secondary, None);
+            if hit.activated {
+                let next = match current_idx.and_then(|idx| choices.iter().position(|(i, _)| *i == idx)) {
+                    None => Some(choices[0].0),
+                    Some(pos) if pos + 1 < choices.len() => Some(choices[pos + 1].0),
+                    Some(_) => None,
+                };
+                with_library(f.app, f.actions, |lib, _| lib.set_launch_index(id, next));
+            }
+            x = r.right() + 20.0 * s;
+        }
+    }
     if let MainAction::Busy { verifying, .. } = action {
         let (_, hit) = button(bp, ui, f, Id::unique(("bp-game-cancel", id)), pos2(x, y), 0.0, Some(icons::X), t!("Cancel"), Kind::Secondary, None);
         if hit.activated {

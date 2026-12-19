@@ -348,6 +348,21 @@ impl Library {
 
     fn tab_general(&mut self, ui: &mut Ui, t: &Theme, app: AppId, owned: Option<&OwnedApp>) {
         let s = self.settings_mut(app);
+        let launch_choices = owned.map(Self::launch_options).unwrap_or_default();
+        if launch_choices.len() > 1 {
+            section(ui, t, t!("Selected launch option"), t!("Choose which game launch configuration to use."), |ui| {
+                let current = s
+                    .launch_index
+                    .and_then(|idx| launch_choices.iter().find(|(i, _)| *i == idx).map(|(_, l)| l.clone()))
+                    .unwrap_or_else(|| t!("Default").to_string());
+                egui::ComboBox::from_id_salt(("game-launch-opt", app)).selected_text(current).width(ui.available_width().min(360.0)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.launch_index, None, t!("Default"));
+                    for (idx, label) in &launch_choices {
+                        ui.selectable_value(&mut s.launch_index, Some(*idx), label);
+                    }
+                });
+            });
+        }
         section(ui, t, t!("Launch options"), t!("Extra arguments added when the game starts."), |ui| {
             ui.add(egui::TextEdit::singleline(&mut s.args).hint_text("-novid -fullscreen").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0))).with_edit_menu();
         });

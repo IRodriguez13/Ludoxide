@@ -211,6 +211,15 @@ pub struct Toast {
     pub title: String,
     pub body: String,
     pub until: f64,
+    /// When set, the toast shows a "Report issue" button that opens the
+    /// diagnostic preview modal for this error.
+    pub report_error: Option<String>,
+}
+
+pub struct ReportDialog {
+    pub error: String,
+    pub note: String,
+    pub logs: String,
 }
 
 pub struct SteamApp {
@@ -224,6 +233,7 @@ pub struct SteamApp {
     pub saved: Vec<SavedAccount>,
     pub login: crate::login::LoginForm,
     pub toasts: Vec<Toast>,
+    pub report_dialog: Option<ReportDialog>,
     pub friend_filter: String,
     /// `--friends=<what>`: what to open in the friends window once signed in.
     pub pending_friends: Option<String>,
@@ -420,6 +430,7 @@ impl SteamApp {
             saved,
             login: Default::default(),
             toasts: Vec::new(),
+            report_dialog: None,
             friend_filter: String::new(),
             pending_friends: None,
             friend_dialog: None,
@@ -515,11 +526,33 @@ impl SteamApp {
             }
             app.overlay.open = true;
         }
+        if !demo {
+            if let Some(crash) = crate::diagnostics::take_last_crash() {
+                app.toasts.push(Toast {
+                    title: i18n::t!("SteamInRust closed unexpectedly").into(),
+                    body: i18n::t!("Send a bug report with the scrubbed crash log?").into(),
+                    until: 60.0,
+                    report_error: Some(crash),
+                });
+            }
+        }
         app
     }
 
     pub fn toast(&mut self, now: f64, title: impl Into<String>, body: impl Into<String>) {
-        self.toasts.push(Toast { title: title.into(), body: body.into(), until: now + 5.0 });
+        self.toasts.push(Toast { title: title.into(), body: body.into(), until: now + 5.0, report_error: None });
+    }
+
+    pub fn toast_error(&mut self, now: f64, title: impl Into<String>, body: impl Into<String>, raw_error: String) {
+        self.toasts.push(Toast { title: title.into(), body: body.into(), until: now + 10.0, report_error: Some(raw_error) });
+    }
+
+    pub fn open_report(&mut self, error: String) {
+        self.report_dialog = Some(ReportDialog {
+            error,
+            note: String::new(),
+            logs: crate::diagnostics::recent_logs(),
+        });
     }
 
     fn drain_events(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
@@ -618,7 +651,7 @@ impl SteamApp {
                 Event::Error(msg) => {
                     match self.launch_popup.as_mut().filter(|p| matches!(p.stage, crate::launch_popup::Stage::Launching)) {
                         Some(p) => p.stage = crate::launch_popup::Stage::Failed(msg.clone()),
-                        None => self.toast(now, i18n::t!("Something went wrong"), i18n::tr_dyn(msg)),
+                        None => self.toast_error(now, i18n::t!("Something went wrong"), i18n::tr_dyn(msg), msg.clone()),
                     }
                 }
                 Event::KeyActivated(r) => {
@@ -1542,6 +1575,7 @@ impl eframe::App for SteamApp {
 
         self.apply_actions(&ctx, actions);
         crate::shell::toasts(self, &ctx);
+        crate::shell::report_dialog(self, &ctx);
         if !(signed_in && self.bigpicture.active) {
             if signed_in {
                 crate::chrome::resize_handles(&ctx);

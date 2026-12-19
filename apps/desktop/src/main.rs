@@ -6,6 +6,7 @@ mod bigpicture;
 mod builtin;
 mod chrome;
 mod demo;
+mod diagnostics;
 mod dock;
 mod friends_window;
 mod image_cache;
@@ -61,19 +62,24 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    use tracing_subscriber::prelude::*;
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,eframe=warn,egui_glow=warn".into());
     // STEAMINRUST_LOG_FILE: the log goes to that file too (an app opened
     // from Finder or the Dock has no console to print to).
     let file = std::env::var_os("STEAMINRUST_LOG_FILE").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+    let reg = tracing_subscriber::registry().with(diagnostics::RingLayer).with(filter());
     match file {
-        Some(f) => tracing_subscriber::fmt().with_env_filter(filter()).with_ansi(false).with_writer(std::sync::Mutex::new(f)).init(),
-        None => tracing_subscriber::fmt().with_env_filter(filter()).init(),
+        Some(f) => reg.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(f))).init(),
+        None => reg.with(tracing_subscriber::fmt::layer()).init(),
     }
     // A crash leaves its reason in the log too (an app started from Finder
-    // has no console for the panic message).
+    // has no console for the panic message), and saves a marker for the next
+    // launch to offer a bug report.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        tracing::error!("panic: {info}");
+        let msg = format!("panic: {info}");
+        tracing::error!("{msg}");
+        diagnostics::record_panic(&msg);
         default_hook(info);
     }));
 

@@ -1317,6 +1317,7 @@ pub fn toasts(app: &mut SteamApp, ctx: &egui::Context) {
     }
     let t = &app.prefs.theme;
     let above = if t.layout.status_bar { t.layout.status_bar_height + 14.0 } else { 20.0 };
+    let mut open_report: Option<String> = None;
     egui::Area::new(egui::Id::unique("toasts"))
         .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -above))
         .order(egui::Order::Foreground)
@@ -1329,6 +1330,12 @@ pub fn toasts(app: &mut SteamApp, ctx: &egui::Context) {
                         if !toast.body.is_empty() {
                             ui.add(egui::Label::new(w::text(&toast.body, sz(&t, 13.0), t.text_dim)).wrap());
                         }
+                        if let Some(err) = &toast.report_error {
+                            ui.add_space(6.0);
+                            if w::button(ui, t, Some(icons::WARNING), t!("Report issue"), w::Kind::Secondary, w::Size::Sm).clicked() {
+                                open_report = Some(err.clone());
+                            }
+                        }
                     });
                 // Accent bar inside the card, sized to it once the text is laid out.
                 let r = card.response.rect;
@@ -1340,7 +1347,104 @@ pub fn toasts(app: &mut SteamApp, ctx: &egui::Context) {
                 ui.add_space(8.0);
             }
         });
+    if let Some(err) = open_report {
+        app.open_report(err);
+    }
     ctx.request_repaint_after(std::time::Duration::from_millis(200));
+}
+
+/// Modal previewing a scrubbed diagnostic report before opening a pre-filled
+/// GitHub issue or saving the log to disk.
+pub fn report_dialog(app: &mut SteamApp, ctx: &egui::Context) {
+    let Some(mut dlg) = app.report_dialog.take() else { return };
+    let t = app.prefs.theme.clone();
+    let mut close = false;
+    let mut toast_saved: Option<String> = None;
+    let width = (ctx.content_rect().width() - 64.0).clamp(320.0, 620.0);
+
+    egui::Area::new(egui::Id::unique("report_backdrop"))
+        .fixed_pos(ctx.content_rect().min)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let screen = ctx.content_rect();
+            ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
+            let _ = ui.allocate_rect(screen, egui::Sense::click());
+        });
+
+    egui::Window::new(t!("Report an issue"))
+        .id(egui::Id::unique("report_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .fixed_size(vec2(width, 460.0))
+        .frame(w::card(&t))
+        .show(ctx, |ui| {
+            ui.label(w::body_s(&t, t!("Review what will be shared. Tokens, SteamIDs, and your home path are removed automatically."), t.text_dim));
+            ui.add_space(t.spacing.sm);
+            ui.label(w::text_semibold(t!("What happened? (optional)"), t.typography.body_s.size, t.text));
+            ui.add_space(4.0);
+            ui.add(
+                egui::TextEdit::multiline(&mut dlg.note)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(2)
+                    .hint_text(t!("Steps to reproduce or extra context…")),
+            );
+            ui.add_space(t.spacing.sm);
+            let preview = crate::diagnostics::report_markdown(&dlg.error, &dlg.note, &dlg.logs);
+            ui.label(w::text_semibold(t!("Preview"), t.typography.body_s.size, t.text));
+            ui.add_space(4.0);
+            egui::Frame::new()
+                .fill(t.raised)
+                .corner_radius(t.corner_small())
+                .stroke(egui::Stroke::new(1.0, t.border))
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("report_preview").max_height(210.0).show(ui, |ui| {
+                        let mut text = preview.clone();
+                        ui.add(
+                            egui::TextEdit::multiline(&mut text)
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .interactive(true),
+                        );
+                    });
+                });
+            ui.add_space(t.spacing.md);
+            ui.horizontal(|ui| {
+                if w::button(ui, &t, Some(icons::EXTERNAL), t!("Open GitHub issue"), w::Kind::Primary, w::Size::Md).clicked() {
+                    ctx.copy_text(preview.clone());
+                    let short_err = dlg.error.lines().next().unwrap_or("Error").chars().take(72).collect::<String>();
+                    let title = format!("[Bug] {short_err}");
+                    let url = crate::diagnostics::github_issue_url(&title, &preview);
+                    crate::links::open_http(&url);
+                    toast_saved = Some(t!("Report copied to clipboard and opened in browser").to_string());
+                    close = true;
+                }
+                if w::button(ui, &t, Some(icons::DOWNLOAD), t!("Save log…"), w::Kind::Secondary, w::Size::Md).clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("steaminrust-report.md")
+                        .save_file()
+                    {
+                        if std::fs::write(&path, &preview).is_ok() {
+                            toast_saved = Some(t!("Saved report to file").to_string());
+                        }
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if w::button(ui, &t, None, t!("Close"), w::Kind::Ghost, w::Size::Md).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+
+    if let Some(msg) = toast_saved {
+        let now = ctx.input(|i| i.time);
+        app.toast(now, t!("Report an issue"), msg);
+    }
+    if !close {
+        app.report_dialog = Some(dlg);
+    }
 }
 
 /// Dialogs opened from a friend's menu.

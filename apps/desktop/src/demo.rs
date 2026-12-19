@@ -291,8 +291,24 @@ fn inventory(me: u64, now: u64) -> Vec<Event> {
         }])),
         Event::PlayerGames {
             steam_id: me,
-            result: Ok(vec![model::PlayerGame { app_id: 1145360, name: "Hades".into(), playtime_minutes: 2_710, playtime_2weeks: 185, last_played: Some(now - 3600), icon: None }]),
+            result: Ok(vec![
+                model::PlayerGame { app_id: 440, name: "Team Fortress 2".into(), playtime_minutes: 72_240, playtime_2weeks: 372, last_played: Some(now - 7200), icon: None },
+                model::PlayerGame { app_id: 570, name: "Dota 2".into(), playtime_minutes: 52_320, playtime_2weeks: 0, last_played: Some(now - 86_400 * 18), icon: None },
+                model::PlayerGame { app_id: 413150, name: "Stardew Valley".into(), playtime_minutes: 2_550, playtime_2weeks: 852, last_played: Some(now - 1800), icon: None },
+                model::PlayerGame { app_id: 1145360, name: "Hades".into(), playtime_minutes: 2_710, playtime_2weeks: 185, last_played: Some(now - 3600), icon: None },
+                model::PlayerGame { app_id: 730, name: "Counter-Strike 2".into(), playtime_minutes: 18_660, playtime_2weeks: 186, last_played: Some(now - 5400), icon: None },
+                model::PlayerGame { app_id: 292030, name: "The Witcher 3: Wild Hunt".into(), playtime_minutes: 3_840, playtime_2weeks: 0, last_played: Some(now - 86_400 * 40), icon: None },
+                model::PlayerGame { app_id: 620, name: "Portal 2".into(), playtime_minutes: 384, playtime_2weeks: 0, last_played: Some(now - 86_400 * 90), icon: None },
+            ]),
         },
+        Event::Idle(client::IdleStatus {
+            games: vec![(440, 6_137), (413150, 6_137), (1145360, 6_137), (730, 1_450)],
+            elapsed: 6_137,
+            duration: Some(4 * 3600),
+            paused_for: None,
+            pause_on_launch: true,
+            timed_out: false,
+        }),
         Event::Achievements {
             app_id: 1145360,
             result: Ok([

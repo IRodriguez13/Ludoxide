@@ -98,6 +98,18 @@ pub enum Command {
     CloudSync { app_id: AppId, install_dir: PathBuf, mode: cloud::Mode, keep_local: Vec<String>, keep_cloud: Vec<String>, then_launch: Option<LaunchArgs> },
     /// Close a running game (and the processes it started).
     StopGame { app_id: AppId },
+    /// Farm hours in these games without launching them: Steam is told
+    /// they're being played. Starts a fresh session (timers at 0),
+    /// replacing any running one; empty stops it. `duration` stops it after
+    /// that many seconds of active farming.
+    IdleStart { app_ids: Vec<AppId>, duration: Option<u64>, pause_on_launch: bool },
+    /// Change the games farmed while idle farming (timers of games that stay
+    /// keep going, new ones start at 0). Empty stops it.
+    IdleGames { app_ids: Vec<AppId> },
+    /// Change idle farming's options while it runs.
+    IdleOptions { pause_on_launch: bool, duration: Option<u64> },
+    /// Stop idle farming.
+    IdleStop,
     /// For developers: let a game started by hand (a debugger, a test probe)
     /// use this session's Steam features. Answered with
     /// [`Event::GameAttached`]; nothing is reported to Steam as played.
@@ -384,6 +396,10 @@ impl std::fmt::Debug for Command {
             Command::CloudSettings { steam_root, disabled } => f.debug_struct("CloudSettings").field("steam_root", steam_root).field("disabled", disabled).finish(),
             Command::CloudSync { app_id, install_dir, mode, keep_local, keep_cloud, then_launch } => f.debug_struct("CloudSync").field("app_id", app_id).field("install_dir", install_dir).field("mode", mode).field("keep_local", keep_local).field("keep_cloud", keep_cloud).field("then_launch", then_launch).finish(),
             Command::StopGame { app_id } => f.debug_struct("StopGame").field("app_id", app_id).finish(),
+            Command::IdleStart { app_ids, duration, pause_on_launch } => f.debug_struct("IdleStart").field("app_ids", app_ids).field("duration", duration).field("pause_on_launch", pause_on_launch).finish(),
+            Command::IdleGames { app_ids } => f.debug_struct("IdleGames").field("app_ids", app_ids).finish(),
+            Command::IdleOptions { pause_on_launch, duration } => f.debug_struct("IdleOptions").field("pause_on_launch", pause_on_launch).field("duration", duration).finish(),
+            Command::IdleStop => f.write_str("IdleStop"),
             Command::AttachGame { app_id, install_dir } => f.debug_struct("AttachGame").field("app_id", app_id).field("install_dir", install_dir).finish(),
             Command::JoinRunningGame { app_id, friend, connect } => f.debug_struct("JoinRunningGame").field("app_id", app_id).field("friend", friend).field("connect", connect).finish(),
             Command::SendMessage { to, text } => f.debug_struct("SendMessage").field("to", to).field("text", text).finish(),
@@ -516,6 +532,27 @@ impl std::fmt::Debug for Command {
     }
 }
 
+/// Idle farming: games reported as played without starting them. Seconds
+/// are how long each game has been farmed in this session (paused time
+/// doesn't count); `elapsed` is the active time since it started.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IdleStatus {
+    pub games: Vec<(AppId, u64)>,
+    pub elapsed: u64,
+    pub duration: Option<u64>,
+    pub paused_for: Option<AppId>,
+    pub pause_on_launch: bool,
+    /// The stop-after timer ended the session (only on that event).
+    pub timed_out: bool,
+}
+
+impl IdleStatus {
+    /// Farming at least one game (possibly paused for a launched one).
+    pub fn active(&self) -> bool {
+        !self.games.is_empty()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     Connecting,
@@ -568,6 +605,9 @@ pub enum Event {
     /// wasn't started because of conflicts (its launch arguments).
     CloudReport { report: model::CloudReport, held_launch: Option<LaunchArgs> },
     GameStopped { app_id: AppId },
+    /// Idle farming state (full status): which games are farmed without
+    /// launching them and how long each has gone, or that it stopped.
+    Idle(IdleStatus),
     /// The running game entered (`Some`) or left a matchmaking lobby, so
     /// friends can be invited to it.
     GameLobby { app_id: AppId, lobby: Option<u64> },

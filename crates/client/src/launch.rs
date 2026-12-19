@@ -419,16 +419,35 @@ fn path_with_dll_dir(dir: &Path, old: Option<&std::ffi::OsStr>) -> Option<std::f
 pub struct LaunchArgs {
     pub user: String,
     pub connect: String,
+    /// Optional index into `OwnedApp::launch` chosen by the player.
+    #[serde(default)]
+    pub launch_index: Option<usize>,
 }
 
 impl LaunchArgs {
     pub fn user(user: impl Into<String>) -> Self {
-        Self { user: user.into(), connect: String::new() }
+        Self { user: user.into(), connect: String::new(), launch_index: None }
+    }
+
+    pub fn user_with_option(user: impl Into<String>, launch_index: Option<usize>) -> Self {
+        Self { user: user.into(), connect: String::new(), launch_index }
     }
 
     pub fn connect(connect: impl Into<String>) -> Self {
-        Self { user: String::new(), connect: connect.into() }
+        Self { user: String::new(), connect: connect.into(), launch_index: None }
     }
+}
+
+/// Pick the launch option at `preferred` if valid and matching the OS filter,
+/// otherwise fall back to the first matching option.
+fn pick_launch_option<'a>(app: &'a OwnedApp, preferred: Option<usize>, windows_compat: bool) -> Option<&'a model::LaunchOption> {
+    let matches = |o: &model::LaunchOption| {
+        !o.executable.is_empty() && if windows_compat { o.runs_on("windows") } else { o.runs_on_this_os() }
+    };
+    preferred
+        .and_then(|i| app.launch.get(i))
+        .filter(|o| matches(o))
+        .or_else(|| app.launch.iter().find(|o| matches(o)))
 }
 
 /// Validate untrusted remote `connect` arguments fail-closed before launching.
@@ -438,14 +457,14 @@ pub fn safe_connect_args(connect: &str) -> Result<Vec<String>, String> {
 
 pub fn spawn(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs) -> Result<Child, String> {
     let connect = safe_connect_args(&args.connect)?;
-    command(app, install_dir, &args.user, &connect)?.spawn().map_err(|e| format!("could not start {}: {e}", app.name))
+    command(app, install_dir, &args.user, &connect, args.launch_index)?.spawn().map_err(|e| format!("could not start {}: {e}", app.name))
 }
 
 /// Start a game with our steamclient: environment like a Steam launch, plus
 /// the pipe and token for the DLL. The registry swap must be in place.
 pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs, ipc_env: &str, account: &str) -> Result<Child, String> {
     let connect = safe_connect_args(&args.connect)?;
-    let mut cmd = command(app, install_dir, &args.user, &connect)?;
+    let mut cmd = command(app, install_dir, &args.user, &connect, args.launch_index)?;
     // Some games (Monster Hunter Wilds, #179) load `steamclient64.dll` by bare
     // name instead of reading the registry path. Put our DLL's folder first on
     // the game's PATH, as it can find Valve's under the official client.
@@ -459,6 +478,14 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
         }
     }
     let id = app.app_id.to_string();
+    // Always capture steamclient DLL diagnostics unless the user overrode the path.
+    if std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG").is_none() {
+        if let Some(dirs) = directories::ProjectDirs::from("", "", "SteamInRust") {
+            let log_dir = dirs.data_local_dir();
+            let _ = std::fs::create_dir_all(log_dir);
+            cmd.env("STEAMINRUST_STEAMCLIENT_LOG", log_dir.join("steamclient.log"));
+        }
+    }
     cmd.env(crate::ipc::protocol::ENV_IPC, ipc_env)
         .env("SteamOverlayGameId", &id)
         .env("SteamClientLaunch", "1")
@@ -502,10 +529,7 @@ pub fn compat_runner(app: &OwnedApp) -> Result<(crate::compat::Runner, PathBuf),
 pub fn spawn_compat(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs, how: &CompatLaunch) -> Result<Child, String> {
     use crate::compat::{self, windows_path};
     let connect = safe_connect_args(&args.connect)?;
-    let opt = app
-        .launch
-        .iter()
-        .find(|o| o.runs_on("windows") && !o.executable.is_empty())
+    let opt = pick_launch_option(app, args.launch_index, true)
         .ok_or_else(|| format!("{} has no Windows launch option", app.name))?;
     let (runner, prefix) = compat_runner(app)?;
     let exe = install_dir.join(normalize(&opt.executable));
@@ -565,11 +589,8 @@ fn quote_args(args: &[String]) -> String {
         .join(" ")
 }
 
-fn command(app: &OwnedApp, install_dir: &Path, extra_args: &str, connect: &[String]) -> Result<Command, String> {
-    let opt = app
-        .launch
-        .iter()
-        .find(|o| o.runs_on_this_os() && !o.executable.is_empty())
+fn command(app: &OwnedApp, install_dir: &Path, extra_args: &str, connect: &[String], launch_index: Option<usize>) -> Result<Command, String> {
+    let opt = pick_launch_option(app, launch_index, false)
         .ok_or_else(|| format!("{} has no launch option for this OS", app.name))?;
 
     let target = install_dir.join(normalize(&opt.executable));
@@ -2023,13 +2044,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sir-cmd-{}", std::process::id()));
         let app_obj = app(vec![], "game.exe");
         let connect = safe_connect_args("+connect 192.168.1.10:27015").unwrap();
-        let cmd = command(&app_obj, &dir, "-novid \"-scale 2\"", &connect).unwrap();
+        let cmd = command(&app_obj, &dir, "-novid \"-scale 2\"", &connect, None).unwrap();
         let argv: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
         assert_eq!(argv, ["-novid", "-scale 2", "+connect", "192.168.1.10:27015"]);
 
         let malicious = LaunchArgs {
             user: "-novid".into(),
             connect: "+connect 1.2.3.4:27015 --renderer-cmd-prefix=calc".into(),
+            launch_index: None,
         };
         assert!(spawn(&app_obj, &dir, &malicious).is_err());
     }

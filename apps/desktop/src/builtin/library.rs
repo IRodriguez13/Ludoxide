@@ -35,6 +35,8 @@ use ui::{Theme, icons, widgets as w};
 struct GameSettings {
     /// Extra launch arguments.
     args: String,
+    /// Optional index into `OwnedApp::launch` selected by the player.
+    launch_index: Option<usize>,
     /// DLC the user turned off.
     disabled_dlc: BTreeSet<AppId>,
     /// DLC the user turned on after installing (added on the next update).
@@ -1714,8 +1716,37 @@ impl Library {
 
     /// Start an installed game with its saved launch options.
     fn launch_game(&mut self, ctx: &mut Ctx, id: AppId, install_dir: std::path::PathBuf) {
-        let args = client::LaunchArgs::user(self.games.get(&id).map(|s| s.args.clone()).unwrap_or_default());
+        let (user, launch_index) = self.games.get(&id).map(|s| (s.args.clone(), s.launch_index)).unwrap_or_default();
+        let args = client::LaunchArgs::user_with_option(user, launch_index);
         ctx.send(Command::Launch { app_id: id, install_dir, args });
+    }
+
+    /// Launch options matching this OS (including Windows ones on macOS Steam Play).
+    pub(crate) fn launch_options(owned: &model::OwnedApp) -> Vec<(usize, String)> {
+        owned
+            .launch
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.executable.is_empty() && (l.runs_on_this_os() || (cfg!(target_os = "macos") && l.runs_on("windows"))))
+            .map(|(i, l)| {
+                let label = if !l.description.trim().is_empty() {
+                    l.description.trim().to_string()
+                } else if !l.arguments.trim().is_empty() {
+                    format!("{} {}", l.executable, l.arguments.trim())
+                } else {
+                    l.executable.clone()
+                };
+                (i, label)
+            })
+            .collect()
+    }
+
+    pub(crate) fn launch_index(&self, id: AppId) -> Option<usize> {
+        self.games.get(&id).and_then(|s| s.launch_index)
+    }
+
+    pub(crate) fn set_launch_index(&mut self, id: AppId, index: Option<usize>) {
+        self.games.entry(id).or_default().launch_index = index;
     }
 
     /// Recent news posts (last 45 days) from these games, newest first, as
