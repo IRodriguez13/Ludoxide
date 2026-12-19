@@ -3519,3 +3519,5 @@
 
 "Choose which game launch configuration to use." = "选择要使用的游戏启动配置。"
 "Selected launch option" = "已选启动项"
+
+"{name}: {n} unread" = "{name}：{n} 条未读"

@@ -32,6 +32,8 @@ pub enum Device {
 
 pub enum PadEvent {
     Press(Press),
+    /// Smooth scroll delta from the right stick (positive scrolls down).
+    Scroll(f32),
     /// How many controllers are connected now.
     Connected(usize),
 }
@@ -314,12 +316,15 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
         ok
     };
     let mut held = Held::default();
+    let mut right_stick = (0.0f32, 0.0f32);
+    let mut guide_held = false;
+    let mut guide_chord = false;
     let mut connected = gilrs.gamepads().count();
     if !send(PadEvent::Connected(connected)) {
         return false;
     }
     loop {
-        while let Some(ev) = gilrs.next_event_blocking(Some(Duration::from_millis(30))) {
+        while let Some(ev) = gilrs.next_event_blocking(Some(Duration::from_millis(16))) {
             let press = match ev.event {
                 EventType::ButtonPressed(b, _) => match b {
                     Button::DPadUp => {
@@ -338,22 +343,54 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
                         held.dpad[3] = true;
                         None
                     }
+                    Button::Mode => {
+                        guide_held = true;
+                        guide_chord = false;
+                        None
+                    }
+                    Button::RightTrigger if guide_held => {
+                        guide_chord = true;
+                        super::mouse::right_click();
+                        None
+                    }
+                    Button::Start if guide_held => {
+                        guide_chord = true;
+                        super::mouse::alt_tab();
+                        None
+                    }
                     other => button_press(other, SWAP_AB.load(Ordering::Relaxed)),
                 },
-                EventType::ButtonReleased(b, _) => {
-                    match b {
-                        Button::DPadUp => held.dpad[0] = false,
-                        Button::DPadDown => held.dpad[1] = false,
-                        Button::DPadLeft => held.dpad[2] = false,
-                        Button::DPadRight => held.dpad[3] = false,
-                        _ => {}
+                EventType::ButtonReleased(b, _) => match b {
+                    Button::DPadUp => {
+                        held.dpad[0] = false;
+                        None
                     }
-                    None
-                }
+                    Button::DPadDown => {
+                        held.dpad[1] = false;
+                        None
+                    }
+                    Button::DPadLeft => {
+                        held.dpad[2] = false;
+                        None
+                    }
+                    Button::DPadRight => {
+                        held.dpad[3] = false;
+                        None
+                    }
+                    Button::Mode => {
+                        let fire_guide = guide_held && !guide_chord;
+                        guide_held = false;
+                        guide_chord = false;
+                        fire_guide.then_some(Press::Guide)
+                    }
+                    _ => None,
+                },
                 EventType::AxisChanged(axis, v, _) => {
                     match axis {
                         Axis::LeftStickY => held.stick_y(v),
                         Axis::LeftStickX => held.stick_x(v),
+                        Axis::RightStickX => right_stick.0 = v,
+                        Axis::RightStickY => right_stick.1 = v,
                         _ => {}
                     }
                     None
@@ -378,6 +415,19 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
                 if !send(PadEvent::Press(p)) {
                     return false;
                 }
+            }
+        }
+        // Right stick: mouse cursor while Guide is held (#221), otherwise
+        // smooth page scroll inside Big Picture (#222).
+        let (rx, ry) = right_stick;
+        if guide_held && (rx.abs() > 0.15 || ry.abs() > 0.15) {
+            guide_chord = true;
+            let dx = (rx * 14.0).round() as i32;
+            let dy = (-ry * 14.0).round() as i32;
+            super::mouse::move_by(dx, dy);
+        } else if !guide_held && ry.abs() > 0.2 && FRONT.load(Ordering::Relaxed) {
+            if !send(PadEvent::Scroll(-ry * 26.0)) {
+                return false;
             }
         }
         if !held.fire(&send) {

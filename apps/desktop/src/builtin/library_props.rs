@@ -188,16 +188,20 @@ impl Library {
         ui.label(w::body_s(t, t!("Steam Cloud keeps your game data the same on every PC."), t.text_dim));
         ui.add_space(6.0);
         w::panel(t).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let full_w = ui.available_width();
+            ui.set_width(full_w);
+            ui.horizontal(|ui| {
                 let s = self.games.entry(app).or_default();
                 let mut on = !s.cloud_off;
-                if w::toggle(ui, t, &mut on).changed() {
-                    s.cloud_off = !on;
-                    changed = true;
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                let toggle_reserve = t.dense(72.0);
+                ui.allocate_ui_with_layout(vec2((full_w - toggle_reserve).max(120.0), 0.0), Layout::top_down(Align::LEFT), |ui| {
                     ui.add(egui::Label::new(w::body_m(t, t!("Keep saves for “{name}” in sync with Steam Cloud", name = name), t.text)).wrap());
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if w::toggle(ui, t, &mut on).changed() {
+                        s.cloud_off = !on;
+                        changed = true;
+                    }
                 });
             });
         });

@@ -407,26 +407,23 @@ impl Idle {
             ui.label(w::text_bold(t!("Stop after"), t.typography.caption.size, t.text_faint));
             ui.add_space(t.spacing.sm);
 
-            // Duration pill chips (wrap cleanly into 3x2 / 2x3)
-            let avail = ui.available_width();
+            // Duration pill chips (auto-sized & wrapped so long translations never clip)
             let gap = t.spacing.xs;
-            let cols = 3usize;
-            let chip_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(64.0);
             let chip_h = t.dense(30.0);
-
-            for row in DURATIONS.chunks(cols) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for &(mins, label) in row {
-                        let selected = self.settings.duration_mins == mins;
-                        if paint_duration_chip(ui, t, vec2(chip_w, chip_h), i18n::tr(label), selected).clicked() {
-                            self.settings.duration_mins = mins;
-                            self.sync_options(ctx);
-                        }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap, gap);
+                for &(mins, label) in DURATIONS {
+                    let selected = self.settings.duration_mins == mins;
+                    let text = i18n::tr(label);
+                    let font = FontId::new(t.typography.body_s.size, if selected { Weight::Bold.family() } else { Weight::Regular.family() });
+                    let text_w = ui.painter().layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER).size().x;
+                    let chip_w = (text_w + t.dense(22.0)).max(t.dense(62.0));
+                    if paint_duration_chip(ui, t, vec2(chip_w, chip_h), text, selected).clicked() {
+                        self.settings.duration_mins = mins;
+                        self.sync_options(ctx);
                     }
-                });
-                ui.add_space(gap);
-            }
+                }
+            });
 
             ui.add_space(t.spacing.sm);
             let (div, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());

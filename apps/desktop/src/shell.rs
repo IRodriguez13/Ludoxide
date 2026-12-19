@@ -747,7 +747,8 @@ fn notifications_button(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mu
     let Some(mut data) = app.state.notifications.clone() else { return };
     data.items.sort_by_key(|n| std::cmp::Reverse(n.time));
     let waiting = data.pending_gifts + data.pending_friends + data.confirmations;
-    let badge = (data.unread + waiting) as usize;
+    let chat_unread = app.state.total_unread() as u32;
+    let badge = (data.unread + waiting + chat_unread) as usize;
     let r = w::bar_button(ui, t, icons::BELL, t!("Notifications"), false, badge);
     egui::Popup::from_toggle_button_response(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(t.dense(338.0)).show(|ui| {
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -787,7 +788,19 @@ fn notifications_button(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mu
                         egui::Popup::close_all(ui.ctx());
                     }
                 }
-                if data.items.is_empty() {
+                // Unread chat messages right at the top, like Steam.
+                let mut unread_chats: Vec<(model::SteamId, usize)> = app.state.unread.iter().filter(|(_, n)| **n > 0).map(|(id, n)| (*id, *n)).collect();
+                unread_chats.sort_by(|a, b| b.1.cmp(&a.1));
+                for (friend_id, count) in unread_chats.iter().take(5) {
+                    let who = app.state.persona(*friend_id).name;
+                    let text = t!("{name}: {n} unread", name = who, n = count);
+                    if w::menu_item_tinted(ui, t, icons::CHAT, &text, Some(t.accent)).clicked() {
+                        actions.push(Action::OpenChat(*friend_id));
+                        actions.push(Action::MarkRead(*friend_id));
+                        egui::Popup::close_all(ui.ctx());
+                    }
+                }
+                if data.items.is_empty() && unread_chats.is_empty() {
                     ui.label(w::body_m(t, t!("You're all caught up."), t.text_faint));
                     return;
                 }

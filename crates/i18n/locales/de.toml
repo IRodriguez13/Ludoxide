@@ -3519,3 +3519,5 @@
 
 "Choose which game launch configuration to use." = "Wähle aus, welche Startkonfiguration des Spiels verwendet werden soll."
 "Selected launch option" = "Ausgewählte Startoption"
+
+"{name}: {n} unread" = "{name}: {n} ungelesen"

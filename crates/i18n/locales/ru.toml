@@ -3519,3 +3519,5 @@
 
 "Choose which game launch configuration to use." = "Выберите, какой вариант запуска игры использовать."
 "Selected launch option" = "Выбранный вариант запуска"
+
+"{name}: {n} unread" = "{name}: {n} непрочитанных"

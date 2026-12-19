@@ -12,6 +12,7 @@ mod focus;
 mod idle;
 mod input;
 mod menu;
+mod mouse;
 mod paint;
 mod plugins;
 pub(crate) mod screens;
@@ -379,6 +380,8 @@ pub fn poll(app: &mut SteamApp, ctx: &egui::Context) {
     for e in events {
         match e {
             PadEvent::Connected(n) => bp.pads = n,
+            PadEvent::Scroll(dy) if focused && bp.active => bp.wheel -= dy,
+            PadEvent::Scroll(_) => {}
             // Presses only count while our window is in front (not in a game).
             PadEvent::Press(p) if focused => {
                 if bp.active {
@@ -660,14 +663,28 @@ impl BigPicture {
         let key = format!("{}/page", self.page().key());
         let pos = self.scroll.get(&key).map(|sc| sc.pos).unwrap_or(0.0);
         let height = screens::draw(self, &mut content, &mut f, pos);
-        // Scroll the page: follow the focus, or the mouse wheel.
+        // Scroll the page: follow the focus, mouse wheel, click+drag (#222), or right stick.
         {
             let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+            let drag = ui.input(|i| {
+                if i.pointer.primary_down() && i.pointer.is_moving() && i.pointer.interact_pos().is_some_and(|p| view.contains(p)) {
+                    i.pointer.delta().y
+                } else {
+                    0.0
+                }
+            });
+            let pad_scroll = if matches!(self.page(), Page::Embedded(..)) { 0.0 } else { std::mem::take(&mut self.wheel) };
             let moved = self.focus.moved;
             let focused = self.focus.focused();
             let sc = self.scroll.entry(key).or_default();
             if wheel != 0.0 && ui.rect_contains_pointer(view) {
                 sc.target -= wheel;
+            }
+            if drag != 0.0 {
+                sc.target -= drag;
+            }
+            if pad_scroll != 0.0 {
+                sc.target -= pad_scroll;
             }
             if let (true, Some((r, Place::Page))) = (moved, focused) {
                 let top = r.top() - (view.top() - sc.pos);
