@@ -1,8 +1,7 @@
 # Steam parity
 
 How much of the official Steam desktop client SteamInRust covers, area by
-area. Last checked against the code on 28 November 2026 (v0.16.0, with the plugin API from
-[#151](https://github.com/madonchik123/SteamInRust/pull/151)).
+area. Last checked against the code on 19 December 2026 (v0.21.0).
 
 Scores: **0** not started · **0.25** started · **0.5** usable, big parts
 missing · **0.75** mostly there · **1** complete. Anything marked "opens
@@ -73,7 +72,8 @@ Steam's website" still works; it just isn't native yet.
 | Non-Steam games: the same right-click menu as Steam games, collections, a game page with the play bar, and Steam's shortcut properties (name, target, start in, launch options, icon) | Done. Games added in Steam (`shortcuts.vdf`) show up too |
 | Custom artwork for any game, like Steam's: icon, cover, background (hero), logo with its position, and wide header, picked from files on disk | Done. Steam's own custom art in `config/grid` shows up too |
 | Install states everywhere: list row with progress, game page, right-click menu, Properties | Done |
-| Properties: general, launch options, language, updates, installed files, versions and betas (with private beta codes), DLC, Steam Cloud, Workshop, controller, privacy | Done |
+| Properties: general, launch options (including premade launch option dropdown when a game has 2+ options for this OS), language, updates, installed files, versions and betas (with private beta codes), DLC, Steam Cloud, Workshop, controller, privacy | Done |
+| Idle farming: report multiple games as played in the background without launching them, with live timers, stop-after limits, pause on launch, and optional start on launch | Done |
 | Verify files, uninstall, desktop shortcuts, browse local files (also while installing) | Done. Uninstalling also removes the game's Workshop items and unused download manifests, like Steam |
 | Move a game to another library folder (Properties → Installed files, the game's Manage menu, Settings → Storage): several games at once, space needed and free, progress with Cancel | Done. Files are copied, checked by hash, and the originals deleted only after the switch; a move cut off by a crash is finished or undone at the next start. Workshop items, the Proton prefix and shader cache move too. Tested only on made-up libraries in a temp folder, never on a real game, a second physical drive, or with Steam's own app open (it may need a restart to see the new location). Moving within one drive still copies, so it needs the free space |
 | Achievements with rarity, sorting and comparing with a friend | Done |
@@ -222,7 +222,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | While it's open the game gets no mouse, keyboard or controller input (window messages on any of its windows, including the pointer input Unity 6 uses, raw input, XInput, a PlayStation controller the game reads itself) and can't hide or lock the cursor; it gets `GameOverlayActivated_t` | Done. Other DirectInput and Windows.Gaming.Input controllers still reach the game |
 | Open and close with a controller: the Guide (Xbox) or PS button, like Steam; B or Circle also closes it | Done for XInput controllers, DualShock 4 and DualSense. Windows' Game Bar may open on the Guide button too unless it's turned off for controllers |
 | Use it with a controller: the D-pad goes from button to button, the left stick moves the pointer, A or Cross clicks, the right stick scrolls | Done in games that draw the overlay inside. There's no on-screen keyboard |
-| Power window: close the game, exit SteamInRust (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done; the PC part on Windows only |
+| Power window: close the game, exit SteamInRust (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done (Windows and macOS) |
 | Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
 | Pin windows over the game with adjustable opacity | Done |
 | Games with anti-cheat | They start through the official client, so they get Steam's own overlay |
@@ -234,7 +234,8 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| All Steam notification types with game art or avatars, toasts | Done |
+| All Steam notification types with game art or avatars, unread chat messages at the top of the bell dropdown, toasts | Done |
+| In-app bug & crash reporting: in-memory log ring buffer, automatic secret/SteamID/path scrubber, `steamclient.log` tail capture, panic crash recovery toast, and **Report issue** buttons on error toasts and failed launches opening a preview modal with pre-filled GitHub issue URL and log export | Done |
 | Tray icon with Steam's menu (drawn in the current theme), with the last 5 games played to start again, close to tray | Done. Non-Steam games aren't in it |
 | Pick the app icon (taskbar, window and tray) from the SteamInRust logos | Done |
 | Only one copy runs: opening it again (a shortcut, a game, a `steam://` link) hands over to the running copy, so there's never a second tray icon | Done |
@@ -257,10 +258,11 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture`. A DualShock 4 or DualSense works on Windows even when Windows lists no controller |
+| Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture`. Includes right-stick smooth scrolling, click-and-drag scrolling, and Guide/Xbox mouse chords (`Guide + Right Stick` cursor, `Guide + RB` right-click, `Guide + Start` Alt+Tab/Cmd+Tab). A DualShock 4 or DualSense works on Windows even when Windows lists no controller |
+| Menu & power options | Done: Exit Big Picture, Settings, **Power** submenu (Sleep, Restart, Shut down on Windows and macOS), Close menu, and Quit SteamInRust |
 | Home: continue playing, recently played, what's new | Done |
 | Library: cover grid with Installed and All games | Done |
-| Game page: Play, Install, Update, Pause and Resume, play time, size, achievements | Done |
+| Game page: Play, Install, Update, Pause and Resume, launch option picker (when 2+ options match this OS), play time, size, achievements | Done |
 | Store: front page, sections, search with an on-screen keyboard (English and Russian), store pages with screenshots you can flip with the mouse wheel, wishlist | Done. Buying moves to the normal window, because Steam only takes payment on its website |
 | Downloads: progress, pause, resume, cancel, queue | Done |
 | Friends and chat | Done: **Search friends** (on-screen keyboard or a real one), a page per friend (join their game, invite to yours, profile), group chats with their rooms, and a full-screen chat for a controller, keyboard or mouse. Pick a message to reply with a quote, react, copy it, show a spoiler, load a picture or video from another site, open a picture large (Back closes it), play a video, open a link (its whole address shown first), open it in the browser or copy it, join a game or report it. Emoticons, stickers, chat effects, link cards and slash commands work, and you can send a screenshot or your trade link, or paste a picture with Ctrl+V or drop one on the window (shown before it's sent). Store, Workshop, community and profile links open inside Big Picture (their pages are read with up and down; their buttons need a mouse). Trade offers, voice rooms, inviting people and managing a group stay in the normal window |
