@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.21.0](https://github.com/madonchik123/SteamInRust/compare/v0.20.0...v0.21.0) (2026-12-19)
+
+
+### New
+
+* Big Picture's screensaver also shows over an idle game ([#217](https://github.com/madonchik123/SteamInRust/issues/217)) ([c93a63a](https://github.com/madonchik123/SteamInRust/commit/c93a63af33e6f494c08c3fd8c0e3dbaa78b8be0d))
+* controller mouse shortcuts, right-stick/drag scroll, and UI polish ([#226](https://github.com/madonchik123/SteamInRust/issues/226)) ([9eb6a7a](https://github.com/madonchik123/SteamInRust/commit/9eb6a7a0c1a74927d8450f0043d36d551e0dd163))
+* idle farming, in-app bug reports, Big Picture power menu, launch option picker ([#224](https://github.com/madonchik123/SteamInRust/issues/224)) ([2652110](https://github.com/madonchik123/SteamInRust/commit/2652110698498248b9b827813cceff69b78dfc31))
+
 ## [0.20.0](https://github.com/madonchik123/SteamInRust/compare/v0.19.0...v0.20.0) (2026-12-18)
 
 
