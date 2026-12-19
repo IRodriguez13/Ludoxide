@@ -27,7 +27,7 @@
 
 A native, unofficial Steam desktop client written in Rust with [egui](https://github.com/emilk/egui). No Chromium, no `steamwebhelper.exe` swarm—one GPU-rendered process that talks directly to Steam's servers.
 
-- **Single process, low footprint** — ~115 MB idle private memory vs ~1 GB for Steam, ~2.5 s cold start.
+- **Single process, low footprint** — ~104 MB idle private memory in v0.21.0 vs ~1 GB for Steam, ~2.5 s cold start.
 - **Full desktop client** — Store, Library, Downloads, Cloud saves, Friends & Chat, Groups, Inventory, Market, Community, Profiles, Screenshots, Broadcasts, and Support.
 - **Native Shift+Tab overlay** — Drawn directly inside D3D11/D3D12 games on Windows; floating window overlay on macOS and other renderers.
 - **Big Picture mode** — Controller-driven TV UI with right-stick & drag scrolling, Guide/Xbox mouse chords, power menu, and screensaver.
@@ -103,10 +103,10 @@ Measured on Ryzen 5 5600, 16 GB RAM, Windows 11 (median of 3 runs, both clients 
 | Cold start → first window | 6.3 s | **2.5 s** | **2.5× faster** |
 | Cold start → main window | 11.4 s | **2.4 s** | **4.8× faster** |
 | Cold start → library drawn | 19.1 s | **9.6 s** | **2× faster** |
-| Idle memory (private bytes) | 1,016 MB | **115 MB** | **8.8× less** |
-| Idle CPU | 7.7 % | **0.08 %** | **96× less** |
+| Idle memory (private bytes) | 1,016 MB | **104 MB** | **9.8× less** |
+| Idle CPU | 7.7 % | **0.08–0.31 %** | **25–96× less** |
 | Processes | 8 | **1** | **7 fewer** |
-| Binary size | 1,084 MB | **34.8 MB** | **31× smaller** |
+| Binary size | 1,084 MB | **42.3 MB** | **25× smaller** |
 | Open Store | 1.84 s | **0.81 s** | **2.3× faster** |
 | Open game page | 0.75 s | **0.03 s** | **25× faster** |
 | Open Friends & Chat | 1.21 s | **0.05 s** | **24× faster** |

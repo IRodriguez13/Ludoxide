@@ -1,5 +1,23 @@
 # SteamInRust vs Steam: benchmarks
 
+## Latest release check: SteamInRust 0.21.0 (19 December 2026)
+
+Quick release-build check of `target\release\steam-rs.exe` (`v0.21.0`,
+`--demo --page=library --no-local`, median of 3 runs on this PC):
+
+| Metric | SteamInRust 0.21.0 | SteamInRust 0.10.0 (19 Nov) |
+| --- | ---: | ---: |
+| **Memory while idle** (private bytes) | **103.7 MB** (100.8–105.0) | 115 MB (113–120) |
+| Memory while idle (working set) | **177.9 MB** (175.5–190.5) | 185 MB (184–188) |
+| **CPU while idle**, % of one core | **0.31 %** (0.00–1.56) | 0.08 % (0.03–0.21) |
+| First window handle (`--demo`, cold / warm) | **0.59 s** / **0.08 s** | — |
+| Processes | **1** | 1 |
+| **Program size** | **42.3 MB** | 34.8 MB |
+
+*(The `0.21.0` run uses `--demo --page=library --no-local` rather than a live signed-in account, so it measures the client without Steam network/login variance. Binary size grew from 34.8 MB to 42.3 MB with the plugin API, voice chat, Big Picture screensaver, idle farming, and built-in diagnostics; idle memory actually dropped further to ~104 MB private / ~178 MB working set.)*
+
+---
+
 Measured on 19 November 2026 on one PC, signed in to the same account, on the
 same network. Every number is the **middle result of 3 runs**, with the lowest
 and highest run in brackets. Two clients were measured in turn: Steam, and
