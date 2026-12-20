@@ -3521,3 +3521,8 @@
 "Selected launch option" = "Выбранный вариант запуска"
 
 "{name}: {n} unread" = "{name}: {n} непрочитанных"
+
+"All addons enabled" = "Все аддоны включены"
+"Load order" = "Порядок загрузки"
+"Sync order from Steam" = "Синхронизировать порядок из Steam"
+"{n} disabled" = "Отключено: {n}"

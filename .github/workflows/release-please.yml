@@ -70,6 +70,13 @@ jobs:
           SIR_MINGW32: ${{ steps.msys2.outputs.msys2-location }}\mingw32\bin
         run: cargo xtask package
 
+      - name: Upload steamclient32.dll for macOS Steam Play
+        uses: actions/upload-artifact@v4
+        with:
+          name: steamclient32-win
+          path: target/package/stage/steamclient32.dll
+          if-no-files-found: error
+
       - name: Attach the files to the release
         shell: pwsh
         env:
@@ -78,7 +85,7 @@ jobs:
 
   # The macOS disk image for the same release.
   build-macos:
-    needs: release-please
+    needs: [release-please, build]
     if: needs.release-please.outputs.created == 'true'
     runs-on: macos-latest
     env:
@@ -91,9 +98,25 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
-      # MinGW cross-builds the Windows steamclient for Steam Play (Windows games through CrossOver/Wine).
+      # Reuse the 32-bit Windows DLL built on Windows (avoids Homebrew i686 MinGW unwind mismatch, #229).
+      - name: Download steamclient32.dll
+        uses: actions/download-artifact@v4
+        with:
+          name: steamclient32-win
+          path: target/prebuilt-win32
+      # MinGW cross-builds the 64-bit Windows steamclient for Steam Play (Windows games through CrossOver/Wine).
       - run: brew install mingw-w64
-      - run: cargo xtask package
+      - name: Package
+        env:
+          SIR_STEAMCLIENT_WIN32: ${{ github.workspace }}/target/prebuilt-win32/steamclient32.dll
+        run: cargo xtask package
+      - name: Upload steamclient32.dll for macOS Steam Play
+        uses: actions/upload-artifact@v4
+        with:
+          name: steamclient32-win
+          path: target/package/stage/steamclient32.dll
+          if-no-files-found: error
+
       - name: Attach the files to the release
         env:
           GH_TOKEN: ${{ github.token }}

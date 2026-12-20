@@ -3521,3 +3521,8 @@
 "Selected launch option" = "Option de lancement sélectionnée"
 
 "{name}: {n} unread" = "{name} : {n} non lus"
+
+"All addons enabled" = "Tous les addons activés"
+"Load order" = "Ordre de chargement"
+"Sync order from Steam" = "Synchroniser l'ordre depuis Steam"
+"{n} disabled" = "{n} désactivés"

@@ -197,10 +197,9 @@ fn package_macos() -> Result {
             fs::create_dir_all(&windows).map_err(|e| e.to_string())?;
             copy(&dll, &windows.join("steamclient64.dll"))?;
             // 32-bit Windows games load the 32-bit one (next to it, see compat::install_dll).
-            match steamclient_win32(true) {
-                Ok(dll32) => copy(&dll32, &windows.join("steamclient32.dll"))?,
-                Err(e) => eprintln!("warning: {e}: 32-bit Windows games through Steam Play will start without Steam features."),
-            }
+            // Fail the package build instead of silently shipping a broken macOS DMG (#229).
+            let dll32 = steamclient_win32(true)?;
+            copy(&dll32, &windows.join("steamclient32.dll"))?;
         }
         Err(e) => eprintln!("warning: {e}: Windows games through Steam Play will start without Steam features."),
     }
@@ -277,9 +276,18 @@ fn steamclient_win(release: bool) -> Result<PathBuf> {
     Ok(root.join("target").join("x86_64-pc-windows-gnu").join(if release { "release" } else { "debug" }).join("steamclient.dll"))
 }
 
-/// The same for 32-bit Windows games: target/i686-pc-windows-gnu/<profile>/steamclient.dll.
+/// The same for 32-bit Windows games: `SIR_STEAMCLIENT_WIN32` when provided
+/// by release CI (prebuilt on Windows, avoiding Homebrew i686 MinGW unwind
+/// mismatches), otherwise cross-built into target/i686-pc-windows-gnu/<profile>/steamclient.dll.
 #[cfg(target_os = "macos")]
 fn steamclient_win32(release: bool) -> Result<PathBuf> {
+    if let Some(prebuilt) = std::env::var_os("SIR_STEAMCLIENT_WIN32") {
+        let p = PathBuf::from(prebuilt);
+        if p.is_file() {
+            return Ok(p);
+        }
+        return Err(format!("SIR_STEAMCLIENT_WIN32 points to missing file: {}", p.display()));
+    }
     let root = root();
     let gcc = mingw_gcc("i686-w64-mingw32-gcc").ok_or("no 32-bit MinGW found (brew install mingw-w64, or set SIR_MINGW64)")?;
     run(Command::new("rustup").args(["target", "add", "i686-pc-windows-gnu"]))?;

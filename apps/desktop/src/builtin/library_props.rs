@@ -81,6 +81,7 @@ pub enum WsSort {
     Updated,
     Name,
     Size,
+    LoadOrder,
 }
 
 impl Library {
@@ -721,11 +722,32 @@ impl Library {
             }
         }
         let remote = self.props.as_ref().and_then(|p| p.workshop.as_ref()).and_then(|s| s.lock().unwrap().clone()).unwrap_or_default();
+        // Keep load order in sync with installed items.
+        let mut ws_order = self.games.get(&app).map(|g| g.workshop_order.clone()).unwrap_or_default();
+        let mut ws_disabled = self.games.get(&app).map(|g| g.workshop_disabled.clone()).unwrap_or_default();
+        let mut order_dirty = false;
+        let installed_ids: Vec<u64> = items.iter().map(|i| i.id).collect();
+        let prev_len = ws_order.len();
+        ws_order.retain(|id| installed_ids.contains(id));
+        if ws_order.len() != prev_len {
+            order_dirty = true;
+        }
+        for &id in &installed_ids {
+            if !ws_order.contains(&id) {
+                ws_order.push(id);
+                order_dirty = true;
+            }
+        }
         let Some(props) = self.props.as_mut() else { return };
         let title_of = |id: u64| remote.iter().find(|r| r.id == id).map(|r| r.title.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| format!("#{id}"));
 
         // Toolbar: search, sort, select mode.
-        let sorts = [(WsSort::Updated, t!("Recently updated")), (WsSort::Name, t!("Name")), (WsSort::Size, t!("Size"))];
+        let sorts = [
+            (WsSort::Updated, t!("Recently updated")),
+            (WsSort::Name, t!("Name")),
+            (WsSort::Size, t!("Size")),
+            (WsSort::LoadOrder, t!("Load order")),
+        ];
         let sizes = [(0u8, t!("Any size")), (1, t!("Under 100 MB")), (2, t!("100 MB – 1 GB")), (3, t!("Over 1 GB"))];
         let gap = t.spacing.sm;
         let (search_w, select_w) = (220.0, button_w(ui, t, t!("Select")) + 20.0);
@@ -773,6 +795,24 @@ impl Library {
             WsSort::Updated => shown.sort_by_key(|i| std::cmp::Reverse(i.updated)),
             WsSort::Name => shown.sort_by_key(|i| title_of(i.id).to_lowercase()),
             WsSort::Size => shown.sort_by_key(|i| std::cmp::Reverse(i.size)),
+            WsSort::LoadOrder => shown.sort_by_key(|i| ws_order.iter().position(|id| *id == i.id).unwrap_or(usize::MAX)),
+        }
+        let reordering = props.ws_sort == WsSort::LoadOrder && q.is_empty() && props.ws_size == 0 && !props.ws_selecting;
+        if props.ws_sort == WsSort::LoadOrder && !props.ws_selecting {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let disabled_count = ws_disabled.len();
+                let hint = if disabled_count > 0 {
+                    t!("{n} disabled", n = disabled_count)
+                } else {
+                    t!("All addons enabled").to_string()
+                };
+                ui.label(w::body_s(t, hint, t.text_dim));
+                if w::button(ui, t, Some(icons::REFRESH), t!("Sync order from Steam"), w::Kind::Ghost, w::Size::Sm).clicked() {
+                    ws_order = installed_ids.clone();
+                    order_dirty = true;
+                }
+            });
         }
         // Batch bar.
         if props.ws_selecting {
@@ -800,9 +840,11 @@ impl Library {
         }
         ui.add_space(8.0);
         let mut removed: Vec<u64> = Vec::new();
-        for item in &shown {
+        let mut move_req: Option<(u64, i32)> = None;
+        for (row_idx, item) in shown.iter().enumerate() {
             let info = remote.iter().find(|r| r.id == item.id);
             let picked = props.ws_selected.contains(&item.id);
+            let enabled = !ws_disabled.contains(&item.id);
             let frame = w::panel(t).stroke(egui::Stroke::new(1.0, if picked { t.accent } else { t.border }));
             let resp = frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -816,6 +858,16 @@ impl Library {
                                 props.ws_selected.remove(&item.id);
                             }
                         }
+                    } else {
+                        let mut on = enabled;
+                        if w::toggle(ui, t, &mut on).changed() {
+                            if on {
+                                ws_disabled.remove(&item.id);
+                            } else {
+                                ws_disabled.insert(item.id);
+                            }
+                            order_dirty = true;
+                        }
                     }
                     let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
                     match info.and_then(|i| i.preview.as_deref()) {
@@ -824,12 +876,15 @@ impl Library {
                     }
                     // Room for the buttons first; "Unsubscribe" is an icon when it's tight.
                     let icon_w = t.height_of(&t.components.icon_button, 36.0) + ui.spacing().item_spacing.x;
-                    let wide = ui.available_width() > 420.0;
-                    let buttons_w = if props.ws_selecting { 0.0 } else { icon_w * 2.0 + if wide { button_w(ui, t, t!("Unsubscribe")) } else { icon_w } };
+                    let wide = ui.available_width() > 460.0;
+                    let move_w = if reordering { icon_w * 2.0 } else { 0.0 };
+                    let buttons_w = if props.ws_selecting { 0.0 } else { move_w + icon_w * 2.0 + if wide { button_w(ui, t, t!("Unsubscribe")) } else { icon_w } };
                     let text_w = (ui.available_width() - buttons_w - t.spacing.sm).max(40.0);
+                    let title_color = if enabled { t.text } else { t.text_faint };
                     ui.allocate_ui_with_layout(vec2(text_w, 64.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(text_w);
-                        ui.add(egui::Label::new(w::body_m(t, title_of(item.id), t.text)).truncate());
+                        let label = if reordering { format!("#{}: {}", row_idx + 1, title_of(item.id)) } else { title_of(item.id) };
+                        ui.add(egui::Label::new(w::body_m(t, label, title_color)).truncate());
                         ui.add(egui::Label::new(w::body_s(t, format!("{}  ·  {}", ui::bytes(item.size), t!("updated {when}", when = super::news::date(item.updated))), t.text_faint)).truncate());
                     });
                     if !props.ws_selecting {
@@ -851,6 +906,18 @@ impl Library {
                             if w::icon_button(ui, t, icons::CUBE, t!("Workshop page"), false, 0).clicked() {
                                 ctx.navigate("workshop_item", Some(item.id.to_string()));
                             }
+                            if reordering {
+                                ui.add_enabled_ui(row_idx + 1 < shown.len(), |ui| {
+                                    if w::icon_button(ui, t, icons::CARET_DOWN, t!("Move down"), false, 0).clicked() {
+                                        move_req = Some((item.id, 1));
+                                    }
+                                });
+                                ui.add_enabled_ui(row_idx > 0, |ui| {
+                                    if w::icon_button(ui, t, icons::CARET_UP, t!("Move up"), false, 0).clicked() {
+                                        move_req = Some((item.id, -1));
+                                    }
+                                });
+                            }
                         });
                     }
                 });
@@ -862,6 +929,25 @@ impl Library {
                 }
             }
             ui.add_space(6.0);
+        }
+        if let Some((id, delta)) = move_req {
+            if let Some(pos) = ws_order.iter().position(|x| *x == id) {
+                let next = (pos as i32 + delta).clamp(0, ws_order.len().saturating_sub(1) as i32) as usize;
+                if next != pos {
+                    ws_order.swap(pos, next);
+                    order_dirty = true;
+                }
+            }
+        }
+        if !removed.is_empty() {
+            ws_order.retain(|id| !removed.contains(id));
+            ws_disabled.retain(|id| !removed.contains(id));
+            order_dirty = true;
+        }
+        if order_dirty {
+            let gs = self.games.entry(app).or_default();
+            gs.workshop_order = ws_order;
+            gs.workshop_disabled = ws_disabled;
         }
         if shown.is_empty() {
             ui.label(w::body_m(t, t!("No items match your search."), t.text_faint));

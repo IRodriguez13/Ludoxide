@@ -3521,3 +3521,8 @@
 "Selected launch option" = "已选启动项"
 
 "{name}: {n} unread" = "{name}：{n} 条未读"
+
+"All addons enabled" = "所有附加内容已启用"
+"Load order" = "加载顺序"
+"Sync order from Steam" = "从 Steam 同步顺序"
+"{n} disabled" = "已禁用 {n} 项"
