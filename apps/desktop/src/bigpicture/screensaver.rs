@@ -79,6 +79,51 @@ pub struct Screensaver {
     /// loaded and started to fade in.
     coming: Option<(Slide, f64, Option<f64>)>,
     retry_at: f64,
+    /// When the bouncing logo asks for its next picture.
+    pace: Pace,
+}
+
+/// The pace while something bounces: a picture at every refresh of the
+/// screen, so each one moves it as far as the last. A timer can't do that: it
+/// lands now on one refresh, now on the next, and the logo stutters.
+#[derive(Default)]
+struct Pace {
+    /// When the first pictures started, to see whether the screen paces them.
+    starts: Vec<f64>,
+    /// Whether it doesn't (vsync turned off by the graphics driver).
+    unpaced: Option<bool>,
+}
+
+/// Pictures measured before deciding.
+const MEASURED: usize = 12;
+/// Closer together than this, nothing waits for the screen (500 refreshes a
+/// second): drawing at every chance would keep a core busy.
+const PACED_FROM: f64 = 0.002;
+
+impl Pace {
+    /// A picture started at `now`: ask for the next one.
+    fn next(&mut self, ctx: &egui::Context, now: f64) {
+        if self.unpaced(now) {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    fn unpaced(&mut self, now: f64) -> bool {
+        if let Some(unpaced) = self.unpaced {
+            return unpaced;
+        }
+        self.starts.push(now);
+        if self.starts.len() <= MEASURED {
+            return false;
+        }
+        let mut gaps: Vec<f64> = self.starts.windows(2).map(|w| w[1] - w[0]).collect();
+        gaps.sort_by(f64::total_cmp);
+        self.starts = Vec::new();
+        // The middle one: a picture that took long doesn't count.
+        *self.unpaced.insert(gaps[gaps.len() / 2] < PACED_FROM)
+    }
 }
 
 impl Screensaver {
@@ -146,8 +191,9 @@ impl Screensaver {
                 // None of the files could be read.
                 Some((own, _)) if own.is_empty() => logo(ui, screen, app.prefs.bigpicture_saver_logo, now - since, fade),
                 Some((own, at)) => pictures(ui, screen, own, now - since, ((now - at) as f32).clamp(0.0, 1.0)),
-                None => ui.ctx().request_repaint_after(Duration::from_millis(16)),
+                None => {}
             }
+            self.pace.next(ui.ctx(), now);
         }
         if self.kind == SLIDESHOW {
             self.slideshow(app, ui, actions, now);
@@ -345,7 +391,6 @@ fn pictures(ui: &mut Ui, screen: Rect, own: &[TextureHandle], time: f64, fade: f
     let picture = &own[(turns % own.len() as u64) as usize];
     let c = paint::faded(ui, screen, fade);
     egui::Image::from_texture(picture).paint_at(&c, Rect::from_center_size(rect.center(), fitted(picture.size_vec2(), side)));
-    ui.ctx().request_repaint_after(Duration::from_millis(16));
 }
 
 /// The bouncing logo, `time` seconds after it started.
@@ -361,7 +406,6 @@ fn logo(ui: &mut Ui, screen: Rect, which: Logo, time: f64, fade: f32) {
     };
     let c = paint::faded(ui, screen, fade);
     which.image().tint(tint).paint_at(&c, rect);
-    ui.ctx().request_repaint_after(Duration::from_millis(16));
 }
 
 #[cfg(test)]
@@ -380,6 +424,17 @@ mod tests {
         let mut s = Screensaver::default();
         assert!(!s.moved(12.9, 10.0, true));
         assert!(s.moved(13.1, 10.0, true));
+    }
+
+    #[test]
+    fn draws_at_every_refresh_unless_nothing_waits_for_the_screen() {
+        let mut pace = Pace::default();
+        // A 60 Hz screen.
+        assert!((0..100).all(|i| !pace.unpaced(f64::from(i) / 60.0)));
+        let mut pace = Pace::default();
+        // No vsync: pictures come as fast as they're drawn.
+        let unpaced: Vec<bool> = (0..20).map(|i| pace.unpaced(f64::from(i) * 0.0004)).collect();
+        assert!(unpaced[..MEASURED].iter().all(|u| !u) && unpaced[MEASURED..].iter().all(|u| *u));
     }
 
     #[test]
