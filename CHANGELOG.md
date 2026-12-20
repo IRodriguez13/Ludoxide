@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/madonchik123/SteamInRust/compare/v0.21.0...v0.21.1) (2026-12-20)
+
+
+### Fixes
+
+* bundle steamclient32.dll in macOS releases and add Workshop QOL ([#228](https://github.com/madonchik123/SteamInRust/issues/228), [#229](https://github.com/madonchik123/SteamInRust/issues/229)) ([#230](https://github.com/madonchik123/SteamInRust/issues/230)) ([07daab9](https://github.com/madonchik123/SteamInRust/commit/07daab95589174060ebf4eed444450cfdb6c1929))
+
 ## [0.21.0](https://github.com/madonchik123/SteamInRust/compare/v0.20.0...v0.21.0) (2026-12-19)
 
 
