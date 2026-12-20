@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/madonchik123/SteamInRust/compare/v0.21.2...v0.22.0) (2026-12-20)
+
+
+### New
+
+* universal macOS binary (Apple Silicon + Intel) and Help menu diagnostics ([#235](https://github.com/madonchik123/SteamInRust/issues/235)) ([5fdac04](https://github.com/madonchik123/SteamInRust/commit/5fdac04d9af82d8160ad4606766b981e9dbf5c0a))
+
 ## [0.21.2](https://github.com/madonchik123/SteamInRust/compare/v0.21.1...v0.21.2) (2026-12-20)
 
 
