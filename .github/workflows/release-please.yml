@@ -110,12 +110,6 @@ jobs:
         env:
           SIR_STEAMCLIENT_WIN32: ${{ github.workspace }}/target/prebuilt-win32/steamclient32.dll
         run: cargo xtask package
-      - name: Upload steamclient32.dll for macOS Steam Play
-        uses: actions/upload-artifact@v4
-        with:
-          name: steamclient32-win
-          path: target/package/stage/steamclient32.dll
-          if-no-files-found: error
 
       - name: Attach the files to the release
         env:

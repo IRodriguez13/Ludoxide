@@ -43,6 +43,11 @@ pub fn layout(version: &str) -> Option<(&'static str, &'static [&'static str])> 
     if prefix == "SteamClient" && num <= 17 {
         return Some(("ISteamClient", CLIENT017));
     }
+    // Legacy unversioned (or _001/_002) Steam Controller interface used by
+    // older games such as Super Meat Boy (#232).
+    if prefix == "STEAMCONTROLLER_INTERFACE_VERSION" || prefix == "STEAMCONTROLLER_INTERFACE_VERSION_" {
+        return layout("SteamController005");
+    }
     // Same interface, other version: newest one not newer than asked, else
     // the oldest newer one. Steam mostly appends methods between versions.
     let same: Vec<(u32, &'static str, &'static [&'static str])> =
@@ -459,5 +464,12 @@ mod tests {
                 let _ = crate::ifaces::imp(kind, m).unwrap_or_else(|| stub(kind, m));
             }
         }
+    }
+
+    #[test]
+    fn legacy_steam_controller_interface_resolves() {
+        let (kind, methods) = layout("STEAMCONTROLLER_INTERFACE_VERSION").expect("legacy Steam Controller layout");
+        assert_eq!(kind, "ISteamController");
+        assert_eq!(methods[0], "Init");
     }
 }
