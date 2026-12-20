@@ -94,8 +94,13 @@ pub fn steamclient_log_tail() -> String {
 }
 
 fn crash_path() -> Option<std::path::PathBuf> {
+    Some(logs_dir()?.join(CRASH_FILE))
+}
+
+/// Directory containing local diagnostics (`steamclient.log`, `last_crash.txt`).
+pub fn logs_dir() -> Option<std::path::PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", "SteamInRust")?;
-    Some(dirs.data_local_dir().join(CRASH_FILE))
+    Some(dirs.data_local_dir().to_path_buf())
 }
 
 /// Persist a scrubbed crash summary so the next launch can offer to report it.

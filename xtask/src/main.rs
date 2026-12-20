@@ -179,7 +179,7 @@ fn package_macos() -> Result {
     for dir in [&stage, &dist] {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    cargo(&root, &["build", "--release", "-p", "steam-rs"], &[], None)?;
+    let app_bin = steam_rs_mac(true)?;
     let steamclient = steamclient_mac(true)?;
 
     let app = stage.join("SteamInRust.app");
@@ -187,7 +187,7 @@ fn package_macos() -> Result {
     for dir in [&macos, &resources] {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    copy(&root.join("target").join("release").join("steam-rs"), &macos.join("steam-rs"))?;
+    copy(&app_bin, &macos.join("steam-rs"))?;
     // What games load for Steam features (see client/src/ipctool.rs).
     copy(&steamclient, &macos.join("steamclient.dylib"))?;
     // Steam Play: what Windows games load inside CrossOver/Wine (client/src/compat.rs).
@@ -223,6 +223,28 @@ fn package_macos() -> Result {
     println!("{name:<44} {:>7.1} MB", bytes.len() as f64 / 1_048_576.0);
     println!("Done: {}", dist.display());
     Ok(())
+}
+
+/// Universal macOS binary (Apple Silicon + Intel) in one file:
+/// target/<profile>/steam-rs.
+#[cfg(target_os = "macos")]
+fn steam_rs_mac(release: bool) -> Result<PathBuf> {
+    let root = root();
+    let profile = if release { "release" } else { "debug" };
+    let mut parts = Vec::new();
+    for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
+        run(Command::new("rustup").args(["target", "add", target]))?;
+        let mut args = vec!["build", "-p", "steam-rs", "--target", target];
+        if release {
+            args.push("--release");
+        }
+        cargo(&root, &args, &[], None)?;
+        parts.push(root.join("target").join(target).join(profile).join("steam-rs"));
+    }
+    let out = root.join("target").join(profile).join("steam-rs");
+    fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
+    run(Command::new("lipo").arg("-create").args(&parts).arg("-output").arg(&out))?;
+    Ok(out)
 }
 
 /// The steamclient library for Apple Silicon and Intel games in one

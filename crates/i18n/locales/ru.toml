@@ -3526,3 +3526,6 @@
 "Load order" = "Порядок загрузки"
 "Sync order from Steam" = "Синхронизировать порядок из Steam"
 "{n} disabled" = "Отключено: {n}"
+
+"Open logs folder" = "Открыть папку с логами"
+"Report an issue…" = "Сообщить об ошибке…"

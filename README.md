@@ -32,7 +32,7 @@ A native, unofficial Steam desktop client written in Rust with [egui](https://gi
 - **Native Shift+Tab overlay** — Drawn directly inside D3D11/D3D12 games on Windows; floating window overlay on macOS and other renderers.
 - **Big Picture mode** — Controller-driven TV UI with right-stick & drag scrolling, Guide/Xbox mouse chords, power menu, and screensaver.
 - **Idle farming** — Accumulate playtime on multiple games without launching them, with stop-after timers and pause-on-launch.
-- **Windows & macOS** — Native macOS Apple Silicon builds with Steam Play support (CrossOver / Wine + DXVK).
+- **Windows & macOS** — Native universal macOS builds (Apple Silicon & Intel) with Steam Play support (CrossOver / Wine + DXVK).
 - **Anti-cheat safe** — Games using VAC, EAC, or BattlEye launch through the official Steam client.
 - **Extensible** — Custom themes ([docs/themes.md](docs/themes.md)) and sandboxed Rhai plugins ([docs/plugin-api.md](docs/plugin-api.md)).
 - **Built-in bug reports** — Error toasts, failed launches, and crashes capture scrubbed logs (`steamclient.log` included) for one-click GitHub issue drafts.
@@ -48,7 +48,7 @@ Grab binaries from [GitHub Releases](https://github.com/madonchik123/SteamInRust
 | --- | --- |
 | `SteamInRust-Setup-<version>.exe` | **Windows 10/11 (64-bit)** — user-level installer with auto-updates |
 | `SteamInRust-<version>-portable.zip` | **Windows 10/11 (64-bit)** — portable archive (no auto-update) |
-| `SteamInRust-<version>-macos.dmg` | **macOS 11+ (Apple Silicon)** — drag to Applications, auto-updates |
+| `SteamInRust-<version>-macos.dmg` | **macOS 11+ (Apple Silicon & Intel)** — universal binary, drag to Applications, auto-updates |
 | `SHA256SUMS*.txt` | SHA-256 checksums for verification |
 
 > **Unsigned binaries:** On Windows SmartScreen, click **More info → Run anyway**. On macOS, **right-click → Open → Open** (or allow in **System Settings → Privacy & Security → Open Anyway**).

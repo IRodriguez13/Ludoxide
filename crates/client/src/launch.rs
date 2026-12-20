@@ -479,11 +479,16 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
     }
     let id = app.app_id.to_string();
     // Always capture steamclient DLL diagnostics unless the user overrode the path.
+    // Rotate at 5 MiB so long sessions never grow the file unboundedly.
     if std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG").is_none() {
         if let Some(dirs) = directories::ProjectDirs::from("", "", "SteamInRust") {
             let log_dir = dirs.data_local_dir();
             let _ = std::fs::create_dir_all(log_dir);
-            cmd.env("STEAMINRUST_STEAMCLIENT_LOG", log_dir.join("steamclient.log"));
+            let log_path = log_dir.join("steamclient.log");
+            if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
+                let _ = std::fs::rename(&log_path, log_dir.join("steamclient.old.log"));
+            }
+            cmd.env("STEAMINRUST_STEAMCLIENT_LOG", log_path);
         }
     }
     cmd.env(crate::ipc::protocol::ENV_IPC, ipc_env)

@@ -591,8 +591,8 @@ fn view_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Actio
     });
 }
 
-/// "Help": support and updates.
-fn help_menu(_app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>) {
+/// "Help": support, updates, and diagnostics.
+fn help_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>) {
     let r = text_menu_button(ui, t, t!("Help|menu"), false);
     egui::Popup::menu(&r).width(280.0).show(|ui| {
         if w::menu_item(ui, t, icons::INFO, t!("Steam Support")).clicked() {
@@ -601,6 +601,17 @@ fn help_menu(_app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Acti
         // Like Steam's "Check for Steam Client Updates…".
         if w::menu_item(ui, t, icons::REFRESH, t!("Check for SteamInRust updates…")).clicked() {
             crate::updater::check(ui.ctx().clone(), true);
+        }
+        if w::menu_item(ui, t, icons::WARNING, t!("Report an issue…")).clicked() {
+            app.open_report(String::new());
+            egui::Popup::close_all(ui.ctx());
+        }
+        if w::menu_item(ui, t, icons::FOLDER, t!("Open logs folder")).clicked() {
+            if let Some(dir) = crate::diagnostics::logs_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                local::open_folder(&dir);
+            }
+            egui::Popup::close_all(ui.ctx());
         }
     });
 }
