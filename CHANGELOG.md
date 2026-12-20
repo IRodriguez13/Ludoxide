@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.2](https://github.com/madonchik123/SteamInRust/compare/v0.21.1...v0.21.2) (2026-12-20)
+
+
+### Fixes
+
+* fix macOS steamclient32 artifact handoff in CI/release and resolve legacy SteamController interface ([#232](https://github.com/madonchik123/SteamInRust/issues/232)) ([e869c67](https://github.com/madonchik123/SteamInRust/commit/e869c67554a8ce14b4c211ba4f08634ef337376b))
+
 ## [0.21.1](https://github.com/madonchik123/SteamInRust/compare/v0.21.0...v0.21.1) (2026-12-20)
 
 
