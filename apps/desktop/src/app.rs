@@ -313,6 +313,7 @@ impl SteamApp {
     pub fn new(cc: &eframe::CreationContext<'_>, link: Option<String>) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::install_fonts(&cc.egui_ctx);
+        cc.egui_ctx.add_plugin(OtherWindowsScrollSpeed);
         // `--embed-windows` (with `--offscreen`): other windows (a game's
         // Properties…) draw inside the main one, so a preview can capture them.
         if offscreen() && std::env::args().any(|a| a == "--embed-windows") {
@@ -1373,17 +1374,8 @@ impl eframe::App for SteamApp {
         }
         self.preview_input(ctx, raw_input);
         let speed = self.prefs.scroll_speed.clamp(0.5, 3.0);
-        if (speed - 1.0).abs() > f32::EPSILON {
-            for event in &mut raw_input.events {
-                if let egui::Event::MouseWheel { delta, modifiers, .. } = event {
-                    // Ctrl/Cmd + wheel zooms; leave its speed alone.
-                    if !modifiers.command && !modifiers.ctrl {
-                        delta.x *= speed;
-                        delta.y *= speed;
-                    }
-                }
-            }
-        }
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsScrollSpeed::ID), speed));
+        scale_wheel(raw_input, speed);
         self.bigpicture.feed_wheel(raw_input);
     }
 
@@ -1650,6 +1642,87 @@ enum WindowMode {
     Splash,
     SignIn,
     Main,
+}
+
+fn scale_wheel(raw_input: &mut egui::RawInput, speed: f32) {
+    if (speed - 1.0).abs() <= f32::EPSILON {
+        return;
+    }
+    for event in &mut raw_input.events {
+        if let egui::Event::MouseWheel { delta, modifiers, .. } = event {
+            // Ctrl/Cmd + wheel zooms; leave its speed alone.
+            if !modifiers.command && !modifiers.ctrl {
+                delta.x *= speed;
+                delta.y *= speed;
+            }
+        }
+    }
+}
+
+/// eframe skips `raw_input_hook` for immediate viewports; egui's plugins
+/// see every viewport's input.
+struct OtherWindowsScrollSpeed;
+
+impl OtherWindowsScrollSpeed {
+    const ID: &str = "scroll_speed";
+}
+
+impl egui::Plugin for OtherWindowsScrollSpeed {
+    fn debug_name(&self) -> &'static str {
+        Self::ID
+    }
+
+    fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.viewport_id != egui::ViewportId::ROOT {
+            let speed = ctx.data(|d| d.get_temp(egui::Id::unique(Self::ID))).unwrap_or(1.0);
+            scale_wheel(input, speed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod scroll_speed_tests {
+    use super::OtherWindowsScrollSpeed;
+    use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Plugin, RawInput, TouchPhase, ViewportId, vec2};
+
+    fn wheel(viewport_id: ViewportId, modifiers: Modifiers) -> RawInput {
+        RawInput {
+            viewport_id,
+            events: vec![Event::MouseWheel { unit: MouseWheelUnit::Line, delta: vec2(0.0, 1.0), phase: TouchPhase::Move, source: MouseWheelSource::Unknown, modifiers }],
+            ..Default::default()
+        }
+    }
+
+    fn dy(input: &RawInput) -> f32 {
+        match input.events[0] {
+            Event::MouseWheel { delta, .. } => delta.y,
+            _ => unreachable!(),
+        }
+    }
+
+    /// One wheel notch in `viewport_id` with the speed set to 2.5x.
+    fn scrolled(viewport_id: ViewportId, modifiers: Modifiers) -> f32 {
+        let ctx = egui::Context::default();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsScrollSpeed::ID), 2.5_f32));
+        let mut input = wheel(viewport_id, modifiers);
+        OtherWindowsScrollSpeed.input_hook(&ctx, &mut input);
+        dy(&input)
+    }
+
+    #[test]
+    fn friends_window_scrolls_at_the_set_speed() {
+        assert_eq!(scrolled(ViewportId::from_hash_of("friends-window"), Modifiers::NONE), 2.5);
+    }
+
+    #[test]
+    fn ctrl_wheel_zoom_keeps_its_own_speed() {
+        assert_eq!(scrolled(ViewportId::from_hash_of("friends-window"), Modifiers::CTRL), 1.0);
+    }
+
+    #[test]
+    fn main_window_is_left_to_raw_input_hook() {
+        assert_eq!(scrolled(ViewportId::ROOT, Modifiers::NONE), 1.0);
+    }
 }
 
 #[cfg(test)]
