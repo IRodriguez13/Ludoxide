@@ -6,6 +6,7 @@
 mod device;
 #[cfg(windows)]
 pub use device::{Pad, connected};
+pub mod triton;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Model {

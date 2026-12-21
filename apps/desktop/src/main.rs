@@ -5,6 +5,7 @@ mod app;
 mod bigpicture;
 mod builtin;
 mod chrome;
+mod controller_fw;
 mod demo;
 mod diagnostics;
 mod dock;

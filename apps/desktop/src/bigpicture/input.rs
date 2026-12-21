@@ -54,6 +54,13 @@ static REPEAT_LEVEL: AtomicU8 = AtomicU8::new(1);
 static STICK_LEVEL: AtomicU8 = AtomicU8::new(1);
 /// Our window is in front, so presses count.
 static FRONT: AtomicBool = AtomicBool::new(true);
+/// Temporarily stop touching controllers (e.g. during firmware flashing).
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Pause or resume background controller polling.
+pub fn set_paused(paused: bool) {
+    PAUSED.store(paused, Ordering::Relaxed);
+}
 
 /// Apply the controller settings.
 pub fn tune(swap_ab: bool, repeat: u8, stick: u8, front: bool) {
@@ -118,7 +125,22 @@ fn read_pads(tx: mpsc::Sender<PadEvent>, ctx: egui::Context) {
     let mut announced = None;
     loop {
         #[cfg(windows)]
+        if PAUSED.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        #[cfg(windows)]
         if plugged::count() == 0 {
+            // Check for Valve Steam Controller (2026) / Proteus wireless dongle (#248).
+            if let Some((path, model)) = sonypad::triton::connected().next()
+                && let Ok(pad) = sonypad::triton::Pad::open(&path, model)
+            {
+                announced = None;
+                if !read_triton(pad, &tx, &ctx) {
+                    return;
+                }
+                continue;
+            }
             // Windows has no controller for us, but a PlayStation one may be
             // there all the same.
             if let Some(pad) = sonypad::connected().find_map(|(path, model)| sonypad::Pad::open(&path, model).ok()) {
@@ -249,6 +271,133 @@ fn playstation_buttons(state: &sonypad::State) -> Vec<gilrs::Button> {
     use sonypad::button::*;
     let all = [(CROSS, Button::South), (CIRCLE, Button::East), (SQUARE, Button::West), (TRIANGLE, Button::North), (L1, Button::LeftTrigger), (R1, Button::RightTrigger), (OPTIONS, Button::Start)];
     all.iter().filter(|(bit, _)| state.buttons & bit != 0).map(|(_, b)| *b).chain(state.ps.then_some(Button::Mode)).collect()
+}
+
+/// Read a Valve Steam Controller (2026 / Triton) over its vendor HID
+/// interface (#248). Turns lizard mode off while our window is active
+/// (resending every 3s because the controller times it out), and turns it
+/// back on when unfocused or released so the trackpad keeps working as a
+/// mouse on the desktop.
+#[cfg(windows)]
+fn read_triton(mut pad: sonypad::triton::Pad, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
+    use sonypad::triton::{Report, button};
+    let send = |e: PadEvent| {
+        let ok = tx.send(e).is_ok();
+        ctx.request_repaint();
+        ok
+    };
+    tracing::info!("controllers: reading Steam Controller (2026) directly");
+    if !send(PadEvent::Connected(1)) {
+        return false;
+    }
+    let mut held = Held::default();
+    let mut before: Option<Vec<gilrs::Button>> = None;
+    let mut last_lizard_off: Option<Instant> = None;
+    let mut lizard_is_on = true;
+    let mut guide_held = false;
+    let mut guide_chord = false;
+    let mut looked = Instant::now();
+
+    loop {
+        if PAUSED.load(Ordering::Relaxed) {
+            return true;
+        }
+        let front = FRONT.load(Ordering::Relaxed);
+        if front {
+            if lizard_is_on || last_lizard_off.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                let _ = pad.set_lizard_mode(false);
+                lizard_is_on = false;
+                last_lizard_off = Some(Instant::now());
+            }
+        } else if !lizard_is_on {
+            let _ = pad.set_lizard_mode(true);
+            lizard_is_on = true;
+            last_lizard_off = None;
+        }
+
+        std::thread::sleep(Duration::from_millis(if front { 8 } else { 100 }));
+        pad.skip_old();
+        let Ok(report) = pad.read() else { return true };
+        let Some(Report::State(state)) = report else { continue };
+
+        let all = [
+            (button::A, gilrs::Button::South),
+            (button::B, gilrs::Button::East),
+            (button::X, gilrs::Button::West),
+            (button::Y, gilrs::Button::North),
+            (button::L, gilrs::Button::LeftTrigger),
+            (button::R, gilrs::Button::RightTrigger),
+            (button::MENU, gilrs::Button::Start),
+            (button::STEAM, gilrs::Button::Mode),
+        ];
+        let now: Vec<gilrs::Button> = all.iter().filter(|(bit, _)| state.buttons & bit != 0).map(|(_, b)| *b).collect();
+        if let Some(before) = before.as_ref().filter(|_| front) {
+            for b in now.iter().filter(|b| !before.contains(b)) {
+                match b {
+                    gilrs::Button::Mode => {
+                        guide_held = true;
+                        guide_chord = false;
+                    }
+                    gilrs::Button::RightTrigger if guide_held => {
+                        guide_chord = true;
+                        super::mouse::right_click();
+                    }
+                    gilrs::Button::Start if guide_held => {
+                        guide_chord = true;
+                        super::mouse::alt_tab();
+                    }
+                    other => {
+                        if let Some(p) = button_press(*other, SWAP_AB.load(Ordering::Relaxed))
+                            && !send(PadEvent::Press(p))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if before.contains(&gilrs::Button::Mode) && !now.contains(&gilrs::Button::Mode) {
+                let fire_guide = guide_held && !guide_chord;
+                guide_held = false;
+                guide_chord = false;
+                if fire_guide && !send(PadEvent::Press(Press::Guide)) {
+                    return false;
+                }
+            }
+        }
+        before = Some(now);
+        held.dpad = state.dpad();
+        let axis = |v: i16| (v as f32 / 32767.0).clamp(-1.0, 1.0);
+        held.stick_x(axis(state.left_stick[0]));
+        held.stick_y(axis(state.left_stick[1]));
+        let right_stick = (axis(state.right_stick[0]), axis(state.right_stick[1]));
+
+        if front {
+            if !held.fire(&send) {
+                return false;
+            }
+            if guide_held {
+                if right_stick.0.abs() > 0.15 || right_stick.1.abs() > 0.15 {
+                    let dx = (right_stick.0 * 14.0).round() as i32;
+                    let dy = (-right_stick.1 * 14.0).round() as i32;
+                    if dx != 0 || dy != 0 {
+                        super::mouse::move_by(dx, dy);
+                        guide_chord = true;
+                    }
+                }
+            } else if right_stick.1.abs() > 0.25 {
+                let delta = -right_stick.1 * 28.0;
+                if !send(PadEvent::Scroll(delta)) {
+                    return false;
+                }
+            }
+        }
+        if looked.elapsed() > Duration::from_secs(1) {
+            looked = Instant::now();
+            if plugged::count() > 0 {
+                return true;
+            }
+        }
+    }
 }
 
 /// The directions held, on the D-pad and the left stick: up, down, left, right.

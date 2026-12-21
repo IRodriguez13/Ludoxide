@@ -10,7 +10,7 @@
 mod chat;
 mod focus;
 mod idle;
-mod input;
+pub(crate) mod input;
 mod menu;
 mod mouse;
 mod paint;

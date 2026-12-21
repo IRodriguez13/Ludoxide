@@ -41,7 +41,7 @@ pub fn connected() -> impl Iterator<Item = (String, Model)> {
 }
 
 /// The path of every HID device.
-fn hid_paths() -> Vec<String> {
+pub(crate) fn hid_paths() -> Vec<String> {
     let size = size_of::<RAWINPUTDEVICELIST>() as u32;
     let mut n = 0u32;
     // SAFETY: each call writes at most the length it's given, into a buffer

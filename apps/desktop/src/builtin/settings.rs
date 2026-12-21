@@ -30,13 +30,14 @@ enum Section {
     Folders,
     Cloud,
     Overlay,
+    Controller,
     Accessibility,
     Plugins,
     About,
 }
 
 /// The sections, in the design's order; `None` draws a divider.
-const SECTIONS: [Option<(Section, &str)>; 22] = [
+const SECTIONS: [Option<(Section, &str)>; 23] = [
     Some((Section::Account, "Account")),
     Some((Section::Friends, "Friends & Chat")),
     Some((Section::Family, "Family")),
@@ -55,6 +56,7 @@ const SECTIONS: [Option<(Section, &str)>; 22] = [
     Some((Section::Folders, "Storage")),
     Some((Section::Cloud, "Cloud")),
     Some((Section::Overlay, "In game")),
+    Some((Section::Controller, "Controller")),
     Some((Section::Accessibility, "Accessibility")),
     None,
     Some((Section::Plugins, "Plugins")),
@@ -120,6 +122,8 @@ pub struct Settings {
     user_themes: Option<Vec<Theme>>,
     /// Show the account name instead of dots.
     reveal_account: bool,
+    /// Firmware check/update state for Valve controllers (#249).
+    controller_fw: crate::controller_fw::SharedState,
 }
 
 impl Settings {
@@ -134,6 +138,7 @@ impl Settings {
             privacy_pending: None,
             user_themes: None,
             reveal_account: false,
+            controller_fw: crate::controller_fw::new_state(),
         }
     }
 }
@@ -243,6 +248,7 @@ impl Extension for Settings {
                     ctx.settings_for("store", ui);
                 }),
                 Section::Overlay => overlay(ui, &t, ctx, &self.flags),
+                Section::Controller => controller_section(ui, &t, &self.controller_fw),
                 Section::Folders => folders(ui, &t, ctx),
                 Section::About => about(ui, &t),
             },
@@ -1348,6 +1354,98 @@ fn key_label(code: global_hotkey::hotkey::Code) -> String {
         "Slash" => "/".to_string(),
         _ => name,
     }
+}
+
+fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::SharedState) {
+    let ctx = ui.ctx().clone();
+    let snap = fw_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let busy = snap.checking || snap.updating_serial.is_some();
+
+    group(ui, t, &i18n::tr_dyn("Steam Controller (2026)"), |ui| {
+        ui.label(w::body_m(
+            t,
+            i18n::tr_dyn("Steam Controller (2026) and its wireless adapter work directly in Big Picture without the official Steam client."),
+            t.text_dim,
+        ));
+        ui.add_space(t.spacing.sm);
+        #[cfg(windows)]
+        {
+            let count = sonypad::triton::connected().count();
+            let status = if count == 0 {
+                i18n::tr_dyn("No Steam Controller (2026) detected.").to_string()
+            } else {
+                format!("{count} controller interface(s) detected")
+            };
+            ui.label(w::body_m(t, status, if count > 0 { t.accent } else { t.text_dim }));
+        }
+        #[cfg(not(windows))]
+        {
+            ui.label(w::body_m(t, i18n::tr_dyn("Direct HID support and firmware updates are currently Windows-only."), t.text_dim));
+        }
+    });
+
+    ui.add_space(t.spacing.md);
+
+    group(ui, t, &i18n::tr_dyn("Firmware Updates"), |ui| {
+        if let Some(ref exe) = snap.updater_path {
+            ui.label(w::body_s(t, format!("Updater: {}", exe.display()), t.text_dim));
+        } else {
+            ui.label(w::body_m(
+                t,
+                i18n::tr_dyn("Valve's standalone hardwareupdater.exe was not found. Install it under Steam's bin/hardwareupdater folder or SteamInRust's config/hardwareupdater folder to check and flash controller firmware."),
+                t.text_dim,
+            ));
+        }
+        ui.add_space(t.spacing.sm);
+
+        let check_label = if snap.checking {
+            i18n::tr_dyn("Checking…")
+        } else {
+            i18n::tr_dyn("Check for updates")
+        };
+        if ui.add_enabled(!busy, egui::Button::new(check_label)).clicked() {
+            crate::controller_fw::check_updates(fw_state.clone(), ctx.clone());
+        }
+
+        if let Some(ref err) = snap.error {
+            ui.add_space(t.spacing.sm);
+            ui.label(w::body_m(t, err, t.danger));
+        }
+        if let Some(ref ok) = snap.last_success {
+            ui.add_space(t.spacing.sm);
+            ui.label(w::body_m(t, ok, t.accent));
+        }
+
+        if let Some(ref sn) = snap.updating_serial {
+            ui.add_space(t.spacing.md);
+            ui.label(w::body_m(t, i18n::tr_dyn("Do not unplug the controller while updating."), t.danger));
+            ui.add_space(t.spacing.xs);
+            ui.add(egui::ProgressBar::new(snap.progress as f32 / 100.0).show_percentage().text(format!("{} ({sn})", snap.stage)));
+        }
+
+        if !snap.devices.is_empty() {
+            ui.add_space(t.spacing.md);
+            for dev in &snap.devices {
+                let title = if dev.name.is_empty() { &dev.kind } else { &dev.name };
+                let desc = if dev.has_update() {
+                    if dev.must_update {
+                        format!("{} · SN {} · FW {} → {} (Required)", title, dev.serial_number, dev.current_ts, dev.update_ts)
+                    } else {
+                        format!("{} · SN {} · FW {} → {}", title, dev.serial_number, dev.current_ts, dev.update_ts)
+                    }
+                } else {
+                    format!("{} · SN {} · FW {} (Up to date)", title, dev.serial_number, dev.current_ts)
+                };
+                ui.horizontal(|ui| {
+                    ui.label(w::body_m(t, desc, if dev.must_update { t.danger } else { t.text }));
+                    if dev.has_update() && ui.add_enabled(!busy, egui::Button::new(i18n::tr_dyn("Update firmware"))).clicked() {
+                        crate::controller_fw::start_update(fw_state.clone(), dev.serial_number.clone(), ctx.clone());
+                    }
+                });
+                ui.add_space(t.spacing.xs);
+            }
+        }
+    });
 }
 
 fn folders(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
