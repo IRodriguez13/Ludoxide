@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.1](https://github.com/madonchik123/SteamInRust/compare/v0.22.0...v0.22.1) (2026-12-21)
+
+
+### Fixes
+
+* Intel macOS 14 rpath, regional store pricing, cover fallback, Workshop size dropdown ([#244](https://github.com/madonchik123/SteamInRust/issues/244)) ([77c3baa](https://github.com/madonchik123/SteamInRust/commit/77c3baa2f6ed5eecfd2a02e4ea441c1b65bda48d))
+* the screensaver's bouncing logo moves smoothly ([#237](https://github.com/madonchik123/SteamInRust/issues/237)) ([790f38a](https://github.com/madonchik123/SteamInRust/commit/790f38a007814956a02a52adfd5ee0c55afa230c))
+
 ## [0.22.0](https://github.com/madonchik123/SteamInRust/compare/v0.21.2...v0.22.0) (2026-12-20)
 
 
