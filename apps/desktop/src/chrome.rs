@@ -113,6 +113,118 @@ pub fn fix_frameless_windows() {
 #[cfg(not(windows))]
 pub fn fix_frameless_windows() {}
 
+/// Work around a winit 0.30.13 bug on Windows 11 (#245, upstream winit#4694)
+/// where dragging any window across monitors with different DPI scaling enters
+/// a `WM_DPICHANGED` feedback loop that stretches/resizes the window instead of
+/// moving it. During a live drag/resize (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`),
+/// let winit process `WM_DPICHANGED` once to update its scale factor, suppress
+/// recursive `WM_DPICHANGED` calls, and re-apply the OS-suggested rect directly.
+#[cfg(windows)]
+pub fn fix_mixed_dpi_drag() {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+
+    static ORIG_PROCS: LazyLock<Mutex<HashMap<isize, WNDPROC>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    thread_local! {
+        static DRAGGING_HWND: Cell<isize> = const { Cell::new(0) };
+        static IN_DPI_CHANGE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    unsafe extern "system" fn dpi_drag_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let key = hwnd as isize;
+        let orig = ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner()).get(&key).copied().flatten();
+        let call_orig = |h, m, w, l| unsafe {
+            match orig {
+                Some(p) => CallWindowProcW(Some(p), h, m, w, l),
+                None => DefWindowProcW(h, m, w, l),
+            }
+        };
+
+        match msg {
+            WM_ENTERSIZEMOVE => {
+                DRAGGING_HWND.set(key);
+                call_orig(hwnd, msg, wparam, lparam)
+            }
+            WM_EXITSIZEMOVE => {
+                if DRAGGING_HWND.get() == key {
+                    DRAGGING_HWND.set(0);
+                }
+                call_orig(hwnd, msg, wparam, lparam)
+            }
+            WM_NCDESTROY => {
+                if DRAGGING_HWND.get() == key {
+                    DRAGGING_HWND.set(0);
+                }
+                ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+                if let Some(p) = orig {
+                    unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, p as *const () as isize) };
+                }
+                call_orig(hwnd, msg, wparam, lparam)
+            }
+            WM_DPICHANGED => {
+                if IN_DPI_CHANGE.get() {
+                    return 0;
+                }
+                if DRAGGING_HWND.get() == key && lparam != 0 {
+                    let suggested = unsafe { *(lparam as *const RECT) };
+                    let w = suggested.right - suggested.left;
+                    let h = suggested.bottom - suggested.top;
+                    if w > 0 && h > 0 {
+                        IN_DPI_CHANGE.set(true);
+                        let _ = call_orig(hwnd, msg, wparam, lparam);
+                        unsafe {
+                            SetWindowPos(hwnd, std::ptr::null_mut(), suggested.left, suggested.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                        }
+                        IN_DPI_CHANGE.set(false);
+                        return 0;
+                    }
+                }
+                call_orig(hwnd, msg, wparam, lparam)
+            }
+            _ => call_orig(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> i32 {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != std::process::id() {
+                return 1;
+            }
+            let current = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+            let ours = dpi_drag_wndproc as *const () as isize;
+            if current == 0 || current == ours {
+                return 1;
+            }
+            let mut procs = ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner());
+            let prev: WNDPROC = std::mem::transmute(current);
+            procs.insert(hwnd as isize, prev);
+            drop(procs);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
+            1
+        }
+    }
+    unsafe {
+        EnumWindows(Some(each), 0);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn fix_mixed_dpi_drag() {}
+
 /// A window with our own title bar: no system frame on Windows (unless the
 /// player chose the Windows one); on macOS the system frame with a
 /// see-through title bar over our content.

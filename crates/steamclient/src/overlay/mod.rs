@@ -135,7 +135,21 @@ fn watch_crashes() {
                 let code = r.ExceptionCode.0 as u32;
                 let flow = matches!(code, 0xE06D7363 | 0xE0434352 | 0x40010006 | 0x4001000A | 0x406D1388 | 0x0000_06BA | 0x80000003 | 0x80000004 | 0x80000026);
                 if !flow && code & 0x8000_0000 != 0 {
-                    crate::log!("overlay: exception {code:#010x} at {:#018x} (params {})", r.ExceptionAddress as usize, r.NumberParameters);
+                    if r.NumberParameters >= 2 {
+                        let kind = match r.ExceptionInformation[0] {
+                            0 => "read",
+                            1 => "write",
+                            8 => "exec",
+                            _ => "access",
+                        };
+                        crate::log!(
+                            "overlay: exception {code:#010x} at {:#018x} ({kind} {:#018x})",
+                            r.ExceptionAddress as usize,
+                            r.ExceptionInformation[1]
+                        );
+                    } else {
+                        crate::log!("overlay: exception {code:#010x} at {:#018x} (params {})", r.ExceptionAddress as usize, r.NumberParameters);
+                    }
                 }
             }
         }

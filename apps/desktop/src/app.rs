@@ -1397,6 +1397,8 @@ impl eframe::App for SteamApp {
         self.window_icon.show(frame, self.prefs.tray_icon);
         // #154: with the Windows title bar chosen, the other windows too.
         crate::chrome::fix_frameless_windows();
+        // #245: avoid winit 0.30.13 runaway resize on mixed-DPI drags (Windows 11).
+        crate::chrome::fix_mixed_dpi_drag();
         crate::image_cache::trim_decoded(&ctx);
         crate::texture_cache::tick(&ctx);
         crate::builtin::profile::drop_hidden_videos();
