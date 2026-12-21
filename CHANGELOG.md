@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.0](https://github.com/madonchik123/SteamInRust/compare/v0.22.1...v0.23.0) (2026-12-21)
+
+
+### New
+
+* Steam Controller (2026) HID driver ([#248](https://github.com/madonchik123/SteamInRust/issues/248)) and firmware updater UI ([#249](https://github.com/madonchik123/SteamInRust/issues/249)) ([#252](https://github.com/madonchik123/SteamInRust/issues/252)) ([3b8e6d2](https://github.com/madonchik123/SteamInRust/commit/3b8e6d2dfb2efb57902a22da7906bfced6eb3df4))
+
+
+### Fixes
+
+* scroll speed setting applies to Friends & Chat and other windows ([#247](https://github.com/madonchik123/SteamInRust/issues/247)) ([edfe722](https://github.com/madonchik123/SteamInRust/commit/edfe722d5f65b1dea00a294780f37db84f39e581)), closes [#246](https://github.com/madonchik123/SteamInRust/issues/246)
+* Windows 11 mixed-DPI drag resize loop ([#245](https://github.com/madonchik123/SteamInRust/issues/245)) and atomic steamclient logs ([#239](https://github.com/madonchik123/SteamInRust/issues/239)) ([#251](https://github.com/madonchik123/SteamInRust/issues/251)) ([6c2eb8f](https://github.com/madonchik123/SteamInRust/commit/6c2eb8f7df0aef3d307dc2232e51ab387e019cd2))
+
 ## [0.22.1](https://github.com/madonchik123/SteamInRust/compare/v0.22.0...v0.22.1) (2026-12-21)
 
 
