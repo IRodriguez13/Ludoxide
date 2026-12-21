@@ -190,7 +190,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
                                 ui.label(w::text(format!("{}  {}", icons::CHECK, t!("Running")), 13.5, t.play));
                             }
                             Some(ShownStage::Failed(e)) => {
-                                ui.add(egui::Label::new(w::text(format!("{}  {}", icons::WARNING, i18n::tr_dyn(e.as_str())), 13.0, t.danger)).wrap());
+                                ui.add(egui::Label::new(w::text(format!("{}  {}", icons::WARNING, i18n::tr_dyn(e.as_str())), 13.0, t.danger)).wrap().selectable(true));
                             }
                             None => {}
                         }

@@ -579,6 +579,32 @@ fn parse_workshop_items(game: &InstalledGame, ws: &Path, text: Option<String>) -
     items
 }
 
+/// Workshop item IDs in the exact order they appear in Steam's
+/// `appworkshop_<app>.acf` (`WorkshopItemsInstalled`), without re-sorting by
+/// update time (#228).
+pub fn workshop_steam_order(game: &InstalledGame) -> Vec<u64> {
+    let acf = game.library.join("steamapps").join("workshop").join(format!("appworkshop_{}.acf", game.app_id));
+    let Ok(text) = fs::read_to_string(acf) else { return Vec::new() };
+    parse_workshop_steam_order(&text)
+}
+
+fn parse_workshop_steam_order(text: &str) -> Vec<u64> {
+    let Ok(doc) = vdf::parse(text) else { return Vec::new() };
+    let mut ids = Vec::new();
+    for section in ["WorkshopItemDetails", "WorkshopItemsInstalled"] {
+        if let Some(obj) = doc.path(&["AppWorkshop", section]) {
+            for (k, _) in obj.iter() {
+                if let Ok(id) = k.parse::<u64>() {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
 /// Delete a workshop item's downloaded files (Steam re-downloads it unless
 /// you also unsubscribe).
 pub fn delete_workshop_files(item: &WorkshopItem) -> Result<(), String> {

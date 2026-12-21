@@ -238,7 +238,13 @@ fn steam_rs_mac(release: bool) -> Result<PathBuf> {
         if release {
             args.push("--release");
         }
-        cargo(&root, &args, &[], None)?;
+        // Bake /usr/lib/swift into LC_RPATH so macOS 14 Intel/ARM find
+        // @rpath/libswiftCore.dylib at startup (#234).
+        let rustflags = match std::env::var("RUSTFLAGS") {
+            Ok(prev) if !prev.trim().is_empty() => format!("{prev} -C link-arg=-Wl,-rpath,/usr/lib/swift"),
+            _ => "-C link-arg=-Wl,-rpath,/usr/lib/swift".into(),
+        };
+        cargo(&root, &args, &[("RUSTFLAGS", rustflags.as_ref())], None)?;
         parts.push(root.join("target").join(target).join(profile).join("steam-rs"));
     }
     let out = root.join("target").join(profile).join("steam-rs");
@@ -260,7 +266,13 @@ fn steamclient_mac(release: bool) -> Result<PathBuf> {
         if release {
             args.push("--release");
         }
-        cargo(&root, &args, &[], None)?;
+        // Bake /usr/lib/swift into LC_RPATH so macOS 14 Intel/ARM find
+        // @rpath/libswiftCore.dylib at startup (#234).
+        let rustflags = match std::env::var("RUSTFLAGS") {
+            Ok(prev) if !prev.trim().is_empty() => format!("{prev} -C link-arg=-Wl,-rpath,/usr/lib/swift"),
+            _ => "-C link-arg=-Wl,-rpath,/usr/lib/swift".into(),
+        };
+        cargo(&root, &args, &[("RUSTFLAGS", rustflags.as_ref())], None)?;
         parts.push(root.join("target").join(target).join(profile).join("libsteamclient.dylib"));
     }
     let out = root.join("target").join(profile).join("steamclient.dylib");

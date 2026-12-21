@@ -170,7 +170,7 @@ impl Store {
         ui.spacing_mut().item_spacing.y = t.dense(18.0);
         let (r, _) = ui.allocate_exact_size(vec2(width, (width * 215.0 / 460.0).round()), Sense::hover());
         w::image_or_skeleton(ui, t, r, &d.header, t.corner_small());
-        ui.add(egui::Label::new(w::body_m(t, &d.short_description, t.text)).wrap());
+        ui.add(egui::Label::new(w::body_m(t, &d.short_description, t.text)).wrap().selectable(true));
         let info = self.browse_info(id);
         let label_w = t.dense(105.0);
         // Labels in a column, values after them.
@@ -368,7 +368,7 @@ impl Store {
             ui.spacing_mut().item_spacing.y = t.dense(7.0);
             ui.label(w::body_l(t, t!("Languages"), t.text_dim));
             if languages.is_empty() {
-                ui.add(egui::Label::new(w::body_s(t, d.languages.replace("*languages with full audio support", ""), t.text_dim)).wrap());
+                ui.add(egui::Label::new(w::body_s(t, d.languages.replace("*languages with full audio support", ""), t.text_dim)).wrap().selectable(true));
             } else {
                 self.languages_table(ui, t, &languages);
             }

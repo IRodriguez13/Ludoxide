@@ -751,7 +751,19 @@ impl Library {
         let sizes = [(0u8, t!("Any size")), (1, t!("Under 100 MB")), (2, t!("100 MB – 1 GB")), (3, t!("Over 1 GB"))];
         let gap = t.spacing.sm;
         let (search_w, select_w) = (220.0, button_w(ui, t, t!("Select")) + 20.0);
-        let one_row = search_w + choices_w(ui, t, &sorts) + choices_w(ui, t, &sizes) + select_w + gap * 4.0 <= ui.available_width();
+        let size_label = sizes.iter().find(|(v, _)| *v == props.ws_size).map(|(_, l)| *l).unwrap_or(t!("Any size"));
+        let size_dd_w = 148.0;
+        let one_row = search_w + choices_w(ui, t, &sorts) + size_dd_w + select_w + gap * 4.0 <= ui.available_width();
+        let mut size_combo = |ui: &mut Ui| {
+            egui::ComboBox::from_id_salt(("ws-size-filter", app))
+                .selected_text(size_label)
+                .width(size_dd_w)
+                .show_ui(ui, |ui| {
+                    for &(val, label) in &sizes {
+                        ui.selectable_value(&mut props.ws_size, val, label);
+                    }
+                });
+        };
         let mut select = |ui: &mut Ui| {
             let label = if props.ws_selecting { t!("Done") } else { t!("Select") };
             if w::toggle_chip(ui, t, label, &mut props.ws_selecting).changed() && !props.ws_selecting {
@@ -763,7 +775,7 @@ impl Library {
                 ui.spacing_mut().item_spacing.x = gap;
                 w::search(ui, t, &mut props.ws_search, &t!("Search your items"), search_w);
                 w::segmented(ui, t, &mut props.ws_sort, &sorts);
-                w::segmented(ui, t, &mut props.ws_size, &sizes);
+                size_combo(ui);
                 select(ui);
             });
         } else {
@@ -774,9 +786,11 @@ impl Library {
                 select(ui);
             });
             ui.add_space(gap);
-            choices(ui, t, &mut props.ws_sort, &sorts);
-            ui.add_space(gap);
-            choices(ui, t, &mut props.ws_size, &sizes);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap, gap);
+                choices(ui, t, &mut props.ws_sort, &sorts);
+                size_combo(ui);
+            });
         }
         let q = props.ws_search.trim().to_lowercase();
         const MB: u64 = 1024 * 1024;
@@ -809,7 +823,17 @@ impl Library {
                 };
                 ui.label(w::body_s(t, hint, t.text_dim));
                 if w::button(ui, t, Some(icons::REFRESH), t!("Sync order from Steam"), w::Kind::Ghost, w::Size::Sm).clicked() {
-                    ws_order = installed_ids.clone();
+                    let steam_order = local::manage::workshop_steam_order(g);
+                    if !steam_order.is_empty() {
+                        ws_order = steam_order.into_iter().filter(|id| installed_ids.contains(id)).collect();
+                        for &id in &installed_ids {
+                            if !ws_order.contains(&id) {
+                                ws_order.push(id);
+                            }
+                        }
+                    } else {
+                        ws_order = installed_ids.clone();
+                    }
                     order_dirty = true;
                 }
             });

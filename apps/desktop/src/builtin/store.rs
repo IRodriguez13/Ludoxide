@@ -368,9 +368,17 @@ impl Store {
         matches!(state, Some(Some(true)))
     }
 
-    /// Follow the wallet's country (prices) and the interface language.
+    /// Follow the account's actual store country (billing/wallet country_code,
+    /// which handles USD-billed LATAM/MENA regions like Argentina and Turkey),
+    /// falling back to currency_country(wallet) and then IP country (#243).
     /// `false` while signed in but Steam hasn't said the country yet.
     fn sync_locale(&mut self, ctx: &Ctx) -> bool {
+        if let Some(Ok(info)) = &ctx.state.economy.purchase_info {
+            let cc = info.country.trim().to_ascii_lowercase();
+            if !cc.is_empty() {
+                return self.sync_locale_to(cc);
+            }
+        }
         let wallet = ctx.state.wallet.map(|w| w.1);
         let Some(country) = model::store_country(wallet, &ctx.state.country) else {
             if ctx.state.steam_id != 0 {
@@ -548,6 +556,15 @@ impl Extension for Store {
 
     fn on_event(&mut self, event: &client::Event, ctx: &mut Ctx) {
         self.wallet_event(event);
+        if matches!(event, client::Event::LoggedIn { .. }) {
+            ctx.send(client::Command::Economy(client::economy::Request::LoadPurchaseInfo));
+        }
+        if let client::Event::Economy(client::economy::Reply::PurchaseInfo(Ok(info))) = event {
+            let cc = info.country.trim().to_ascii_lowercase();
+            if !cc.is_empty() {
+                self.sync_locale_to(cc);
+            }
+        }
         // Steam's wishlist (after a move, or anything else) replaces the order shown.
         if let client::Event::Wishlist(_) = event {
             self.wish.pending = None;

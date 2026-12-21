@@ -484,6 +484,42 @@ pub fn paint_cover_first(ui: &Ui, rect: Rect, urls: &[&str], radius: CornerRadiu
     false
 }
 
+/// Draw a game card's primary image (`cover_url`) or fallback (`header_url`).
+/// If the loaded image has a very different aspect ratio from `rect` (e.g. a
+/// landscape store header inside a portrait 2:3 cover card), draw it contained
+/// over `t.raised` instead of zooming in and cropping both sides (#241).
+fn paint_tile_art(ui: &Ui, t: &Theme, rect: Rect, primary: &str, fallback: &str, radius: CornerRadius) -> bool {
+    for (i, url) in [primary, fallback].iter().enumerate() {
+        if url.is_empty() {
+            continue;
+        }
+        match load(ui, url, rect.size(), true) {
+            (_, Some(tex)) => {
+                let (ta, ra) = (tex.size.x / tex.size.y.max(1.0), rect.width() / rect.height().max(1.0));
+                if i > 0 && (ta / ra > 1.65 || ra / ta > 1.65) {
+                    ui.painter().rect_filled(rect, radius, t.raised);
+                    let fit = if ta > ra {
+                        let h = rect.width() / ta;
+                        Rect::from_center_size(rect.center(), vec2(rect.width(), h))
+                    } else {
+                        let w = rect.height() * ta;
+                        Rect::from_center_size(rect.center(), vec2(w, rect.height()))
+                    };
+                    egui::Image::new(sized_url(url, fit.size() * ui.ctx().pixels_per_point(), false))
+                        .fit_to_exact_size(fit.size())
+                        .corner_radius(CornerRadius::ZERO)
+                        .paint_at(ui, fit);
+                    return true;
+                }
+                return paint_cover(ui, rect, url, radius);
+            }
+            (ImageState::Missing, _) => continue,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// [`paint_cover_first`] fading out toward the bottom: solid down to
 /// `solid` (0..1 of the height), clear at the bottom edge, so whatever is
 /// behind shows through (a game's hero picture over the page's background).
@@ -1413,7 +1449,7 @@ pub fn game_tile_info(ui: &mut Ui, t: &Theme, url: &str, fallback_url: &str, tit
     let on = resp.contains_pointer() && ui.is_enabled();
     let hover = ui.ctx().animate_bool_with_time(resp.id.with("hover"), on, 0.2);
     let r = t.radius_of(c);
-    if !paint_cover_first(ui, rect, &[url, fallback_url], r) {
+    if !paint_tile_art(ui, t, rect, url, fallback_url, r) {
         placeholder(ui, t, rect, title, r);
     }
     let p = ui.painter_at(rect);
