@@ -215,6 +215,24 @@ pub fn section_of(page: &str) -> &str {
     }
 }
 
+/// Public Steam web URL corresponding to the active page, if any (#259).
+fn page_url(page: &str, arg: Option<&str>) -> Option<String> {
+    match page {
+        "store" => match arg.and_then(|a| a.strip_prefix("app:")).and_then(|s| s.parse::<u32>().ok()) {
+            Some(id) => Some(format!("https://store.steampowered.com/app/{id}/")),
+            None => Some("https://store.steampowered.com/".into()),
+        },
+        "library" => arg.and_then(|s| s.parse::<u32>().ok()).map(|id| format!("https://store.steampowered.com/app/{id}/")),
+        "profile" => arg.and_then(|s| s.parse::<u64>().ok()).map(|id| format!("https://steamcommunity.com/profiles/{id}/")),
+        "hub" | "workshop" => arg.and_then(|s| s.parse::<u32>().ok()).map(|id| format!("https://steamcommunity.com/app/{id}/")),
+        "news" => arg.and_then(|s| s.parse::<u32>().ok()).map(|id| format!("https://store.steampowered.com/news/app/{id}")),
+        "community" => Some("https://steamcommunity.com/".into()),
+        "inventory" if arg.is_some_and(|a| a.starts_with("market")) => Some("https://steamcommunity.com/market/".into()),
+        "inventory" => Some("https://steamcommunity.com/my/inventory/".into()),
+        _ => None,
+    }
+}
+
 /// The open page's section; the Market (part of the inventory page) is
 /// Community's.
 fn current_section(app: &SteamApp) -> String {
@@ -285,6 +303,13 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
     let fwd = !app.forward.is_empty();
     if nav_arrow(ui, t, icons::CARET_RIGHT, t!("Forward"), fwd).clicked() && fwd {
         app.go_forward();
+    }
+    if let Some(url) = page_url(&app.prefs.page, app.current_arg.as_deref())
+        && w::icon_button(ui, t, icons::LINK, &i18n::tr_dyn("Copy page URL"), false, 0).clicked()
+    {
+        ui.ctx().copy_text(url.clone());
+        let now = ui.input(|i| i.time);
+        app.toast(now, i18n::tr_dyn("Copied page URL"), url);
     }
     ui.add_space(14.0);
     app_menu(app, ui, t, actions);

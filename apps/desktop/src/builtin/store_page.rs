@@ -114,7 +114,7 @@ impl Store {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.set_min_height(t.dense(53.0));
-                ui.add(egui::Label::new(w::heading_l(t, &d.name, t.text)).truncate().selectable(false));
+                ui.add(egui::Label::new(w::heading_l(t, &d.name, t.text)).truncate().selectable(true));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = t.dense(10.0);
                     if w::button(ui, t, None, t!("Community Hub"), w::Kind::Secondary, w::Size::Lg).clicked() {

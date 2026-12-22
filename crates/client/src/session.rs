@@ -26,14 +26,44 @@ enum Login {
     Offline(store::SavedAccount),
 }
 
+/// Check whether a Steam Family shared game has no free copies available.
+/// Returns `false` if the game is not in the shared map or if the current user
+/// owns a copy themselves.
+pub(crate) fn shared_copy_in_use(
+    me: SteamId,
+    app_id: AppId,
+    family_shared: &HashMap<AppId, Vec<SteamId>>,
+    family_running: &HashMap<AppId, Vec<SteamId>>,
+) -> bool {
+    let Some(owners) = family_shared.get(&app_id) else {
+        return false;
+    };
+    if owners.is_empty() || owners.contains(&me) {
+        return false;
+    }
+    let active_others = family_running
+        .get(&app_id)
+        .map(|members| members.iter().filter(|&&id| id != me).count())
+        .unwrap_or(0);
+    active_others >= owners.len()
+}
+
 /// Your family as Steam has it now, with names and avatars for members who
 /// aren't friends.
-async fn load_family(conn: &Connection, me: SteamId, language: &str, sink: &Sink) {
+async fn load_family(conn: &Connection, me: SteamId, language: &str, sink: &Sink) -> Option<HashMap<AppId, Vec<SteamId>>> {
     let r = crate::account::family(conn, me, language).await;
+    let mut shared_map = None;
     if let Ok(f) = &r {
         let mut ids: Vec<SteamId> = f.invites.iter().map(|i| i.inviter).collect();
         if let Some(g) = &f.family {
             ids.extend(g.members.iter().map(|m| m.steam_id).chain(g.invites.iter().map(|i| i.0)).chain(g.former.iter().copied()));
+            let mut map = HashMap::with_capacity(g.shared.len());
+            for a in &g.shared {
+                if !a.excluded {
+                    map.insert(a.app_id, a.owners.clone());
+                }
+            }
+            shared_map = Some(map);
         }
         ids.retain(|id| *id != me && *id != 0);
         if !ids.is_empty() {
@@ -41,6 +71,7 @@ async fn load_family(conn: &Connection, me: SteamId, language: &str, sink: &Sink
         }
     }
     sink(Event::Family(r));
+    shared_map
 }
 
 pub async fn run(mut cmds: Cmds, sink: Sink) {
@@ -338,6 +369,9 @@ struct Online {
     friends: HashMap<SteamId, Relationship>,
     clans: HashMap<SteamId, crate::community_actions::ClanRelationship>,
     personas: HashMap<SteamId, Persona>,
+    /// Track Steam Family shared library ownership and currently running copies.
+    family_shared: HashMap<AppId, Vec<SteamId>>,
+    family_running: HashMap<AppId, Vec<SteamId>>,
     /// Friends' rich presence as Steam last sent it (for the games we run).
     friend_rich: HashMap<SteamId, Vec<(String, String)>>,
     /// Games started with the 64-bit steamclient.dll, the one built with
@@ -512,6 +546,8 @@ async fn online(
         download_host: None,
         steam_root: None,
         cloud_off: Default::default(),
+        family_shared: HashMap::new(),
+        family_running: HashMap::new(),
         launched_dirs: HashMap::new(),
         queue: Default::default(),
         active_req: None,
@@ -585,6 +621,15 @@ async fn online(
         }
         // Play time and stats from an earlier offline run go to Steam now.
         st.flush_offline(sink);
+    }
+    let (family_tx, mut family_rx) = mpsc::unbounded_channel::<HashMap<AppId, Vec<SteamId>>>();
+    if !offline_start {
+        let (conn, sink, me, ftx) = (st.conn.clone(), sink.clone(), st.me, family_tx.clone());
+        tokio::spawn(async move {
+            if let Some(map) = load_family(&conn, me, "english", &sink).await {
+                let _ = ftx.send(map);
+            }
+        });
     }
     st.send_offline_lists(sink);
 
@@ -1176,16 +1221,22 @@ async fn online(
                     tokio::spawn(async move { sink(Event::AccountSecurity(crate::account::security(&conn).await)) });
                 }
                 Some(Command::LoadFamily { language }) => {
-                    let (conn, sink, me) = (st.conn.clone(), sink.clone(), st.me);
-                    tokio::spawn(async move { load_family(&conn, me, &language, &sink).await });
+                    let (conn, sink, me, ftx) = (st.conn.clone(), sink.clone(), st.me, family_tx.clone());
+                    tokio::spawn(async move {
+                        if let Some(map) = load_family(&conn, me, &language, &sink).await {
+                            let _ = ftx.send(map);
+                        }
+                    });
                 }
                 Some(Command::FamilyAction { action, language }) => {
-                    let (conn, sink, me) = (st.conn.clone(), sink.clone(), st.me);
+                    let (conn, sink, me, ftx) = (st.conn.clone(), sink.clone(), st.me, family_tx.clone());
                     tokio::spawn(async move {
                         let result = crate::account::family_action(&conn, me, &action).await;
                         sink(Event::FamilyActionDone { action, result });
                         // What Steam has now, whether it worked or not.
-                        load_family(&conn, me, &language, &sink).await;
+                        if let Some(map) = load_family(&conn, me, &language, &sink).await {
+                            let _ = ftx.send(map);
+                        }
                     });
                 }
                 Some(Command::LoadPurchases { language, cursor }) => st.with_web(sink, move |web, sink| async move {
@@ -1603,6 +1654,9 @@ async fn online(
             }
             Some((app_id, dir, args)) = launch_rx.recv() => {
                 let _ = st.launch(app_id, &dir, &args, sink, &exit_tx);
+            }
+            Some(shared) = family_rx.recv() => {
+                st.family_shared = shared;
             }
             Some((app_id, dir, args)) = ws_rx.recv() => launch_cloud!(app_id, dir, args),
             Some((app_id, report)) = vf_rx.recv() => {
@@ -2179,6 +2233,16 @@ impl Online {
                         sink(Event::NotificationsArrived(items));
                     }
                     self.load_notifications(sink);
+                } else if name.starts_with("FamilyGroupsClient.NotifyRunningApps") {
+                    if let Ok(n) = p.body::<proto::webui::CFamilyGroupsClientNotifyRunningAppsNotification>() {
+                        self.family_running.clear();
+                        for app in n.running_apps {
+                            let members: Vec<SteamId> = app.playing_members.iter().map(|m| m.member_steamid()).collect();
+                            if !members.is_empty() {
+                                self.family_running.insert(app.appid(), members);
+                            }
+                        }
+                    }
                 } else if name.starts_with("ChatRoomClient.NotifyIncomingChatMessage") {
                     let n: CChatRoomIncomingChatMessageNotification = p.body()?;
                     if let Some(m) = crate::groupchat::incoming(&n) {
@@ -3183,6 +3247,10 @@ impl Online {
             sink(Event::Error("Library is still loading, try again in a moment".into()));
             return Ok(());
         };
+        if shared_copy_in_use(self.me, app_id, &self.family_shared, &self.family_running) {
+            sink(Event::Error(format!("All shared copies of {} are currently in use.", app.name)));
+            return Ok(());
+        }
         if self.running.contains_key(&app_id) {
             // "Join game" while it runs: hand the join to the game, like Steam
             // (it said "already running" and nothing happened).
@@ -4268,6 +4336,45 @@ mod support_url_tests {
             assert!(super::validate_support_ticket_url(bad).is_err(), "must reject {bad}");
         }
         assert!(super::validate_support_ticket_url("https://help.steampowered.com/en/wizard/HelpRequest/HT-1234").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod shared_copy_tests {
+    use super::shared_copy_in_use;
+    use std::collections::HashMap;
+
+    #[test]
+    fn enforces_concurrent_shared_copy_limit() {
+        let me = 100;
+        let friend1 = 200;
+        let friend2 = 300;
+        let app = 420;
+        let mut shared = HashMap::new();
+        let mut running = HashMap::new();
+
+        // Not in family shared map -> allowed.
+        assert!(!shared_copy_in_use(me, app, &shared, &running));
+
+        // 1 copy owned by friend1, nobody playing -> allowed.
+        shared.insert(app, vec![friend1]);
+        assert!(!shared_copy_in_use(me, app, &shared, &running));
+
+        // 1 copy owned by friend1, friend1 playing -> blocked.
+        running.insert(app, vec![friend1]);
+        assert!(shared_copy_in_use(me, app, &shared, &running));
+
+        // 2 copies owned (friend1 + friend2), only friend1 playing -> allowed.
+        shared.insert(app, vec![friend1, friend2]);
+        assert!(!shared_copy_in_use(me, app, &shared, &running));
+
+        // 2 copies owned, both friends playing -> blocked.
+        running.insert(app, vec![friend1, friend2]);
+        assert!(shared_copy_in_use(me, app, &shared, &running));
+
+        // If I also own a copy -> allowed.
+        shared.insert(app, vec![me, friend1]);
+        assert!(!shared_copy_in_use(me, app, &shared, &running));
     }
 }
 

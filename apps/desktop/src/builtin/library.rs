@@ -228,6 +228,7 @@ enum MenuAct {
     Verify,
     Uninstall,
     Store,
+    CopyTitle,
     Help,
     Properties,
     ToggleCollection(usize),
@@ -424,6 +425,8 @@ pub struct Library {
     cloud_checked: BTreeSet<AppId>,
     /// A right-click menu choice, applied after the frame's drawing.
     menu_request: Option<(AppId, MenuAct)>,
+    /// Text queued to be copied to the clipboard on the next UI pass.
+    pending_copy: Option<String>,
     /// Games to put on the desktop once installed, with their library folder.
     shortcut_after_install: BTreeMap<AppId, std::path::PathBuf>,
     seen_finished: BTreeSet<AppId>,
@@ -561,6 +564,9 @@ impl Extension for Library {
         self.dynamic_dialog(ui, &t, ctx);
         if let Some((id, act)) = self.menu_request.take() {
             self.apply_menu(ctx, id, act);
+        }
+        if let Some(text) = self.pending_copy.take() {
+            ui.ctx().copy_text(text);
         }
         self.sync_collections(ctx);
     }
@@ -1013,6 +1019,7 @@ impl Library {
             });
             ui.separator();
             item(ui, icons::STORE, t!("Store page"), MenuAct::Store);
+            item(ui, icons::COPY, &i18n::tr_dyn("Copy game title"), MenuAct::CopyTitle);
             item(ui, icons::INFO, t!("Get help with this game"), MenuAct::Help);
             item(ui, icons::IMAGE, t!("Set custom artwork…"), MenuAct::CustomArt);
             item(ui, icons::SLIDERS, t!("Properties…"), MenuAct::Properties);
@@ -1076,6 +1083,19 @@ impl Library {
             MenuAct::MoveFolder => game_move::request_open(vec![id]),
             MenuAct::Screenshots => ctx.navigate(super::screenshots::PAGE, Some(id.to_string())),
             MenuAct::Store => ctx.navigate("store", Some(format!("app:{id}"))),
+            MenuAct::CopyTitle => {
+                let name = ctx
+                    .state
+                    .apps
+                    .as_ref()
+                    .and_then(|a| a.get(&id).map(|g| g.name.clone()))
+                    .or_else(|| local.map(|g| g.name));
+                if let Some(name) = name {
+                    ctx.toast(t!("Copied"));
+                    // Copy via the platform clipboard helper used elsewhere.
+                    self.pending_copy = Some(name);
+                }
+            }
             MenuAct::Help => ctx.navigate("support", Some(format!("game:{id}"))),
             MenuAct::Properties => self.props = Some(props::Props { app: id, tab: props::PropTab::General, ..Default::default() }),
             MenuAct::ToggleCollection(i) => {
