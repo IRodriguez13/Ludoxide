@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.0](https://github.com/madonchik123/SteamInRust/compare/v0.23.0...v0.24.0) (2026-12-22)
+
+
+### New
+
+* **macOS:** respect CrossOver BottleDir ([#253](https://github.com/madonchik123/SteamInRust/issues/253)) and add bottle/sync/WineMetalGL settings ([#254](https://github.com/madonchik123/SteamInRust/issues/254)) ([#255](https://github.com/madonchik123/SteamInRust/issues/255)) ([4c3fc77](https://github.com/madonchik123/SteamInRust/commit/4c3fc77d4902ecc5c747a9ba31489670bc29becc))
+
+
+### Fixes
+
+* **steamclient:** add SteamClient011 vtable with GetISteamMasterServerUpdater ([#239](https://github.com/madonchik123/SteamInRust/issues/239)) ([#256](https://github.com/madonchik123/SteamInRust/issues/256)) ([ead145a](https://github.com/madonchik123/SteamInRust/commit/ead145a9bb988ca7758604769ef3e31a12757c8b))
+
 ## [0.23.0](https://github.com/madonchik123/SteamInRust/compare/v0.22.1...v0.23.0) (2026-12-21)
 
 
