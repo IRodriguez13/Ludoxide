@@ -19,8 +19,19 @@ use std::sync::{LazyLock, Mutex};
 
 pub type Fp = *const c_void;
 
+/// ISteamClient011 (SDK ~1.13–1.17, used by games like Batman: Arkham Asylum
+/// GOTY, #239). Older than 012, so it still has `GetISteamMasterServerUpdater`
+/// at slot 11, shifting every subsequent method by +1 compared to `CLIENT017`.
+const CLIENT011: &[&str] = &[
+    "CreateSteamPipe", "BReleaseSteamPipe", "ConnectToGlobalUser", "CreateLocalUser", "ReleaseUser", "GetISteamUser",
+    "GetISteamGameServer", "SetLocalIPBinding", "GetISteamFriends", "GetISteamUtils", "GetISteamMatchmaking",
+    "GetISteamMasterServerUpdater", "GetISteamMatchmakingServers", "GetISteamGenericInterface", "GetISteamUserStats",
+    "GetISteamGameServerStats", "GetISteamApps", "GetISteamNetworking", "GetISteamRemoteStorage", "GetISteamScreenshots",
+    "RunFrame", "GetIPCCallCount", "SetWarningMessageHook", "BShutdownIfAllPipesClosed", "GetISteamHTTP",
+];
+
 /// ISteamClient017 (SDK 1.37–1.41), from the SDK headers, used for the even
-/// older SteamClient014–016 the tables don't have. Only slot positions
+/// older SteamClient012–016 the tables don't have. Only slot positions
 /// matter; getters are resolved by version.
 const CLIENT017: &[&str] = &[
     "CreateSteamPipe", "BReleaseSteamPipe", "ConnectToGlobalUser", "CreateLocalUser", "ReleaseUser", "GetISteamUser",
@@ -40,6 +51,9 @@ pub fn layout(version: &str) -> Option<(&'static str, &'static [&'static str])> 
         return Some((kind, methods));
     }
     let (prefix, num) = split_version(version);
+    if prefix == "SteamClient" && num <= 11 {
+        return Some(("ISteamClient", CLIENT011));
+    }
     if prefix == "SteamClient" && num <= 17 {
         return Some(("ISteamClient", CLIENT017));
     }
@@ -392,6 +406,13 @@ mod tests {
         assert_eq!(layout("SteamUser020").unwrap().1[2], "GetSteamID");
         assert_eq!(layout("SteamFriends015").unwrap().0, "ISteamFriends");
         assert_eq!(layout("SteamClient017").unwrap().1.len(), CLIENT017.len());
+        let (kind11, m11) = layout32("SteamClient011").unwrap();
+        assert_eq!(kind11, "ISteamClient");
+        assert_eq!(m11[11], ("GetISteamMasterServerUpdater", 12));
+        assert_eq!(m11[18], ("GetISteamRemoteStorage", 12));
+        assert_eq!(m11[19], ("GetISteamScreenshots", 12));
+        assert_eq!(m11[20], ("RunFrame", 0));
+        assert!(m11.iter().all(|(_, b)| *b != UNKNOWN));
         assert!(layout("NotAnInterface001").is_none());
     }
 
