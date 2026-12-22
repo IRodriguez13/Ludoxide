@@ -979,6 +979,48 @@ fn compatibility(ui: &mut Ui, t: &Theme) {
         if switch_row(ui, t, t!("Use DXVK for DirectX 10 and 11 games"), t!("Most DirectX 11 games need it to start with Wine. It's downloaded once (3 MB) the first time a game starts. CrossOver has its own and doesn't use it."), &mut cfg.dxvk) {
             let _ = client::compat::save(&cfg);
         }
+        if runners.iter().any(|r| r.kind == client::compat::Kind::CrossOver) {
+            row(
+                ui,
+                t,
+                &i18n::tr_dyn("CrossOver bottle"),
+                &i18n::tr_dyn("Uses the selected bottle inside CrossOver's configured BottleDir."),
+                |ui| {
+                    let bottles = client::compat::crossover_bottles();
+                    let mut options = vec![(String::new(), format!("Default ({})", client::compat::CROSSOVER_BOTTLE))];
+                    for b in bottles {
+                        if b != client::compat::CROSSOVER_BOTTLE {
+                            options.push((b.clone(), b));
+                        }
+                    }
+                    let mut pick = cfg.crossover_bottle.clone();
+                    let width = ui.available_width().min(260.0);
+                    if w::select(ui, t, &mut pick, &options, width) {
+                        cfg.crossover_bottle = pick;
+                        let _ = client::compat::save(&cfg);
+                    }
+                },
+                |_| {},
+            );
+            if switch_row(
+                ui,
+                t,
+                &i18n::tr_dyn("Force WINEMSYNC/WINEESYNC on CrossOver"),
+                &i18n::tr_dyn("Off by default so CrossOver's own bottle synchronization settings are respected."),
+                &mut cfg.force_sync_env,
+            ) {
+                let _ = client::compat::save(&cfg);
+            }
+            if let Some(bottle_path) = client::compat::crossover_bottle() {
+                let metal_gl = if client::compat::detect_winemetalgl(&bottle_path) { "detected" } else { "not detected" };
+                let sync_mode = if cfg.force_sync_env { "forced WINEMSYNC+WINEESYNC" } else { "CrossOver bottle default" };
+                ui.label(w::body_s(
+                    t,
+                    format!("Bottle: {} · WineMetalGL: {metal_gl} · Sync: {sync_mode}", bottle_path.display()),
+                    t.text_faint,
+                ));
+            }
+        }
         if runners.is_empty() {
             row(ui, t, t!("Compatibility tools"), "", |ui| {
                 ui.label(w::body_m(t, t!("None found. Install CrossOver (codeweavers.com) or a Wine build into Applications."), t.text_dim));

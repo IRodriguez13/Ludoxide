@@ -66,11 +66,24 @@ pub struct Config {
     /// DirectX 10 and 11 games draw through DXVK on plain Wine (see
     /// [`DXVK_URL`]). On by default; CrossOver has its own and ignores it.
     pub dxvk: bool,
+    /// Optional CrossOver bottle name (`""` = default `SteamInRust` bottle).
+    pub crossover_bottle: String,
+    /// Force `WINEMSYNC=1`/`WINEESYNC=1` even on CrossOver bottles. Off by
+    /// default so CrossOver's own per-bottle synchronization settings apply (#254).
+    pub force_sync_env: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { default: String::new(), other_titles: true, games: BTreeMap::new(), no_wine_offer: false, dxvk: true }
+        Self {
+            default: String::new(),
+            other_titles: true,
+            games: BTreeMap::new(),
+            no_wine_offer: false,
+            dxvk: true,
+            crossover_bottle: String::new(),
+            force_sync_env: false,
+        }
     }
 }
 
@@ -594,13 +607,90 @@ pub fn prefix(app_id: AppId, runner_id: &str) -> PathBuf {
     crate::store::config_dir().join("compat").join(app_id.to_string()).join(if safe.is_empty() { "wine".into() } else { safe }).join("pfx")
 }
 
-/// The CrossOver bottle our games share (shown in CrossOver's own window).
+/// The CrossOver bottle our games share by default (shown in CrossOver's own window).
 pub const CROSSOVER_BOTTLE: &str = "SteamInRust";
 
-/// CrossOver's bottles folder, where [`CROSSOVER_BOTTLE`] is.
+/// The configured CrossOver bottle name (`CROSSOVER_BOTTLE` when empty).
+pub fn crossover_bottle_name(cfg: &Config) -> &str {
+    let trimmed = cfg.crossover_bottle.trim();
+    if trimmed.is_empty() { CROSSOVER_BOTTLE } else { trimmed }
+}
+
+/// Parse the output of `defaults read com.codeweavers.CrossOver BottleDir`,
+/// expanding a leading `~/`.
+pub fn parse_bottle_dir(raw: &str, home: &Path) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        return Some(home.join(rest));
+    }
+    if trimmed == "~" {
+        return Some(home.to_path_buf());
+    }
+    Some(PathBuf::from(trimmed))
+}
+
+/// CrossOver's configured bottles folder (#253). Reads
+/// `com.codeweavers.CrossOver BottleDir` on macOS and falls back to
+/// `~/Library/Application Support/CrossOver/Bottles`. Resolves symlinks when
+/// the folder already exists.
+pub fn crossover_bottles_dir() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    #[cfg(target_os = "macos")]
+    let custom = {
+        static BOTTLE_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        BOTTLE_DIR
+            .get_or_init(|| {
+                let out = std::process::Command::new("defaults")
+                    .args(["read", "com.codeweavers.CrossOver", "BottleDir"])
+                    .output()
+                    .ok()?;
+                if !out.status.success() {
+                    return None;
+                }
+                parse_bottle_dir(&String::from_utf8_lossy(&out.stdout), &home)
+            })
+            .clone()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let custom: Option<PathBuf> = None;
+
+    let base = custom.unwrap_or_else(|| home.join("Library/Application Support/CrossOver/Bottles"));
+    Some(std::fs::canonicalize(&base).unwrap_or(base))
+}
+
+/// Existing CrossOver bottle names under [`crossover_bottles_dir`].
+pub fn crossover_bottles() -> Vec<String> {
+    let Some(dir) = crossover_bottles_dir() else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.path().is_dir() && e.path().join("system.reg").is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names
+}
+
+/// CrossOver's active bottle path (respects custom `BottleDir`, symlinks, and
+/// optional user-selected bottle name).
 pub fn crossover_bottle() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/CrossOver/Bottles").join(CROSSOVER_BOTTLE))
+    let cfg = load();
+    let path = crossover_bottles_dir()?.join(crossover_bottle_name(&cfg));
+    Some(std::fs::canonicalize(&path).unwrap_or(path))
+}
+
+/// Whether WineMetalGL appears to be installed in `prefix` (#254).
+pub fn detect_winemetalgl(prefix: &Path) -> bool {
+    let candidates = [
+        prefix.join("drive_c/windows/system32/winemetalgl.dll"),
+        prefix.join("drive_c/windows/syswow64/winemetalgl.dll"),
+        prefix.join("drive_c/windows/system32/winemetalgl.so"),
+        prefix.join("libwinemetalgl.dylib"),
+    ];
+    candidates.iter().any(|p| p.is_file())
 }
 
 /// The prefix folder a runner uses for a game.
@@ -712,10 +802,11 @@ fn copy_if_changed(from: &Path, to: &Path) -> Result<(), String> {
 /// CrossOver's `wine` script takes the bottle by name (creating it first
 /// if needed, see [`ensure_prefix`]); plain Wine takes `WINEPREFIX`.
 pub fn wine_command(runner: &Runner, prefix: &Path) -> std::process::Command {
+    let cfg = load();
     let mut cmd = std::process::Command::new(&runner.wine);
     match runner.kind {
         Kind::CrossOver => {
-            cmd.arg("--bottle").arg(CROSSOVER_BOTTLE).arg("--no-convert");
+            cmd.arg("--bottle").arg(crossover_bottle_name(&cfg)).arg("--no-convert");
         }
         Kind::Wine => {
             cmd.env("WINEPREFIX", prefix);
@@ -724,8 +815,11 @@ pub fn wine_command(runner: &Runner, prefix: &Path) -> std::process::Command {
     if std::env::var_os("WINEDEBUG").is_none() {
         cmd.env("WINEDEBUG", "-all");
     }
-    // Wine on macOS: faster syncing primitives where the build has them.
-    cmd.env("WINEMSYNC", "1").env("WINEESYNC", "1");
+    // Plain Wine gets faster macOS syncing primitives automatically; on
+    // CrossOver, respect the bottle's own sync setting unless overridden (#254).
+    if runner.kind == Kind::Wine || cfg.force_sync_env {
+        cmd.env("WINEMSYNC", "1").env("WINEESYNC", "1");
+    }
     // MoltenVK (Vulkan on Metal) otherwise lists every feature on each start.
     if std::env::var_os("MVK_CONFIG_LOG_LEVEL").is_none() {
         cmd.env("MVK_CONFIG_LOG_LEVEL", "1");
@@ -741,13 +835,14 @@ pub fn ensure_prefix(runner: &Runner, prefix: &Path) -> Result<(), String> {
     }
     match runner.kind {
         Kind::CrossOver => {
+            let bottle = crossover_bottle_name(&load()).to_string();
             let cxbottle = runner.wine.with_file_name("cxbottle");
             let status = std::process::Command::new(&cxbottle)
-                .args(["--bottle", CROSSOVER_BOTTLE, "--create", "--template", "win10_64", "--description", "SteamInRust games"])
+                .args(["--bottle", &bottle, "--create", "--template", "win10_64", "--description", "SteamInRust games"])
                 .status()
                 .map_err(|e| format!("couldn't start CrossOver's cxbottle: {e}"))?;
             if !status.success() && !prefix.join("system.reg").is_file() {
-                return Err(format!("CrossOver couldn't create the {CROSSOVER_BOTTLE} bottle ({status})"));
+                return Err(format!("CrossOver couldn't create the {bottle} bottle ({status})"));
             }
         }
         Kind::Wine => {
@@ -986,10 +1081,39 @@ mod tests {
     #[test]
     fn config_round_trip_and_defaults() {
         let cfg: Config = serde_json::from_str("{}").unwrap();
-        assert!(cfg.other_titles && cfg.default.is_empty() && cfg.games.is_empty());
+        assert!(cfg.other_titles && cfg.default.is_empty() && cfg.games.is_empty() && cfg.crossover_bottle.is_empty() && !cfg.force_sync_env);
         let mut c = Config::default();
         c.games.insert(10, "crossover".into());
+        c.crossover_bottle = "Steam".into();
+        c.force_sync_env = true;
         let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
+    }
+
+    #[test]
+    fn parses_custom_crossover_bottle_dir_and_name() {
+        let home = Path::new("/Users/test");
+        assert_eq!(parse_bottle_dir("", home), None);
+        assert_eq!(parse_bottle_dir("   \n", home), None);
+        assert_eq!(parse_bottle_dir("/Volumes/Kingston SSD/CrossOver/Bottles\n", home), Some(PathBuf::from("/Volumes/Kingston SSD/CrossOver/Bottles")));
+        assert_eq!(parse_bottle_dir("~/MyBottles", home), Some(home.join("MyBottles")));
+        assert_eq!(parse_bottle_dir("~", home), Some(home.to_path_buf()));
+
+        let mut cfg = Config::default();
+        assert_eq!(crossover_bottle_name(&cfg), CROSSOVER_BOTTLE);
+        cfg.crossover_bottle = "  RueValley  ".into();
+        assert_eq!(crossover_bottle_name(&cfg), "RueValley");
+    }
+
+    #[test]
+    fn detects_winemetalgl_in_bottle() {
+        let dir = std::env::temp_dir().join(format!("sir-metalgl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!detect_winemetalgl(&dir));
+        let sys32 = dir.join("drive_c/windows/system32");
+        std::fs::create_dir_all(&sys32).unwrap();
+        std::fs::write(sys32.join("winemetalgl.dll"), b"").unwrap();
+        assert!(detect_winemetalgl(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
