@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/madonchik123/SteamInRust/compare/v0.24.0...v0.24.1) (2026-12-22)
+
+
+### Fixes
+
+* security fixes, video fullscreen ([#258](https://github.com/madonchik123/SteamInRust/issues/258)), copy URL ([#259](https://github.com/madonchik123/SteamInRust/issues/259)), and copyable game titles ([#260](https://github.com/madonchik123/SteamInRust/issues/260)) ([1917694](https://github.com/madonchik123/SteamInRust/commit/191769433a1b826883bc620a9c891630665a9305)), closes [#242](https://github.com/madonchik123/SteamInRust/issues/242)
+
 ## [0.24.0](https://github.com/madonchik123/SteamInRust/compare/v0.23.0...v0.24.0) (2026-12-22)
 
 
