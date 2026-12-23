@@ -383,6 +383,7 @@ version = "0.24.1"
 dependencies = [
  "base64 0.22.1",
  "net",
+ "plat",
  "proto",
  "rand 0.8.8",
  "rsa",

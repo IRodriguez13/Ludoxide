@@ -1382,7 +1382,7 @@ pub async fn global_percentages(conn: &Connection, app_id: AppId) -> Vec<(String
 
 fn http() -> &'static reqwest::Client {
     static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    HTTP.get_or_init(|| reqwest::Client::builder().user_agent("Valve/Steam HTTP Client 1.0").build().unwrap_or_default())
+    HTTP.get_or_init(|| reqwest::Client::builder().user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_default())
 }
 
 /// A player's avatar, decoded to RGBA. `hash`: the avatar hash Steam sends

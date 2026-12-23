@@ -20,6 +20,8 @@ pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
 pub const GAMES_RUN_IN_STEAM: bool = false;
+/// EOSType `MacOSUnknown`.
+pub const STEAM_OS_TYPE: i32 = -102;
 pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
 pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {

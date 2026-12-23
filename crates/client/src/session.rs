@@ -20,7 +20,6 @@ mod ugc;
 use games::*;
 
 const PROTOCOL_VERSION: u32 = 65580;
-const OS_TYPE_WIN11: u32 = 20;
 /// Status | PlayerName | QueryPort | SourceID | Presence | LastSeen |
 /// GameExtraInfo | GameDataBlob | RichPresence: the game details (server,
 /// lobby, query port) games use to find a friend's session, like Steam asks.
@@ -212,7 +211,7 @@ async fn logon(conn: &Connection, events: &mut net::connection::Events, account:
         emsg::CLIENT_LOGON,
         &CMsgClientLogon {
             protocol_version: Some(PROTOCOL_VERSION),
-            client_os_type: Some(OS_TYPE_WIN11),
+            client_os_type: Some(plat::STEAM_OS_TYPE as u32),
             client_language: Some("english".into()),
             should_remember_password: Some(true),
             account_name: Some(account.account_name.clone()),
@@ -1780,7 +1779,7 @@ fn games_played(conn: &Connection, apps: &[AppId]) -> Result<(), Error> {
                     ..Default::default()
                 })
                 .collect(),
-            client_os_type: Some(OS_TYPE_WIN11),
+            client_os_type: Some(plat::STEAM_OS_TYPE as u32),
             ..Default::default()
         },
     )?;

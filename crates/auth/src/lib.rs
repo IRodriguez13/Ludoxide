@@ -112,7 +112,7 @@ pub async fn begin_qr(conn: &Connection, device: &Device) -> Result<PendingAuth>
                 device_details: Some(CAuthenticationDeviceDetails {
                     device_friendly_name: Some(device.name.clone()),
                     platform_type: Some(platform),
-                    os_type: Some(OS_TYPE_WIN11),
+                    os_type: Some(plat::STEAM_OS_TYPE),
                     ..Default::default()
                 }),
             },
@@ -142,8 +142,6 @@ impl Default for Device {
         Self { name }
     }
 }
-
-const OS_TYPE_WIN11: i32 = 20;
 
 pub async fn begin(
     conn: &Connection,
@@ -178,7 +176,7 @@ pub async fn begin(
                 device_details: Some(CAuthenticationDeviceDetails {
                     device_friendly_name: Some(device.name.clone()),
                     platform_type: Some(platform),
-                    os_type: Some(OS_TYPE_WIN11),
+                    os_type: Some(plat::STEAM_OS_TYPE),
                     ..Default::default()
                 }),
                 guard_data,

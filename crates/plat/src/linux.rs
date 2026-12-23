@@ -21,6 +21,8 @@ pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
 /// Ours is never made for Linux: every game runs in the official client.
 pub const GAMES_RUN_IN_STEAM: bool = true;
+/// EOSType `LinuxUnknown`.
+pub const STEAM_OS_TYPE: i32 = -203;
 const NO_STEAMCLIENT: &str = "Games run in the official Steam client on Linux";
 
 pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {

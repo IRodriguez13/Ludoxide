@@ -215,6 +215,9 @@ pub fn steam_programs() -> Vec<PathBuf> {
 /// steamclient?
 pub const GAMES_RUN_IN_STEAM: bool = imp::GAMES_RUN_IN_STEAM;
 
+/// This system in Steam's numbers (`EOSType`), said when signing in.
+pub const STEAM_OS_TYPE: i32 = imp::STEAM_OS_TYPE;
+
 /// Is the official client running this game now? Only known where
 /// [`GAMES_RUN_IN_STEAM`]; elsewhere Steam's registry says it.
 pub fn game_in_steam(app_id: u32) -> bool {

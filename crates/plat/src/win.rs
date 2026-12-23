@@ -20,6 +20,8 @@ pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
 pub const GAMES_RUN_IN_STEAM: bool = false;
+/// EOSType `Win11`.
+pub const STEAM_OS_TYPE: i32 = 20;
 pub const HAS_REGISTRY: bool = true;
 pub const LIBRARIES_ON_PATH: bool = true;
 pub const LAUNCHERS_LEAVE_GAMES: bool = true;

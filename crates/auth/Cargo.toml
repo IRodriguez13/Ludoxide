@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 net.workspace = true
+plat.workspace = true
 proto.workspace = true
 rsa.workspace = true
 rand.workspace = true

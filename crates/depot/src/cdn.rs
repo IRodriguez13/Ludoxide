@@ -31,7 +31,7 @@ pub fn valid_host(host: &str) -> bool {
 impl Cdn {
     pub fn new(servers: Vec<Server>) -> Self {
         let http = reqwest::Client::builder()
-            .user_agent("Valve/Steam HTTP Client 1.0")
+            .user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(60))
             .pool_max_idle_per_host(32)
             .https_only(true)
