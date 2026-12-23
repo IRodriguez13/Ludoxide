@@ -377,12 +377,7 @@ impl State {
                 }
             }
             Event::ItemListed { .. } | Event::ListingCancelled { .. } | Event::BuyOrderCancelled { .. } => {}
-            Event::Economy(r) => {
-                if let Some(w) = r.new_wallet() {
-                    self.wallet = Some(w);
-                }
-                self.economy.apply(r);
-            }
+            Event::Economy(r) => self.economy.apply(r),
             Event::InventoryApps { steam_id, result } => {
                 self.inventory_apps.insert(*steam_id, result.clone());
             }

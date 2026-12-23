@@ -260,7 +260,7 @@ pub fn topic_answer(body: &str) -> Result<String, String> {
 pub async fn new_topic(web: &Web, form: &NewTopicForm, subject: &str, text: &str, subforum: Option<&str>) -> Result<String, String> {
     let (url, fields) = new_topic_request(form, &web.session_id, subject, text, subforum)?;
     let referer = if form.forum_url.starts_with(&format!("{COMMUNITY}/")) { form.forum_url.clone() } else { COMMUNITY.to_string() };
-    let r = web.http.post(&url).header("Referer", referer).form(&fields).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(&url).header("Referer", referer).form(&fields)).await?;
     // Steam says why in the body of its error answers too.
     let body = r.text().await.map_err(|e| e.to_string())?;
     topic_answer(&body)
@@ -309,7 +309,7 @@ pub fn leave_answer(body: &str) -> Result<(), String> {
 
 pub async fn join(web: &Web, key: &str) -> Result<(), String> {
     let (url, fields) = join_request(key, &web.session_id)?;
-    let r = web.http.post(&url).header("Referer", url.clone()).form(&fields).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(&url).header("Referer", url.clone()).form(&fields)).await?;
     let status = r.status();
     let body = r.text().await.map_err(|e| e.to_string())?;
     join_answer(&body)?;
@@ -318,7 +318,7 @@ pub async fn join(web: &Web, key: &str) -> Result<(), String> {
 
 pub async fn leave(web: &Web, me: SteamId, group: SteamId) -> Result<(), String> {
     let (url, fields) = leave_request(me, &web.session_id, group)?;
-    let r = web.http.post(&url).header("Referer", format!("{COMMUNITY}/profiles/{me}/groups/")).form(&fields).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(&url).header("Referer", format!("{COMMUNITY}/profiles/{me}/groups/")).form(&fields)).await?;
     let body = r.text().await.map_err(|e| e.to_string())?;
     leave_answer(&body)
 }

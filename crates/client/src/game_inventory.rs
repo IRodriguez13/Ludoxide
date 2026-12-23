@@ -209,7 +209,7 @@ async fn digest(conn: &Connection, app_id: AppId) -> Option<String> {
 /// The digest from Steam's web API, signed in with the web session's access
 /// token. Steam answers this one without the game running.
 async fn web_digest(access_token: &str, app_id: AppId) -> Option<String> {
-    let v: serde_json::Value = reqwest::Client::new()
+    let v: serde_json::Value = crate::market::anonymous_http()
         .get("https://api.steampowered.com/IInventoryService/GetItemDefMeta/v1/")
         .query(&[("appid", app_id.to_string()), ("access_token", access_token.to_string())])
         .send()

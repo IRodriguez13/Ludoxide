@@ -1,0 +1,31 @@
+---
+description: Steam's logic is Steam's; we improve what surrounds it
+alwaysApply: true
+---
+
+# We don't touch Steam's logic
+
+SteamInRust improves everything in front of Steam's servers (speed, memory,
+looks). It never replaces, imitates or second-guesses what they decide.
+
+1. **Purchases happen on Steam.** Never pay through a private endpoint or
+   undocumented behaviour when the official page can do it: open that page.
+2. **No payment data.** Don't read, keep or send billing or card details.
+3. **Never assume a change worked.** Success needs Steam's explicit
+   confirmation. No answer, a cut-off one or an unexpected one is "unknown",
+   and the user is told so. Never repeat a change on your own.
+4. **Three layers.** Interface (`apps/desktop`, `crates/ui`), logic and data
+   (`crates/model`), Steam (`crates/client`, `crates/store`, `crates/net`).
+   The interface never builds a request to Steam.
+5. **Test what goes wrong**: expired session, no network, timeouts, 429, 5xx,
+   HTML instead of JSON, empty and cut-off answers. Not just the happy path.
+
+How that looks in code:
+
+- Changes on Steam's site go through `market::Web::write`; a test fails if one
+  doesn't.
+- Before adding a request, check whether the answer is already in memory. Ask
+  in batches, never on every frame, and wait longer after each failure.
+- Measure requests before and after changing when or how they're sent.
+- [docs/steam-boundary.md](../../docs/steam-boundary.md) lists what works, what
+  is left to Steam and what is untested. Update it with the feature.

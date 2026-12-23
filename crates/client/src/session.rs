@@ -2673,7 +2673,7 @@ impl Online {
             let via_web = match &web {
                 Ok(w) => {
                     let url = format!("https://store.steampowered.com/api/{}", if add { "addtowishlist" } else { "removefromwishlist" });
-                    match w.http.post(url).form(&[("sessionid", w.session_id.clone()), ("appid", app_id.to_string())]).send().await {
+                    match w.write(w.http.post(url).form(&[("sessionid", w.session_id.clone()), ("appid", app_id.to_string())])).await {
                         Ok(r) => r.json::<serde_json::Value>().await.ok().and_then(|v| v.get("success").and_then(|s| s.as_bool().or_else(|| s.as_i64().map(|n| n == 1)))).unwrap_or(false),
                         Err(_) => false,
                     }

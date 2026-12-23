@@ -1,35 +1,25 @@
-//! Spending on Steam: buying from the Community Market, buy orders, gems,
-//! booster packs, and answering pending gifts.
+//! Gems, booster packs, and answering pending gifts.
 //!
 //! Every request here matches what Steam's own web pages send. Anything that
-//! spends money or gems, or destroys an item, runs only from a [`Request`]
-//! the app sends after you've confirmed the exact amounts. Nothing retries on
-//! its own, except repeating a purchase's request while Steam waits for your
-//! approval in the Steam Mobile app, which is how Steam's own page does it.
+//! spends gems or destroys an item runs only from a [`Request`] the app sends
+//! after you've confirmed the exact amounts, and nothing retries on its own.
+//! Spending money isn't here: that happens on Steam's website.
 
 use crate::Event;
-use crate::market::{Web, embedded, listing_url, num, str_of};
+use crate::market::{Web, num, str_of};
 use model::economy::*;
 use model::{AppId, SteamId};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
 
 const COMMUNITY: &str = "https://steamcommunity.com";
-/// How long to wait for an approval in the Steam Mobile app.
-const PHONE_WAIT: Duration = Duration::from_secs(120);
 
-/// Said when a request that spends something got no clear answer: it may
-/// have gone through, so it must not simply be tried again.
-pub const UNKNOWN_RESULT: &str = "Steam didn't answer, so this may or may not have gone through. Check your Market history and wallet before trying again.";
+pub use crate::market::NO_ANSWER as UNKNOWN_RESULT;
 
 #[derive(Clone)]
 pub enum Request {
-    LoadPurchaseInfo,
-    /// The cheapest listing of an item someone else is selling.
-    LoadListing { app_id: AppId, hash_name: String, name: String },
-    BuyListing { listing: MarketListing, info: PurchaseInfo },
-    PlaceBuyOrder { app_id: AppId, hash_name: String, price: u64, quantity: u64, info: PurchaseInfo },
+    /// The country Steam sells to you in.
+    LoadCountry,
     /// How many gems an item is worth. `game` comes from the item's action.
     LoadGemValue { game: AppId, context_id: u64, asset_id: u64 },
     /// Destroy an item for gems. `expected` is the amount you were shown.
@@ -45,14 +35,11 @@ pub enum Request {
     DeclineGift { id: u64, sender: SteamId, note: String },
 }
 
-// Written by hand so a billing address can never reach a log.
+// Only the name: a gift's note is private.
 impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Request::LoadPurchaseInfo => "LoadPurchaseInfo",
-            Request::LoadListing { .. } => "LoadListing",
-            Request::BuyListing { .. } => "BuyListing",
-            Request::PlaceBuyOrder { .. } => "PlaceBuyOrder",
+            Request::LoadCountry => "LoadCountry",
             Request::LoadGemValue { .. } => "LoadGemValue",
             Request::Grind { .. } => "Grind",
             Request::ExchangeGems { .. } => "ExchangeGems",
@@ -68,14 +55,7 @@ impl std::fmt::Debug for Request {
 
 #[derive(Debug, Clone)]
 pub enum Reply {
-    PurchaseInfo(Result<PurchaseInfo, String>),
-    Listing { app_id: AppId, hash_name: String, result: Result<MarketListing, String> },
-    /// Steam is waiting for you to approve this in the Steam Mobile app.
-    WaitingForPhone,
-    /// Bought. Holds your new wallet balance when Steam sent it.
-    Bought { name: String, result: Result<Option<(i64, i32)>, String> },
-    /// `Ok(true)`: an item was already bought at that price.
-    OrderPlaced(Result<bool, String>),
+    Country(Result<String, String>),
     GemValue { asset_id: u64, result: Result<u64, String> },
     Ground { asset_id: u64, result: Result<u64, String> },
     Exchanged { from_size: u64, amount_in: u64, amount_out: u64, result: Result<(), String> },
@@ -86,21 +66,10 @@ pub enum Reply {
     GiftAnswered { id: u64, accepted: bool, to_library: bool, result: Result<(), String> },
 }
 
-impl Reply {
-    /// Your wallet after this, if it changed.
-    pub fn new_wallet(&self) -> Option<(i64, i32)> {
-        match self {
-            Reply::Bought { result: Ok(w), .. } => *w,
-            _ => None,
-        }
-    }
-}
-
 /// What's been loaded for these features.
 #[derive(Debug, Clone, Default)]
 pub struct Book {
-    pub purchase_info: Option<Result<PurchaseInfo, String>>,
-    pub listings: HashMap<(AppId, String), Result<MarketListing, String>>,
+    pub country: Option<Result<String, String>>,
     pub gem_values: HashMap<u64, Result<u64, String>>,
     pub boosters: Option<Result<BoosterCatalog, String>>,
     pub gifts: Option<Result<Vec<PendingGift>, String>>,
@@ -109,12 +78,7 @@ pub struct Book {
 impl Book {
     pub fn apply(&mut self, r: &Reply) {
         match r {
-            Reply::PurchaseInfo(i) => self.purchase_info = Some(i.clone()),
-            Reply::Listing { app_id, hash_name, result } => {
-                self.listings.insert((*app_id, hash_name.clone()), result.clone());
-            }
-            // A listing can only be bought once, and the price may have moved.
-            Reply::Bought { result: Ok(_), .. } => self.listings.clear(),
+            Reply::Country(c) => self.country = Some(c.clone()),
             Reply::GemValue { asset_id, result } => {
                 self.gem_values.insert(*asset_id, result.clone());
             }
@@ -150,16 +114,7 @@ pub async fn run(web: Result<std::sync::Arc<Web>, String>, request: Request, sin
     };
     let w = &*web;
     let reply = match request {
-        Request::LoadPurchaseInfo => Reply::PurchaseInfo(purchase_info(w).await),
-        Request::LoadListing { app_id, hash_name, name } => {
-            let result = cheapest_listing(w, app_id, &hash_name, &name).await;
-            Reply::Listing { app_id, hash_name, result }
-        }
-        Request::BuyListing { listing, info } => {
-            let name = listing.name.clone();
-            Reply::Bought { name, result: buy_listing(w, &listing, &info, &send).await }
-        }
-        Request::PlaceBuyOrder { app_id, hash_name, price, quantity, info } => Reply::OrderPlaced(place_order(w, app_id, &hash_name, price, quantity, &info, &send).await),
+        Request::LoadCountry => Reply::Country(country(w).await),
         Request::LoadGemValue { game, context_id, asset_id } => Reply::GemValue { asset_id, result: gem_value(w, game, context_id, asset_id).await },
         Request::Grind { game, context_id, asset_id, expected } => Reply::Ground { asset_id, result: grind(w, game, context_id, asset_id, expected).await },
         Request::ExchangeGems { game, asset_id, from_size, to_size, amount_in } => {
@@ -179,10 +134,7 @@ pub async fn run(web: Result<std::sync::Arc<Web>, String>, request: Request, sin
 /// The reply for a request that couldn't start (no web session).
 fn failed(request: &Request, e: String) -> Reply {
     match request {
-        Request::LoadPurchaseInfo => Reply::PurchaseInfo(Err(e)),
-        Request::LoadListing { app_id, hash_name, .. } => Reply::Listing { app_id: *app_id, hash_name: hash_name.clone(), result: Err(e) },
-        Request::BuyListing { listing, .. } => Reply::Bought { name: listing.name.clone(), result: Err(e) },
-        Request::PlaceBuyOrder { .. } => Reply::OrderPlaced(Err(e)),
+        Request::LoadCountry => Reply::Country(Err(e)),
         Request::LoadGemValue { asset_id, .. } => Reply::GemValue { asset_id: *asset_id, result: Err(e) },
         Request::Grind { asset_id, .. } => Reply::Ground { asset_id: *asset_id, result: Err(e) },
         Request::ExchangeGems { from_size, to_size, amount_in, .. } => Reply::Exchanged { from_size: *from_size, amount_in: *amount_in, amount_out: exchange_out(*amount_in, *from_size, *to_size).unwrap_or(0), result: Err(e) },
@@ -200,9 +152,9 @@ type Form = Vec<(&'static str, String)>;
 /// POST a form. Gives whether the status was OK, and the JSON answer (Steam
 /// puts error details in the body of failed requests too).
 async fn post(web: &Web, url: &str, referer: &str, form: &Form) -> Result<(bool, Value), String> {
-    let r = web.http.post(url).header("Referer", referer).form(form).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(url).header("Referer", referer).form(form)).await?;
     let ok = r.status().is_success();
-    let text = r.text().await.map_err(|e| e.to_string())?;
+    let text = r.text().await.map_err(|_| UNKNOWN_RESULT.to_string())?;
     Ok((ok, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
@@ -214,211 +166,11 @@ fn profile(web: &Web) -> String {
     format!("{COMMUNITY}/profiles/{}", web.me)
 }
 
-// ---- Buying ----
-
-pub async fn purchase_info(web: &Web) -> Result<PurchaseInfo, String> {
-    let v = crate::market::user_billing_info(web).await.map_err(|_| NO_WALLET.to_string())?;
-    parse_purchase_info(&v)
-}
-
-const NO_WALLET: &str = "Steam didn't share your wallet details. Try again, or buy on Steam's website.";
-
-pub fn parse_purchase_info(v: &Value) -> Result<PurchaseInfo, String> {
-    let w = v.get("wallet_info").filter(|w| w.is_object()).ok_or(NO_WALLET)?;
-    let wallet_currency = w.get("wallet_currency").and_then(num).filter(|c| *c > 0).ok_or(NO_WALLET)? as i32;
-    let tax = v.get("tax_rate");
-    let adds_tax = tax.and_then(|t| t.get("tradefee_addtax")).is_some_and(|b| b.as_bool().unwrap_or(false) || b.as_u64() == Some(1));
-    let rate = tax.and_then(|t| t.get("tradefee_taxrate")).and_then(|r| r.as_f64().or_else(|| r.as_str()?.parse().ok())).unwrap_or(0.0);
-    let a = v.get("billing_address");
-    let field = |k: &str| a.map(|a| str_of(a, k)).unwrap_or_default();
-    Ok(PurchaseInfo {
-        wallet_balance: w.get("wallet_balance").and_then(num).unwrap_or(0) as i64,
-        wallet_currency,
-        market_minimum: w.get("wallet_market_minimum").and_then(num).unwrap_or(1).max(1),
-        requires_billing: v.get("require_billing_info").is_some_and(|b| b.as_bool().unwrap_or(false) || b.as_u64() == Some(1)),
-        tax_percent: if adds_tax { rate.max(0.0) } else { 0.0 },
-        country: str_of(v, "country_code"),
-        billing: BillingAddress {
-            first_name: field("firstname"),
-            last_name: field("lastname"),
-            address: field("address1"),
-            address_two: field("address2"),
-            city: field("city"),
-            state: field("state"),
-            postal_code: field("postcode"),
-        },
-    })
-}
-
-async fn cheapest_listing(web: &Web, app: AppId, hash_name: &str, name: &str) -> Result<MarketListing, String> {
-    let r = web.http.get(listing_url(app, hash_name)).send().await.map_err(|e| e.to_string())?;
-    if r.status().as_u16() == 429 {
-        return Err("The Market is busy. Try again in a minute.".into());
-    }
-    let body = r.text().await.map_err(|e| e.to_string())?;
-    parse_cheapest_listing(&body, app, hash_name, name).ok_or_else(|| "Nobody is selling this item right now".into())
-}
-
-/// The cheapest listing on an item's market page that isn't your own.
-pub fn parse_cheapest_listing(body: &str, app: AppId, hash_name: &str, name: &str) -> Option<MarketListing> {
-    let list = embedded(body, r#"[{\"listingid\""#)?;
-    list.as_array()?
-        .iter()
-        .filter(|l| l.get("bMine").and_then(|b| b.as_bool()) != Some(true))
-        .filter_map(|l| {
-            let description = l.get("description");
-            Some(MarketListing {
-                listing_id: num(l.get("listingid")?)?,
-                app_id: app,
-                hash_name: hash_name.to_string(),
-                name: description.map(|d| str_of(d, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| name.to_string()),
-                icon: description.map(|d| str_of(d, "icon_url")).unwrap_or_default(),
-                currency: l.get("eCurrency").and_then(num)? as i32,
-                price: l.get("unPricePerUnit").and_then(num).filter(|p| *p > 0)?,
-                fee: l.get("unFeePerUnit").and_then(num).unwrap_or(0),
-                steam_fee: l.get("unSteamFeePerUnit").and_then(num).unwrap_or(0),
-                game_fee: l.get("unPublisherFeePerUnit").and_then(num).unwrap_or(0),
-            })
-        })
-        .min_by_key(|l| l.price + l.fee)
-}
-
-fn billing_fields(info: &PurchaseInfo) -> Form {
-    let b = &info.billing;
-    vec![
-        ("first_name", b.first_name.clone()),
-        ("last_name", b.last_name.clone()),
-        ("billing_address", b.address.clone()),
-        ("billing_address_two", b.address_two.clone()),
-        ("billing_country", info.country.clone()),
-        ("billing_city", b.city.clone()),
-        ("billing_state", b.state.clone()),
-        ("billing_postal_code", b.postal_code.clone()),
-        ("save_my_address", "0".into()),
-    ]
-}
-
-/// The form for buying one item from a listing.
-pub fn buy_listing_form(session: &str, l: &MarketListing, info: &PurchaseInfo) -> Form {
-    let c = l.cost(info.tax_percent);
-    let mut f: Form = vec![
-        ("sessionid", session.to_string()),
-        ("currency", info.wallet_currency.to_string()),
-        ("subtotal", c.subtotal.to_string()),
-        ("fee", c.fee.to_string()),
-        ("total", c.total.to_string()),
-        ("tradefee_tax", c.tax.to_string()),
-        ("quantity", "1".into()),
-    ];
-    f.extend(billing_fields(info));
-    f
-}
-
-/// The form for a buy order. `price` is per item, with fees.
-pub fn buy_order_form(session: &str, app: AppId, hash_name: &str, price: u64, quantity: u64, info: &PurchaseInfo) -> Form {
-    let mut f: Form = vec![
-        ("sessionid", session.to_string()),
-        ("currency", info.wallet_currency.to_string()),
-        ("appid", app.to_string()),
-        ("market_hash_name", hash_name.to_string()),
-        ("price_total", (price * quantity).to_string()),
-        ("tradefee_tax", order_tax(price, quantity, info.tax_percent).to_string()),
-        ("quantity", quantity.to_string()),
-    ];
-    f.extend(billing_fields(info));
-    f
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Step {
-    Done,
-    /// Steam wants approval in the Steam Mobile app: ask again with this id.
-    Confirm(String),
-    Failed(String),
-}
-
-/// What an answer to a purchase means. A buy order must also say `success: 1`.
-pub fn purchase_step(ok: bool, v: &Value, is_order: bool, waiting: bool) -> Step {
-    if !v.is_object() {
-        return Step::Failed(UNKNOWN_RESULT.into());
-    }
-    let done = if is_order { ok && v.get("success").and_then(num) == Some(1) } else { ok };
-    if done {
-        return match message(v).filter(|_| is_order) {
-            Some(m) => Step::Failed(m),
-            None => Step::Done,
-        };
-    }
-    if v.get("need_confirmation").is_some_and(|b| b.as_bool().unwrap_or(false) || b.as_u64() == Some(1)) {
-        let id = v.get("confirmation").and_then(|c| c.get("confirmation_id")).and_then(|c| c.as_str().map(String::from).or_else(|| c.as_u64().map(|n| n.to_string())));
-        return match id {
-            Some(id) if !id.is_empty() && id != "0" => Step::Confirm(id),
-            _ => Step::Failed(UNKNOWN_RESULT.into()),
-        };
-    }
-    if waiting {
-        return Step::Failed("The approval in the Steam Mobile app was declined or ran out of time.".into());
-    }
-    Step::Failed(message(v).unwrap_or_else(|| if is_order { "Steam didn't accept the buy order.".into() } else { "Steam couldn't complete the purchase. The item may already be sold.".into() }))
-}
-
-/// Send a purchase, repeating it while Steam waits for your phone.
-async fn submit_purchase(web: &Web, url: &str, referer: &str, form: Form, is_order: bool, send: &(dyn Fn(Reply) + Send + Sync)) -> Result<Value, String> {
-    let started = Instant::now();
-    let mut confirmation: Option<String> = None;
-    loop {
-        let mut f = form.clone();
-        f.push(("confirmation", confirmation.clone().unwrap_or_else(|| "0".into())));
-        let (ok, v) = post(web, url, referer, &f).await.map_err(|e| {
-            tracing::warn!("purchase request: {e}");
-            UNKNOWN_RESULT.to_string()
-        })?;
-        match purchase_step(ok, &v, is_order, confirmation.is_some()) {
-            Step::Done => return Ok(v),
-            Step::Failed(e) => return Err(e),
-            Step::Confirm(id) => {
-                if confirmation.is_none() {
-                    send(Reply::WaitingForPhone);
-                }
-                confirmation = Some(id);
-                if started.elapsed() > PHONE_WAIT {
-                    return Err("Still waiting for your approval. If you approve it in the Steam Mobile app it can still go through, so deny it there if you changed your mind.".into());
-                }
-                tokio::time::sleep(Duration::from_millis(1500)).await;
-            }
-        }
-    }
-}
-
-async fn buy_listing(web: &Web, l: &MarketListing, info: &PurchaseInfo, send: &(dyn Fn(Reply) + Send + Sync)) -> Result<Option<(i64, i32)>, String> {
-    if l.currency != info.wallet_currency {
-        return Err("This listing's price isn't in your wallet currency. Open it again to get a fresh price.".into());
-    }
-    let url = format!("{COMMUNITY}/market/buylisting/{}", l.listing_id);
-    let v = submit_purchase(web, &url, &listing_url(l.app_id, &l.hash_name), buy_listing_form(&web.session_id, l, info), false, send).await?;
-    Ok(new_wallet(&v))
-}
-
-fn new_wallet(v: &Value) -> Option<(i64, i32)> {
-    let w = v.get("wallet_info")?;
-    Some((w.get("wallet_balance").and_then(num)? as i64, w.get("wallet_currency").and_then(num)? as i32))
-}
-
-async fn place_order(web: &Web, app: AppId, hash_name: &str, price: u64, quantity: u64, info: &PurchaseInfo, send: &(dyn Fn(Reply) + Send + Sync)) -> Result<bool, String> {
-    let url = format!("{COMMUNITY}/market/createbuyorder/");
-    let v = submit_purchase(web, &url, &listing_url(app, hash_name), buy_order_form(&web.session_id, app, hash_name, price, quantity, info), true, send).await?;
-    let Some(order) = v.get("buy_orderid").and_then(num) else { return Ok(false) };
-    // Like Steam's dialog: look for a few seconds in case it filled at once.
-    for _ in 0..4 {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let status = web.http.get(format!("{COMMUNITY}/market/getbuyorderstatus/")).query(&[("sessionid", web.session_id.clone()), ("buy_orderid", order.to_string())]).send().await;
-        let Ok(r) = status else { break };
-        let Ok(s) = r.json::<Value>().await else { break };
-        if s.get("success").and_then(num) == Some(1) && s.get("purchased").and_then(num).unwrap_or(0) > 0 {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+/// Steam sends this with your wallet and billing address; only the country
+/// is read.
+async fn country(web: &Web) -> Result<String, String> {
+    let v = crate::market::user_billing_info(web).await?;
+    Some(str_of(&v, "country_code")).filter(|c| !c.is_empty()).ok_or_else(|| "Steam didn't say your country".into())
 }
 
 // ---- Gems ----
@@ -441,7 +193,7 @@ pub fn grind_form(session: &str, game: AppId, context: u64, asset: u64, expected
 
 async fn grind(web: &Web, game: AppId, context: u64, asset: u64, expected: u64) -> Result<u64, String> {
     let referer = format!("{}/inventory/", profile(web));
-    let (ok, v) = post(web, &format!("{}/ajaxgrindintogoo/", profile(web)), &referer, &grind_form(&web.session_id, game, context, asset, expected)).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (ok, v) = post(web, &format!("{}/ajaxgrindintogoo/", profile(web)), &referer, &grind_form(&web.session_id, game, context, asset, expected)).await?;
     parse_grind(ok, &v, expected)
 }
 
@@ -482,7 +234,7 @@ pub fn exchange_form(session: &str, game: AppId, asset: u64, from_size: u64, to_
 async fn exchange(web: &Web, game: AppId, asset: u64, from_size: u64, to_size: u64, amount_in: u64) -> Result<(), String> {
     let form = exchange_form(&web.session_id, game, asset, from_size, to_size, amount_in).ok_or("That amount doesn't divide into whole sacks.")?;
     let referer = format!("{}/inventory/", profile(web));
-    let (ok, v) = post(web, &format!("{}/ajaxexchangegoo/", profile(web)), &referer, &form).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (ok, v) = post(web, &format!("{}/ajaxexchangegoo/", profile(web)), &referer, &form).await?;
     if !v.is_object() {
         return Err(UNKNOWN_RESULT.into());
     }
@@ -539,7 +291,7 @@ pub fn make_booster_form(session: &str, app: AppId, series: u32, preference: u8)
 }
 
 async fn make_booster(web: &Web, app: AppId, series: u32, preference: u8) -> Result<(u64, u64, u64), String> {
-    let (ok, v) = post(web, &format!("{COMMUNITY}/tradingcards/ajaxcreatebooster/"), &format!("{COMMUNITY}/tradingcards/boostercreator/"), &make_booster_form(&web.session_id, app, series, preference)).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (ok, v) = post(web, &format!("{COMMUNITY}/tradingcards/ajaxcreatebooster/"), &format!("{COMMUNITY}/tradingcards/boostercreator/"), &make_booster_form(&web.session_id, app, series, preference)).await?;
     parse_made_booster(ok, &v)
 }
 
@@ -561,7 +313,7 @@ pub fn open_booster_form(session: &str, game: AppId, asset: u64) -> Form {
 
 async fn open_booster(web: &Web, game: AppId, asset: u64) -> Result<Vec<BoosterCard>, String> {
     let referer = format!("{}/inventory/", profile(web));
-    let (_, v) = post(web, &format!("{}/ajaxunpackbooster/", profile(web)), &referer, &open_booster_form(&web.session_id, game, asset)).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (_, v) = post(web, &format!("{}/ajaxunpackbooster/", profile(web)), &referer, &open_booster_form(&web.session_id, game, asset)).await?;
     parse_opened_booster(&v)
 }
 
@@ -704,12 +456,12 @@ fn gift_answer(ok: bool, v: &Value, fallback: &str) -> Result<(), String> {
 
 async fn accept_gift(web: &Web, id: u64, to_library: bool) -> Result<(), String> {
     let action = if to_library { "acceptunpack" } else { "accept" };
-    let (ok, v) = post(web, &format!("{COMMUNITY}/gifts/{id}/{action}"), &format!("{}/inventory/", profile(web)), &accept_gift_form(&web.session_id)).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (ok, v) = post(web, &format!("{COMMUNITY}/gifts/{id}/{action}"), &format!("{}/inventory/", profile(web)), &accept_gift_form(&web.session_id)).await?;
     gift_answer(ok, &v, "Steam couldn't accept this gift. It may already have been redeemed.")
 }
 
 async fn decline_gift(web: &Web, id: u64, sender: SteamId, note: &str) -> Result<(), String> {
-    let (ok, v) = post(web, &format!("{COMMUNITY}/gifts/{id}/decline"), &format!("{}/inventory/", profile(web)), &decline_gift_form(&web.session_id, sender, note)).await.map_err(|_| UNKNOWN_RESULT.to_string())?;
+    let (ok, v) = post(web, &format!("{COMMUNITY}/gifts/{id}/decline"), &format!("{}/inventory/", profile(web)), &decline_gift_form(&web.session_id, sender, note)).await?;
     gift_answer(ok, &v, "Steam couldn't decline this gift. It may already have been answered.")
 }
 
@@ -722,76 +474,9 @@ mod tests {
         f.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str()).unwrap_or_else(|| panic!("no {k}"))
     }
 
-    fn info() -> PurchaseInfo {
-        PurchaseInfo { wallet_balance: 1000, wallet_currency: 3, market_minimum: 1, country: "DE".into(), ..Default::default() }
-    }
-
-    /// The shape of a current market page, with made-up ids and no seller data.
-    const PAGE: &str = r#"<script>x = JSON.parse("{\"queries\":[{\"state\":{\"data\":{\"pages\":[{\"more\":false,\"listings\":[{\"listingid\":\"1001\",\"unPrice\":263,\"unFee\":39,\"eCurrency\":3,\"bMine\":true,\"unPricePerUnit\":40,\"unFeePerUnit\":5,\"unSteamFeePerUnit\":2,\"unPublisherFeePerUnit\":3,\"description\":{\"name\":\"Mine\",\"icon_url\":\"m\"}},
-        {\"listingid\":\"1003\",\"eCurrency\":3,\"bMine\":false,\"unPricePerUnit\":70,\"unFeePerUnit\":10,\"unSteamFeePerUnit\":3,\"unPublisherFeePerUnit\":7,\"description\":{\"name\":\"Sack of Gems\",\"icon_url\":\"b\"}},
-        {\"listingid\":\"1002\",\"eCurrency\":3,\"bMine\":false,\"unPricePerUnit\":53,\"unFeePerUnit\":7,\"unSteamFeePerUnit\":2,\"unPublisherFeePerUnit\":5,\"description\":{\"name\":\"Sack of Gems\",\"icon_url\":\"a\"}}
-    ]}]}}}]}");</script>"#;
-
-    #[test]
-    fn finds_the_cheapest_listing_that_isnt_yours() {
-        let l = parse_cheapest_listing(&PAGE.replace('\n', " "), 753, "753-Sack of Gems", "x").unwrap();
-        assert_eq!((l.listing_id, l.price, l.fee, l.steam_fee, l.game_fee, l.currency), (1002, 53, 7, 2, 5, 3));
-        assert_eq!((l.name.as_str(), l.icon.as_str()), ("Sack of Gems", "a"));
-        assert!(parse_cheapest_listing("<html></html>", 753, "x", "x").is_none());
-    }
-
-    #[test]
-    fn builds_the_buy_listing_form() {
-        let l = MarketListing { listing_id: 1002, price: 53, fee: 7, currency: 3, ..Default::default() };
-        let mut i = info();
-        i.tax_percent = 20.0;
-        i.billing.city = "Town".into();
-        let f = buy_listing_form("sess", &l, &i);
-        for (k, v) in [("sessionid", "sess"), ("currency", "3"), ("subtotal", "53"), ("fee", "7"), ("tradefee_tax", "1"), ("total", "61"), ("quantity", "1"), ("billing_country", "DE"), ("billing_city", "Town"), ("save_my_address", "0")] {
-            assert_eq!(get(&f, k), v, "{k}");
-        }
-    }
-
-    #[test]
-    fn builds_the_buy_order_form() {
-        let f = buy_order_form("sess", 730, "Chroma Case", 25, 4, &info());
-        for (k, v) in [("appid", "730"), ("market_hash_name", "Chroma Case"), ("price_total", "100"), ("quantity", "4"), ("tradefee_tax", "0"), ("currency", "3")] {
-            assert_eq!(get(&f, k), v, "{k}");
-        }
-    }
-
-    #[test]
-    fn reads_wallet_and_tax() {
-        let v = json!({"wallet_info":{"wallet_currency":1,"wallet_balance":"2500","wallet_market_minimum":"1"},"require_billing_info":false,"country_code":"US",
-            "tax_rate":{"tradefee_addtax":true,"tradefee_taxrate":8.25},"billing_address":{"firstname":"A","address1":"B","postcode":"1"}});
-        let i = parse_purchase_info(&v).unwrap();
-        assert_eq!((i.wallet_balance, i.wallet_currency, i.tax_percent, i.requires_billing), (2500, 1, 8.25, false));
-        assert_eq!((i.billing.first_name.as_str(), i.billing.address.as_str(), i.billing.postal_code.as_str()), ("A", "B", "1"));
-        // Tax only counts when Steam says to add it.
-        let no = json!({"wallet_info":{"wallet_currency":3},"tax_rate":{"tradefee_addtax":false,"tradefee_taxrate":19}});
-        assert_eq!(parse_purchase_info(&no).unwrap().tax_percent, 0.0);
-        assert!(parse_purchase_info(&json!({"success":false})).is_err());
-    }
-
-    #[test]
-    fn reads_purchase_answers() {
-        assert_eq!(purchase_step(true, &json!({"wallet_info":{"success":1}}), false, false), Step::Done);
-        assert_eq!(purchase_step(true, &json!({"success":1,"buy_orderid":"5"}), true, false), Step::Done);
-        // An order answer with a message is a refusal, even with status 200.
-        assert_eq!(purchase_step(true, &json!({"success":1,"message":"Nope"}), true, false), Step::Failed("Nope".into()));
-        assert_eq!(purchase_step(false, &json!({"need_confirmation":true,"confirmation":{"confirmation_id":"77"}}), false, false), Step::Confirm("77".into()));
-        // No id to wait on: never loop.
-        assert!(matches!(purchase_step(false, &json!({"need_confirmation":true}), true, false), Step::Failed(_)));
-        assert_eq!(purchase_step(false, &json!({"message":"Sold"}), false, false), Step::Failed("Sold".into()));
-        // Waiting on the phone and Steam stops asking: denied or expired.
-        assert!(matches!(purchase_step(false, &json!({}), false, true), Step::Failed(m) if m.contains("declined")));
-    }
-
     #[test]
     fn a_page_instead_of_an_answer_is_never_a_success() {
         let page = Value::Null;
-        assert_eq!(purchase_step(true, &page, false, false), Step::Failed(UNKNOWN_RESULT.into()));
-        assert_eq!(purchase_step(true, &page, true, false), Step::Failed(UNKNOWN_RESULT.into()));
         assert_eq!(parse_grind(true, &page, 40), Err(UNKNOWN_RESULT.into()));
         assert_eq!(parse_made_booster(true, &page), Err(UNKNOWN_RESULT.into()));
         assert_eq!(parse_opened_booster(&page), Err(UNKNOWN_RESULT.into()));
@@ -899,14 +584,5 @@ mod tests {
         assert_eq!(get(&accept_gift_form("s"), "sessionid"), "s");
         let f = decline_gift_form("s", 7, "No thanks");
         assert_eq!((get(&f, "steamid_sender"), get(&f, "note")), ("7", "No thanks"));
-    }
-
-    #[test]
-    fn logs_never_hold_billing_details() {
-        let mut i = info();
-        i.billing.address = "Secret Street".into();
-        let r = Request::BuyListing { listing: MarketListing::default(), info: i.clone() };
-        assert!(!format!("{r:?}").contains("Secret"));
-        assert!(!format!("{i:?}").contains("Secret"));
     }
 }

@@ -41,7 +41,7 @@ pub async fn save(conn: &Connection, web: &crate::market::Web, app: AppId, revie
         return Ok(());
     }
     let flag = |b: bool| if b { "1" } else { "0" }.to_string();
-    let r = web
+    let request = web
         .http
         .post("https://store.steampowered.com/friends/recommendgame")
         .form(&[
@@ -54,10 +54,8 @@ pub async fn save(conn: &Connection, web: &crate::market::Web, app: AppId, revie
             ("received_compensation", flag(review.received_compensation)),
             ("disable_comments", flag(review.comments_disabled)),
             ("sessionid", web.session_id.clone()),
-        ])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        ]);
+    let r = web.write(request).await?;
     let v: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
     if v.get("success").and_then(|s| s.as_bool().or_else(|| s.as_i64().map(|n| n == 1))) == Some(true) {
         Ok(())
@@ -68,13 +66,11 @@ pub async fn save(conn: &Connection, web: &crate::market::Web, app: AppId, revie
 
 /// Delete your review of `app`.
 pub async fn delete(web: &crate::market::Web, app: AppId) -> Result<(), String> {
-    let r = web
+    let request = web
         .http
         .post(format!("https://steamcommunity.com/profiles/{}/recommended/", web.me))
-        .form(&[("action", "delete".to_string()), ("sessionid", web.session_id.clone()), ("appid", app.to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("action", "delete".to_string()), ("sessionid", web.session_id.clone()), ("appid", app.to_string())]);
+    let r = web.write(request).await?;
     if r.status().is_success() { Ok(()) } else { Err(format!("Steam answered {}", r.status())) }
 }
 
@@ -132,7 +128,7 @@ pub async fn vote(web: &crate::market::Web, review: u64, vote: model::ReviewVote
             vec![("tagid", "1".to_string()), ("rateup", "true".to_string()), ("sessionid", web.session_id.clone())],
         ),
     };
-    let r = web.http.post(url).form(&form).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(url).form(&form)).await?;
     let v: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
     if v.get("success").and_then(|s| s.as_i64()) == Some(1) { Ok(()) } else { Err("Steam didn't take the vote.".into()) }
 }

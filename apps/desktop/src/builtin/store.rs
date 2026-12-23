@@ -373,8 +373,8 @@ impl Store {
     /// falling back to currency_country(wallet) and then IP country (#243).
     /// `false` while signed in but Steam hasn't said the country yet.
     fn sync_locale(&mut self, ctx: &Ctx) -> bool {
-        if let Some(Ok(info)) = &ctx.state.economy.purchase_info {
-            let cc = info.country.trim().to_ascii_lowercase();
+        if let Some(Ok(country)) = &ctx.state.economy.country {
+            let cc = country.trim().to_ascii_lowercase();
             if !cc.is_empty() {
                 return self.sync_locale_to(cc);
             }
@@ -557,10 +557,10 @@ impl Extension for Store {
     fn on_event(&mut self, event: &client::Event, ctx: &mut Ctx) {
         self.wallet_event(event);
         if matches!(event, client::Event::LoggedIn { .. }) {
-            ctx.send(client::Command::Economy(client::economy::Request::LoadPurchaseInfo));
+            ctx.send(client::Command::Economy(client::economy::Request::LoadCountry));
         }
-        if let client::Event::Economy(client::economy::Reply::PurchaseInfo(Ok(info))) = event {
-            let cc = info.country.trim().to_ascii_lowercase();
+        if let client::Event::Economy(client::economy::Reply::Country(Ok(country))) = event {
+            let cc = country.trim().to_ascii_lowercase();
             if !cc.is_empty() {
                 self.sync_locale_to(cc);
             }

@@ -945,14 +945,12 @@ async fn achievements(conn: &Connection, steam_id: SteamId, app_id: AppId, langu
 
 async fn favorite(web: &Web, app_id: AppId, file_id: u64, add: bool) -> Result<(), String> {
     let what = if add { "favorite" } else { "unfavorite" };
-    let r = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/sharedfiles/{what}"))
         .header("Referer", format!("{COMMUNITY}/sharedfiles/filedetails/?id={file_id}"))
-        .form(&[("id", file_id.to_string()), ("appid", app_id.to_string()), ("sessionid", web.session_id.clone())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("id", file_id.to_string()), ("appid", app_id.to_string()), ("sessionid", web.session_id.clone())]);
+    let r = web.write(request).await?;
     if r.status().is_success() { Ok(()) } else { Err(format!("Steam answered {}", r.status())) }
 }
 
@@ -975,17 +973,12 @@ async fn reply(web: &Web, thread_url: &str, t: &ReplyTarget, text: &str) -> Resu
         ("oldestfirst", "true".into()),
         ("include_raw", "true".into()),
     ];
-    let v: serde_json::Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/comment/ForumTopic/post/{}/{}/", t.owner, t.feature))
         .header("Referer", referer)
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|_| "Steam didn't answer".to_string())?;
+        .form(&form);
+    let v = crate::market::write_answer(web.write(request).await?).await?;
     if v.get("success").and_then(|s| s.as_bool()) == Some(true) {
         Ok(())
     } else {
@@ -1119,7 +1112,7 @@ async fn file_comments(web: &Web, file_id: u64, creator: SteamId, start: u32) ->
 }
 
 async fn news(app_id: AppId, count: u32) -> Result<Vec<News>, String> {
-    let v: serde_json::Value = reqwest::Client::new()
+    let v: serde_json::Value = crate::market::anonymous_http()
         .get("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/")
         .query(&[("appid", app_id.to_string()), ("count", count.to_string()), ("maxlength", "0".into()), ("format", "json".into())])
         .send()

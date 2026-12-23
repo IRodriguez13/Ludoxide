@@ -209,7 +209,7 @@ pub async fn upload_image(web: &Web, to: ChatTarget, bytes: Vec<u8>, file_name: 
     let sha: String = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
     let size = bytes.len().to_string();
     let (w_s, h_s) = (w.to_string(), h.to_string());
-    let begin: serde_json::Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/chat/beginfileupload/?l=english"))
         .form(&[
@@ -221,13 +221,8 @@ pub async fn upload_image(web: &Web, to: ChatTarget, bytes: Vec<u8>, file_name: 
             ("file_image_width", &w_s),
             ("file_image_height", &h_s),
             ("file_type", mime),
-        ])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| format!("Steam's upload answer: {e}"))?;
+        ]);
+    let begin = crate::market::write_answer(web.write(request).await?).await?;
     let r = begin.get("result").ok_or_else(|| format!("Steam didn't open an upload: {begin}"))?;
     let get = |k: &str| r.get(k).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).filter(|s| !s.is_empty() && s != "null");
     let (Some(ugcid), Some(timestamp), Some(host), Some(path)) = (get("ugcid"), get("timestamp"), get("url_host"), get("url_path")) else {
@@ -253,7 +248,7 @@ pub async fn upload_image(web: &Web, to: ChatTarget, bytes: Vec<u8>, file_name: 
         ChatTarget::Friend(f) => (f.to_string(), String::new(), String::new()),
         ChatTarget::Group { group, room } => (String::new(), group.to_string(), room.to_string()),
     };
-    let commit: serde_json::Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/chat/commitfileupload/"))
         .form(&[
@@ -270,13 +265,8 @@ pub async fn upload_image(web: &Web, to: ChatTarget, bytes: Vec<u8>, file_name: 
             ("chat_group_id", &group),
             ("chat_id", &room),
             ("spoiler", "0"),
-        ])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| format!("Steam's answer to the upload: {e}"))?;
+        ]);
+    let commit = crate::market::write_answer(web.write(request).await?).await?;
     if commit.get("success").and_then(|v| v.as_i64()).is_some_and(|s| s != 1) {
         return Err(format!("Steam didn't take the picture: {commit}"));
     }

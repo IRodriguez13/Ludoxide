@@ -11,6 +11,7 @@ use proto::*;
 use serde_json::Value;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub struct Web {
@@ -19,19 +20,64 @@ pub struct Web {
     pub session_id: String,
     /// The web sign-in's access token, for Steam's web API.
     pub access_token: String,
+    /// Steam stopped accepting this session: [`web`] makes a new one.
+    expired: AtomicBool,
 }
+
+/// Said when a change got no clear answer: it may have gone through, so it
+/// must not simply be sent again.
+pub const NO_ANSWER: &str = "Steam didn't give a clear answer, so this may or may not have gone through. Check on Steam before trying again.";
+/// The change never left this computer.
+pub const NOT_SENT: &str = "Couldn't connect to Steam, so nothing was sent. Check your connection and try again.";
+/// Steam refused the session, so it did nothing.
+pub const SESSION_EXPIRED: &str = "Your session with Steam's website ran out, so nothing was changed. Try again.";
 
 impl Web {
     /// A signed-out session, for public pages.
     pub fn anonymous() -> Web {
-        Web { http: reqwest::Client::new(), me: 0, session_id: String::new(), access_token: String::new() }
+        Web { http: anonymous_http(), me: 0, session_id: String::new(), access_token: String::new(), expired: AtomicBool::new(false) }
     }
+
+    /// Send something that changes your account on Steam's site. Every such
+    /// request goes through here. It's sent once and never repeated, and the
+    /// error says whether Steam can have acted on it.
+    pub async fn write(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+        let r = request.send().await.map_err(|e| {
+            let sent = !(e.is_connect() || e.is_builder());
+            tracing::warn!("change on Steam's site: {}", e.without_url());
+            if sent { NO_ANSWER } else { NOT_SENT }.to_string()
+        })?;
+        if self.signed_out(&r) { Err(SESSION_EXPIRED.into()) } else { Ok(r) }
+    }
+
+    /// Steam answers a session it no longer takes with 401 or its sign-in page.
+    fn signed_out(&self, r: &reqwest::Response) -> bool {
+        let path = r.url().path();
+        let out = r.status() == reqwest::StatusCode::UNAUTHORIZED || path == "/login" || path.starts_with("/login/");
+        if out {
+            self.expired.store(true, Ordering::Relaxed);
+        }
+        out
+    }
+}
+
+/// The JSON answer to a change. Anything else leaves the result unknown.
+pub(crate) async fn write_answer(r: reqwest::Response) -> Result<Value, String> {
+    if r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(BUSY.into());
+    }
+    r.json().await.ok().filter(Value::is_object).ok_or_else(|| NO_ANSWER.to_string())
+}
+
+pub(crate) fn anonymous_http() -> reqwest::Client {
+    reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default()
 }
 
 pub type WebCache = Arc<tokio::sync::Mutex<Option<(Arc<Web>, Instant)>>>;
 
 const COMMUNITY: &str = "https://steamcommunity.com";
 const STEAM_WEB_HOSTS: [&str; 3] = ["steamcommunity.com", "store.steampowered.com", "help.steampowered.com"];
+const BUSY: &str = "Steam is busy right now. Try again in a minute.";
 const MARKET_BUSY: &str = "The Market is busy. Try again in a minute.";
 
 /// Steam's newer market frontend talks to these action endpoints instead of
@@ -74,24 +120,23 @@ async fn query_action_in(http: &reqwest::Client, action: &str, args: &[Value], l
     Ok(v.get("data").cloned().unwrap_or(v))
 }
 
-async fn mutation_action(http: &reqwest::Client, action: &str, args: &[Value]) -> Result<Value, String> {
+async fn mutation_action(web: &Web, action: &str, args: &[Value]) -> Result<Value, String> {
     let body = serde_json::json!({"m": action, "mp": args});
-    let resp = http
+    let request = web
+        .http
         .post(format!("{COMMUNITY}/market/actions"))
         .header("x-valve-request-type", "mutationAction")
         .header("Content-Type", "application/json; charset=utf-8")
         .header("Referer", format!("{COMMUNITY}/market/"))
-        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?);
+    let resp = web.write(request).await?;
     if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(MARKET_BUSY.into());
     }
     if !resp.status().is_success() {
         return Err(format!("Steam answered {}", resp.status()));
     }
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = resp.json().await.map_err(|_| NO_ANSWER.to_string())?;
     Ok(v.get("data").cloned().unwrap_or(v))
 }
 
@@ -99,7 +144,7 @@ async fn mutation_action(http: &reqwest::Client, action: &str, args: &[Value]) -
 pub async fn web(conn: &Connection, me: SteamId, refresh: &str, cache: &WebCache) -> Result<Arc<Web>, String> {
     let mut slot = cache.lock().await;
     if let Some((w, at)) = slot.as_ref() {
-        if at.elapsed() < Duration::from_secs(20 * 60) {
+        if at.elapsed() < Duration::from_secs(20 * 60) && !w.expired.load(Ordering::Relaxed) {
             return Ok(w.clone());
         }
     }
@@ -112,7 +157,7 @@ pub async fn web(conn: &Connection, me: SteamId, refresh: &str, cache: &WebCache
     let session_id = new_session_id();
     let jar = build_cookie_jar(me, r.access_token(), &session_id, utc_offset());
     let http = build_web_http(jar)?;
-    let w = Arc::new(Web { http, me, session_id, access_token: r.access_token().to_string() });
+    let w = Arc::new(Web { http, me, session_id, access_token: r.access_token().to_string(), expired: AtomicBool::new(false) });
     *slot = Some((w.clone(), Instant::now()));
     Ok(w)
 }
@@ -309,7 +354,7 @@ pub async fn inventory_apps(web: Option<&Web>, steam_id: SteamId) -> (Result<Vec
     let url = format!("{COMMUNITY}/profiles/{steam_id}/inventory/");
     let resp = match web {
         Some(w) => w.http.get(&url).send().await,
-        None => reqwest::Client::new().get(&url).send().await,
+        None => anonymous_http().get(&url).send().await,
     };
     let body = match resp {
         Ok(r) => r.text().await.map_err(|e| e.to_string()),
@@ -449,7 +494,7 @@ fn ladder(v: Option<&Value>) -> Vec<(u64, u64)> {
 }
 
 pub async fn price(web: Option<&Web>, app: AppId, hash_name: &str, currency: i32, country: &str, full: bool) -> Result<model::MarketPrice, String> {
-    let fallback = reqwest::Client::new();
+    let fallback = anonymous_http();
     let http = web.map(|w| &w.http).unwrap_or(&fallback);
     let currency = if currency > 0 { currency } else { 1 };
     let mut out = model::MarketPrice { currency, ..Default::default() };
@@ -530,7 +575,7 @@ pub async fn price(web: Option<&Web>, app: AppId, hash_name: &str, currency: i32
 
 /// List an item. Returns whether Steam wants a mobile/email confirmation.
 pub async fn sell(web: &Web, app: AppId, context: u64, asset: u64, amount: u64, receive: u64) -> Result<bool, String> {
-    let v: Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/market/sellitem/"))
         .header("Referer", format!("{COMMUNITY}/profiles/{}/inventory/", web.me))
@@ -541,13 +586,8 @@ pub async fn sell(web: &Web, app: AppId, context: u64, asset: u64, amount: u64, 
             ("assetid", asset.to_string()),
             ("amount", amount.max(1).to_string()),
             ("price", receive.to_string()),
-        ])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        ]);
+    let v = write_answer(web.write(request).await?).await?;
     if v.get("success").and_then(|s| s.as_bool()) == Some(true) {
         Ok(v.get("requires_confirmation").and_then(num).unwrap_or(0) == 1 || v.get("needs_mobile_confirmation").and_then(|b| b.as_bool()).unwrap_or(false))
     } else {
@@ -556,12 +596,12 @@ pub async fn sell(web: &Web, app: AppId, context: u64, asset: u64, amount: u64, 
 }
 
 pub async fn cancel_listing(web: &Web, listing: u64) -> Result<(), String> {
-    let v = mutation_action(&web.http, "CancelSellListing", &[serde_json::json!(listing)]).await?;
+    let v = mutation_action(web, "CancelSellListing", &[serde_json::json!(listing)]).await?;
     if num(&v) == Some(1) { Ok(()) } else { Err("Steam didn't cancel the listing".into()) }
 }
 
 pub async fn cancel_buy_order(web: &Web, order: u64) -> Result<(), String> {
-    let v = mutation_action(&web.http, "CancelBuyOrder", &[serde_json::json!(order)]).await?;
+    let v = mutation_action(web, "CancelBuyOrder", &[serde_json::json!(order)]).await?;
     if num(&v) == Some(1) { Ok(()) } else { Err("Steam didn't cancel the order".into()) }
 }
 
@@ -818,6 +858,9 @@ var g_strInventoryLoadURL = "x";</script>"#;
 pub async fn page(web: &Web, url: &str) -> Result<String, String> {
     let url = validate_steam_url_hosts(url, &STEAM_WEB_HOSTS)?;
     let r = web.http.get(url).send().await.map_err(|e| e.to_string())?;
+    if web.signed_out(&r) {
+        return Err("Steam signed you out. Try again.".into());
+    }
     let status = r.status();
     let body = r.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {
@@ -1129,5 +1172,117 @@ mod security_tests {
         let err = http.get(format!("http://{addr}/start")).send().await.unwrap_err();
         assert!(err.is_redirect(), "expected redirect policy error, got {err}");
         srv.join().unwrap();
+    }
+}
+
+/// Changes to your account when Steam misbehaves, against a local server.
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Answers every request the same way ("" = hangs up without answering)
+    /// and counts them.
+    async fn server(answer: &'static str) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/market/sellitem/", listener.local_addr().unwrap());
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                if buf[..n].starts_with(b"POST") {
+                    seen.fetch_add(1, Ordering::Relaxed);
+                }
+                // The page a redirect leads to.
+                let answer = if buf[..n].starts_with(b"GET /login/") { "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>" } else { answer };
+                let _ = s.write_all(answer.as_bytes()).await;
+            }
+        });
+        (url, count)
+    }
+
+    async fn change(answer: &'static str) -> (Result<Value, String>, usize, bool) {
+        let (url, count) = server(answer).await;
+        let web = Web::anonymous();
+        let r = match web.write(web.http.post(url).body("x")).await {
+            Ok(r) => write_answer(r).await,
+            Err(e) => Err(e),
+        };
+        (r, count.load(Ordering::Relaxed), web.expired.load(Ordering::Relaxed))
+    }
+
+    #[tokio::test]
+    async fn a_clear_answer_gets_through() {
+        let (r, sent, expired) = change("HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"success\":1}").await;
+        assert_eq!((r, sent, expired), (Ok(serde_json::json!({"success": 1})), 1, false));
+        // Steam explains refusals in the body of failed requests too.
+        let (r, ..) = change("HTTP/1.1 500 x\r\nContent-Length: 16\r\n\r\n{\"strError\":\"n\"}").await;
+        assert_eq!(r, Ok(serde_json::json!({"strError": "n"})));
+    }
+
+    #[tokio::test]
+    async fn an_unclear_answer_is_unknown_and_never_sent_twice() {
+        for answer in [
+            "",
+            "HTTP/1.1 500 x\r\nContent-Length: 6\r\n\r\n<html>",
+            "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>",
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnull",
+            // Cut off half way.
+            "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"succ",
+        ] {
+            assert_eq!(change(answer).await, (Err(NO_ANSWER.into()), 1, false), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_is_said_and_renewed() {
+        for answer in ["HTTP/1.1 401 x\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 302 x\r\nLocation: /login/home/?goto=x\r\nContent-Length: 0\r\n\r\n"] {
+            assert_eq!(change(answer).await, (Err(SESSION_EXPIRED.into()), 1, true), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn too_many_requests_is_not_retried() {
+        assert_eq!(change("HTTP/1.1 429 x\r\nContent-Length: 0\r\n\r\n").await, (Err(BUSY.into()), 1, false));
+    }
+
+    #[tokio::test]
+    async fn no_connection_means_nothing_was_sent() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let web = Web::anonymous();
+        assert_eq!(web.write(web.http.post(format!("http://127.0.0.1:{port}/"))).await.err(), Some(NOT_SENT.into()));
+    }
+
+    /// Every POST with your session goes through [`Web::write`].
+    #[test]
+    fn nothing_changes_your_account_behind_writes_back() {
+        let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut bad = Vec::new();
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                let src = std::fs::read_to_string(&p).unwrap();
+                let code: String = src.split_whitespace().collect();
+                // Not this test itself.
+                let code = code.split("modwrite_tests{").next().unwrap_or_default();
+                for (at, _) in code.match_indices("web.http.post(").chain(code.match_indices("w.http.post(")) {
+                    let before = &code[..at];
+                    let after: String = code[at..].chars().take(3000).collect();
+                    let ok = before.ends_with(".write(") || (before.ends_with("letrequest=") && after.contains(".write(request)"));
+                    // Only says you're still watching, every few seconds.
+                    if !ok && !after.starts_with("web.http.post(format!(\"{COMMUNITY}/broadcast/heartbeat/") {
+                        bad.push(format!("{}: {}", p.display(), after.chars().take(80).collect::<String>()));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }

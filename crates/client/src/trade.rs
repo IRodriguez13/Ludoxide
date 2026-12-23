@@ -176,23 +176,29 @@ pub async fn respond(web: &Web, id: u64, partner: SteamId, action: TradeAction) 
         TradeAction::Cancel => ("cancel", vec![]),
     };
     form.insert(0, ("sessionid", web.session_id.clone()));
-    let r = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/tradeoffer/{id}/{path}"))
         .header("Referer", format!("{COMMUNITY}/tradeoffer/{id}/"))
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = r.status();
-    let v: Value = r.json().await.unwrap_or(Value::Null);
+        .form(&form);
+    let r = web.write(request).await?;
+    response(r.status(), &r.json().await.unwrap_or(Value::Null), action)
+}
+
+/// What Steam's answer to [`respond`] means. An accepted trade has an id;
+/// without one, or without a readable answer, nobody knows if it went through.
+fn response(status: reqwest::StatusCode, v: &Value, action: TradeAction) -> Result<bool, String> {
     if v.get("needs_mobile_confirmation").and_then(|b| b.as_bool()) == Some(true) || v.get("needs_email_confirmation").and_then(|b| b.as_bool()) == Some(true) {
         return Ok(true);
     }
-    if status.is_success() && v.get("strError").is_none() {
-        return Ok(false);
+    if v.get("strError").is_some() {
+        return Err(steam_error(v, &format!("Steam answered {status}")));
     }
-    Err(steam_error(&v, &format!("Steam answered {status}")))
+    let done = match action {
+        TradeAction::Accept => v.get("tradeid").is_some(),
+        TradeAction::Decline | TradeAction::Cancel => v.is_object(),
+    };
+    if status.is_success() && done { Ok(false) } else { Err(crate::market::NO_ANSWER.into()) }
 }
 
 /// The `json_tradeoffer` Steam's trade page sends.
@@ -235,15 +241,14 @@ pub async fn send(web: &Web, partner: SteamId, give: &[TradeAsset], get: &[Trade
         form.push(("tradeofferid_countered", c.to_string()));
     }
     let referer = trade_offer_referer(account, counter, token);
-    let r = web.http.post(format!("{COMMUNITY}/tradeoffer/new/send")).header("Referer", referer).form(&form).send().await.map_err(|e| e.to_string())?;
-    let status = r.status();
+    let r = web.write(web.http.post(format!("{COMMUNITY}/tradeoffer/new/send")).header("Referer", referer).form(&form)).await?;
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match v.get("tradeofferid").and_then(num) {
         Some(id) => {
             let confirm = v.get("needs_mobile_confirmation").and_then(|b| b.as_bool()) == Some(true) || v.get("needs_email_confirmation").and_then(|b| b.as_bool()) == Some(true);
             Ok((id, confirm))
         }
-        None => Err(steam_error(&v, &format!("Steam answered {status}"))),
+        None => Err(steam_error(&v, crate::market::NO_ANSWER)),
     }
 }
 
@@ -266,6 +271,22 @@ pub fn parse_link(link: &str) -> Option<(SteamId, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trade_is_only_done_when_steam_says_so() {
+        use TradeAction::*;
+        let ok = reqwest::StatusCode::OK;
+        let unknown = Err(crate::market::NO_ANSWER.to_string());
+        assert_eq!(response(ok, &json!({"tradeid": "5"}), Accept), Ok(false));
+        assert_eq!(response(ok, &json!({"tradeid": null, "needs_mobile_confirmation": true}), Accept), Ok(true));
+        assert_eq!(response(ok, &json!({"tradeofferid": "5"}), Decline), Ok(false));
+        assert_eq!(response(reqwest::StatusCode::INTERNAL_SERVER_ERROR, &json!({"strError": "No"}), Accept), Err("No".into()));
+        // A page, or an answer without the trade, is no trade.
+        for action in [Accept, Decline, Cancel] {
+            assert_eq!(response(ok, &Value::Null, action), unknown);
+        }
+        assert_eq!(response(ok, &json!({}), Accept), unknown);
+    }
 
     /// Someone's inventory page from Steam's public endpoint.
     #[test]

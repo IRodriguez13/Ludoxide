@@ -309,16 +309,11 @@ pub async fn purchases(web: &Web, language: &str, cursor: Option<String>) -> Res
         .map(|(k, v)| (format!("cursor[{k}]"), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
         .collect();
     form.push(("sessionid".into(), web.session_id.clone()));
-    let r: serde_json::Value = web
+    let request = web
         .http
         .post(history_more_url(language))
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&form);
+    let r = crate::market::write_answer(web.write(request).await?).await?;
     let rows = parse_purchases(r["html"].as_str().unwrap_or_default());
     let more = r.get("cursor").filter(|c| c.is_object()).map(|c| c.to_string());
     Ok(PurchasePage { rows, more })

@@ -142,14 +142,12 @@ pub async fn save_info(web: &Web, e: &ProfileEdit) -> Result<(), String> {
         ("hide_profile_awards", if e.hide_awards { "1" } else { "0" }.into()),
         ("json", "1".into()),
     ];
-    let r = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/profiles/{}/edit/", web.me))
         .header("Referer", format!("{COMMUNITY}/profiles/{}/edit/info", web.me))
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&form);
+    let r = web.write(request).await?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match num(&v, "success") {
@@ -183,14 +181,12 @@ pub async fn save_privacy(web: &Web, p: &ProfilePrivacy) -> Result<(), String> {
         "PrivacyPlaytime": p.playtime,
         "PrivacyFriendsList": p.friends,
     });
-    let r = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/profiles/{}/ajaxsetprivacy/", web.me))
         .header("Referer", format!("{COMMUNITY}/profiles/{}/edit/settings", web.me))
-        .form(&[("sessionid", web.session_id.clone()), ("Privacy", privacy.to_string()), ("eCommentPermission", p.comments.to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("sessionid", web.session_id.clone()), ("Privacy", privacy.to_string()), ("eCommentPermission", p.comments.to_string())]);
+    let r = web.write(request).await?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match num(&v, "success") {
@@ -210,14 +206,12 @@ pub async fn upload_avatar(web: &Web, bytes: Vec<u8>, file_name: &str) -> Result
         .text("sessionid", web.session_id.clone())
         .text("doSub", "1")
         .text("json", "1");
-    let r = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/actions/FileUploader/"))
         .header("Referer", format!("{COMMUNITY}/profiles/{}/edit/avatar", web.me))
-        .multipart(form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .multipart(form);
+    let r = web.write(request).await?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     if v.get("success").and_then(|s| s.as_bool()) == Some(true) {

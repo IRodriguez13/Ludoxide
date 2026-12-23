@@ -41,13 +41,11 @@ pub async fn skip(conn: &Connection, app_id: AppId) -> Result<(), String> {
 
 /// "Not interested" (or undo it): Steam stops recommending the game.
 pub async fn ignore(web: &crate::market::Web, app_id: AppId, ignore: bool) -> Result<(), String> {
-    let r = web
+    let request = web
         .http
         .post("https://store.steampowered.com/recommended/ignorerecommendation/")
-        .form(&[("sessionid", web.session_id.clone()), ("appid", app_id.to_string()), ("remove", if ignore { "0" } else { "1" }.to_string()), ("snr", "1_4_4__100".to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("sessionid", web.session_id.clone()), ("appid", app_id.to_string()), ("remove", if ignore { "0" } else { "1" }.to_string()), ("snr", "1_4_4__100".to_string())]);
+    let r = web.write(request).await?;
     if !r.status().is_success() {
         return Err(format!("Steam answered {}", r.status()));
     }

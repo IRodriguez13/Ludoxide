@@ -1,10 +1,10 @@
 //! `--demo`: sample gems, booster packs and gifts, and made-up answers to
-//! every purchase. Nothing here talks to Steam.
+//! every request. Nothing here talks to Steam.
 
 use client::economy::{Reply, Request, exchange_out};
-use client::{Event, State};
+use client::Event;
 use model::economy::*;
-use model::{BuyOrder, InventoryItem, fees};
+use model::InventoryItem;
 use std::sync::{Mutex, OnceLock, mpsc};
 
 const ME: u64 = 76561197960265729;
@@ -160,49 +160,15 @@ fn gem_count(items: &[InventoryItem]) -> u64 {
     items.iter().find(|i| i.asset_id == GEM_STACK).map_or(0, |i| i.amount)
 }
 
-/// The demo's made-up listing for an item, from its sample price.
-fn listing(state: &State, app: u32, hash: &str, name: &str) -> Result<MarketListing, String> {
-    let total = match state.market_prices.get(&(app, hash.to_string())) {
-        Some(Ok(p)) => p.lowest_sell.unwrap_or(120),
-        _ => 120,
-    };
-    let rules = fees::Rules::default();
-    let price = fees::you_receive(total, fees::DEFAULT_GAME, &rules).max(1);
-    let (steam_fee, game_fee) = fees::split(price, fees::DEFAULT_GAME, &rules);
-    Ok(MarketListing { listing_id: 1, app_id: app, hash_name: hash.into(), name: name.into(), icon: String::new(), currency: 1, price, fee: steam_fee + game_fee, steam_fee, game_fee })
-}
-
 /// Answer a request with sample data.
-pub fn reply(request: Request, state: &State) {
+pub fn reply(request: Request) {
     let Some(lock) = SAMPLE.get() else { return };
     let Ok(mut guard) = lock.lock() else { return };
     let s = &mut *guard;
     let mut out: Vec<Event> = Vec::new();
     let mut said = |r: Reply| out.push(Event::Economy(r));
     match request {
-        Request::LoadPurchaseInfo => {
-            let (balance, currency) = state.wallet.unwrap_or((1234, 1));
-            said(Reply::PurchaseInfo(Ok(PurchaseInfo { wallet_balance: balance, wallet_currency: currency, market_minimum: 1, country: "US".into(), ..Default::default() })));
-        }
-        Request::LoadListing { app_id, hash_name, name } => {
-            let result = listing(state, app_id, &hash_name, &name);
-            said(Reply::Listing { app_id, hash_name, result });
-        }
-        Request::BuyListing { listing, info } => {
-            let left = info.wallet_balance - listing.cost(info.tax_percent).total as i64;
-            said(Reply::Bought { name: listing.name, result: Ok(Some((left, info.wallet_currency))) });
-        }
-        Request::PlaceBuyOrder { app_id, hash_name, price, quantity, info } => {
-            let mut mine = match &state.my_listings {
-                Some(Ok(l)) => l.clone(),
-                _ => Default::default(),
-            };
-            s.next += 1;
-            let name = hash_name.strip_prefix("753-").unwrap_or(&hash_name).to_string();
-            mine.buy_orders.push(BuyOrder { order_id: s.next, app_id, name, icon: String::new(), price, currency: info.wallet_currency, quantity, remaining: quantity, market_hash_name: hash_name });
-            out.push(Event::MyListings(Ok(mine)));
-            out.push(Event::Economy(Reply::OrderPlaced(Ok(false))));
-        }
+        Request::LoadCountry => said(Reply::Country(Ok("US".into()))),
         Request::LoadGemValue { asset_id, .. } => {
             let value = if asset_id == 7006 { 20 } else { 46 };
             said(Reply::GemValue { asset_id, result: Ok(value) });

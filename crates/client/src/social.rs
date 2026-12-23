@@ -71,47 +71,35 @@ fn unescape(s: &str) -> String {
 
 /// Leave a comment. Needs the signed-in web session.
 pub async fn post_comment(web: &Web, steam_id: SteamId, text: &str) -> Result<model::Comments, String> {
-    let v: Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/comment/Profile/post/{steam_id}/-1/"))
         .header("Referer", format!("{COMMUNITY}/profiles/{steam_id}/"))
-        .form(&[("comment", text), ("count", "20"), ("sessionid", web.session_id.as_str()), ("feature2", "-1")])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("comment", text), ("count", "20"), ("sessionid", web.session_id.as_str()), ("feature2", "-1")]);
+    let v = crate::market::write_answer(web.write(request).await?).await?;
     page(&v)
 }
 
 /// Block (or unblock) all communication with someone, like the profile's
 /// "Block all communication".
 pub async fn block_user(web: &Web, steam_id: SteamId, block: bool) -> Result<bool, String> {
-    let resp = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/actions/BlockUserAjax"))
         .header("Referer", format!("{COMMUNITY}/profiles/{steam_id}/"))
-        .form(&[("sessionid", web.session_id.clone()), ("steamid", steam_id.to_string()), ("block", if block { "1" } else { "0" }.to_string())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("sessionid", web.session_id.clone()), ("steamid", steam_id.to_string()), ("block", if block { "1" } else { "0" }.to_string())]);
+    let resp = web.write(request).await?;
     if resp.status().is_success() { Ok(block) } else { Err(format!("Steam said {}", resp.status())) }
 }
 
 /// Delete a comment. Steam allows it on your own profile and for your own comments.
 pub async fn delete_comment(web: &Web, steam_id: SteamId, comment_id: u64) -> Result<model::Comments, String> {
-    let v: Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/comment/Profile/delete/{steam_id}/-1/"))
         .header("Referer", format!("{COMMUNITY}/profiles/{steam_id}/"))
-        .form(&[("gidcomment", comment_id.to_string()), ("start", "0".into()), ("count", "20".into()), ("sessionid", web.session_id.clone()), ("feature2", "-1".into())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("gidcomment", comment_id.to_string()), ("start", "0".into()), ("count", "20".into()), ("sessionid", web.session_id.clone()), ("feature2", "-1".into())]);
+    let v = crate::market::write_answer(web.write(request).await?).await?;
     page(&v)
 }
 
@@ -212,17 +200,12 @@ pub fn parse_badge(body: &str) -> model::BadgeDetail {
 /// Craft the next level of a game's badge from a full card set. Returns
 /// the new badge's name, as Steam reports it.
 pub async fn craft_badge(web: &Web, app: model::AppId, foil: bool) -> Result<String, String> {
-    let v: Value = web
+    let request = web
         .http
         .post(format!("{COMMUNITY}/profiles/{}/ajaxcraftbadge/", web.me))
         .header("Referer", format!("{COMMUNITY}/profiles/{}/gamecards/{app}/", web.me))
-        .form(&[("appid", app.to_string()), ("series", "1".into()), ("border_color", if foil { "1" } else { "0" }.into()), ("levels", "1".into()), ("sessionid", web.session_id.clone())])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&[("appid", app.to_string()), ("series", "1".into()), ("border_color", if foil { "1" } else { "0" }.into()), ("levels", "1".into()), ("sessionid", web.session_id.clone())]);
+    let v = crate::market::write_answer(web.write(request).await?).await?;
     match v.get("success").and_then(|s| s.as_i64()) {
         Some(1) => Ok(v.get("Badge").and_then(|b| b.get("title")).and_then(|t| t.as_str()).unwrap_or_default().to_string()),
         _ => Err("Steam didn't craft the badge. You need one of every card in the set.".into()),
@@ -375,7 +358,7 @@ pub fn parse_groups(xml: &str) -> Vec<model::ProfileGroup> {
 
 /// A game's Workshop tag groups, as its Workshop page declares them.
 pub async fn workshop_tags(app: model::AppId, language: &str) -> Result<Vec<model::WorkshopTagCategory>, String> {
-    let body = reqwest::Client::new()
+    let body = crate::market::anonymous_http()
         .get(format!("{COMMUNITY}/workshop/browse/"))
         .query(&[("appid", app.to_string()), ("l", language.to_string())])
         .send()

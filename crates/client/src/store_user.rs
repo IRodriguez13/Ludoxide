@@ -74,7 +74,7 @@ pub async fn follow(web: &Web, clan: u32, follow: bool) -> Result<(), String> {
     for (k, v) in follow_fields(&web.session_id, clan, follow) {
         form = form.text(k, v);
     }
-    let r = web.http.post(FOLLOW).multipart(form).send().await.map_err(|e| e.to_string())?;
+    let r = web.write(web.http.post(FOLLOW).multipart(form)).await?;
     if !r.status().is_success() {
         return Err(format!("Steam answered {}", r.status()));
     }

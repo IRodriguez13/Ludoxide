@@ -51,14 +51,12 @@ pub async fn reorder(web: &crate::market::Web, updates: &[(AppId, u32)]) -> Resu
     if updates.is_empty() {
         return Ok(());
     }
-    let r = web
+    let request = web
         .http
         .post(ACTION_URL)
         .header("x-valve-request-type", "mutationAction")
-        .json(&reorder_body(updates))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .json(&reorder_body(updates));
+    let r = web.write(request).await?;
     if !r.status().is_success() {
         return Err(format!("Steam answered {}", r.status()));
     }

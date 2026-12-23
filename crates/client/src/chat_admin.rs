@@ -340,7 +340,7 @@ async fn upload_image(web: &Web, bytes: &[u8], name: &str) -> Result<Vec<u8>, St
         f.extend(extra.iter().map(|(k, v)| (*k, v.clone())));
         f
     };
-    let begin: serde_json::Value = web.http.post(format!("{COMMUNITY}/chat/beginfileupload/")).header("Referer", format!("{COMMUNITY}/chat/")).form(&fields(&[])).send().await.map_err(err)?.json().await.map_err(err)?;
+    let begin = crate::market::write_answer(web.write(web.http.post(format!("{COMMUNITY}/chat/beginfileupload/")).header("Referer", format!("{COMMUNITY}/chat/")).form(&fields(&[]))).await?).await?;
     if begin["success"].as_i64() != Some(1) {
         return Err(format!("Steam didn't take the picture ({})", begin["success"]));
     }
@@ -359,7 +359,7 @@ async fn upload_image(web: &Web, bytes: &[u8], name: &str) -> Result<Vec<u8>, St
     }
     let s = |v: &serde_json::Value| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
     let extra = [("success", "1".to_string()), ("ugcid", s(&r["ugcid"])), ("timestamp", s(&r["timestamp"])), ("hmac", s(&r["hmac"])), ("spoiler", "0".to_string())];
-    let commit: serde_json::Value = web.http.post(format!("{COMMUNITY}/chat/commitfileupload/")).header("Referer", format!("{COMMUNITY}/chat/")).form(&fields(&extra)).send().await.map_err(err)?.json().await.map_err(err)?;
+    let commit = crate::market::write_answer(web.write(web.http.post(format!("{COMMUNITY}/chat/commitfileupload/")).header("Referer", format!("{COMMUNITY}/chat/")).form(&fields(&extra))).await?).await?;
     if commit["success"].as_i64() != Some(1) {
         return Err(format!("Steam didn't keep the picture ({})", commit["success"]));
     }

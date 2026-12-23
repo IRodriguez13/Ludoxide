@@ -229,14 +229,12 @@ pub fn status_answer(body: &str) -> Result<(), String> {
 /// Post a status for your friends (public to them, under your name).
 pub async fn post_status(web: &Web, me: SteamId, text: &str, app: model::AppId) -> Result<(), String> {
     let (url, form) = status_request(me, &web.session_id, text, app)?;
-    let r = web
+    let request = web
         .http
         .post(&url)
         .header("Referer", format!("{COMMUNITY}/profiles/{me}/home/"))
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .form(&form);
+    let r = web.write(request).await?;
     let status = r.status();
     let body = r.text().await.map_err(|e| e.to_string())?;
     match status_answer(&body) {

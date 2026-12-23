@@ -221,8 +221,7 @@ impl Inventory {
         }
         // Next to the price, not under the chart where you'd have to scroll.
         ui.add_space(t.spacing.sm);
-        let image = art::econ(&item.icon, 192);
-        self.buy_buttons(ui, t, ctx, app, &item.market_hash_name, &item.name, &image, Some(&price));
+        self.buy_button(ui, t, ctx, app, &item.market_hash_name);
         if !price.history.is_empty() {
             ui.add_space(8.0);
             chart(ui, t, &price, currency);

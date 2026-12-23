@@ -1,6 +1,6 @@
-//! Inventory: buying on the Market, buy orders, gems, booster packs and
-//! pending gifts. Whatever spends wallet money or gems, or destroys an item,
-//! goes through a dialog that shows exactly what happens and the total.
+//! Inventory: gems, booster packs and pending gifts, and the way to an
+//! item's page on Steam to buy it. Whatever spends gems or destroys an item
+//! goes through a dialog that shows exactly what happens.
 
 use super::{Inventory, View};
 use client::Command;
@@ -9,11 +9,9 @@ use egui::{Align, Align2, Layout, Margin, Sense, Ui, vec2};
 use extensions::Ctx;
 use i18n::t;
 use model::economy::*;
-use model::{AppId, InventoryItem, art, format_money};
+use model::{AppId, InventoryItem, art};
 use ui::{Theme, icons, widgets as w};
 
-const SUBSCRIBER_AGREEMENT: &str = "https://store.steampowered.com/subscriber_agreement/";
-const ADD_FUNDS: &str = "https://store.steampowered.com/steamaccount/addfunds";
 const BOOSTER_PAGE: &str = "https://steamcommunity.com/tradingcards/boostercreator/";
 
 /// An item a dialog is about.
@@ -27,8 +25,6 @@ struct Subject {
 }
 
 enum Dialog {
-    Buy { app: AppId, hash: String, name: String, image: String },
-    Order { app: AppId, hash: String, name: String, image: String, price: String, quantity: u64 },
     Grind { game: AppId, item: Subject },
     /// Pack gems into sacks (`from_size` 1) or open sacks (`from_size` 1000).
     Exchange { game: AppId, item: Subject, have: u64, from_size: u64, count: u64 },
@@ -43,17 +39,12 @@ enum Dialog {
 pub(super) struct Economy {
     dialog: Option<Dialog>,
     /// A request that spends something is out: its button stays off, so one
-    /// click can't become two purchases.
+    /// click can't become two requests.
     busy: bool,
-    waiting_for_phone: bool,
     error: Option<String>,
     /// Steam gave no clear answer, so it may have gone through: no second
     /// try from this dialog.
     uncertain: bool,
-    agreed: bool,
-    /// The price and wallet were loaded for the dialog that's open now.
-    fresh_listing: bool,
-    fresh_info: bool,
     boosters_asked: bool,
     gifts_asked: bool,
     steam_items_asked: bool,
@@ -63,7 +54,7 @@ pub(super) struct Economy {
 /// Send a request. The demo answers with sample data and never reaches Steam.
 fn submit(ctx: &Ctx, r: Request) {
     if crate::app::demo() {
-        super::economy_demo::reply(r, ctx.state);
+        super::economy_demo::reply(r);
     } else {
         ctx.send(Command::Economy(r));
     }
@@ -73,39 +64,20 @@ fn lang() -> String {
     i18n::language().steam_name().to_string()
 }
 
-fn money(cents: u64, currency: i32) -> String {
-    format_money(cents as i64, currency)
-}
-
 fn gems(n: u64) -> String {
     t!("{n} gems", n = crate::builtin::hub::post::number(n as u32)).to_string()
 }
 
 impl Inventory {
-    /// "Buy" and "Place buy order" for an item on the Market.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn buy_buttons(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, app: AppId, hash: &str, name: &str, image: &str, price: Option<&model::MarketPrice>) {
+    /// Buying happens on the item's page on Steam's website, which takes both
+    /// purchases and buy orders.
+    pub(super) fn buy_button(&mut self, ui: &mut Ui, t: &Theme, ctx: &Ctx, app: AppId, hash: &str) {
         if ctx.state.steam_id == 0 {
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(t.spacing.sm, t.spacing.sm);
-            if w::button(ui, t, Some(icons::COINS), t!("Buy…"), w::Kind::Primary, w::Size::Sm).on_hover_text(t!("Buy the cheapest one for sale")).clicked() {
-                let e = &mut self.economy;
-                (e.fresh_listing, e.fresh_info, e.agreed, e.error) = (false, false, false, None);
-                e.dialog = Some(Dialog::Buy { app, hash: hash.to_string(), name: name.to_string(), image: image.to_string() });
-                submit(ctx, Request::LoadPurchaseInfo);
-                submit(ctx, Request::LoadListing { app_id: app, hash_name: hash.to_string(), name: name.to_string() });
-            }
-            if w::button(ui, t, Some(icons::TAG), t!("Place buy order…"), w::Kind::Secondary, w::Size::Sm).on_hover_text(t!("Name your price and let Steam buy it when someone sells at that price")).clicked() {
-                let e = &mut self.economy;
-                (e.fresh_info, e.agreed, e.error) = (false, false, None);
-                let start = price.and_then(|p| p.highest_buy.map(|b| b + 1).or(p.lowest_sell)).unwrap_or(0);
-                let price = if start > 0 { format!("{:.2}", start as f64 / 100.0) } else { String::new() };
-                e.dialog = Some(Dialog::Order { app, hash: hash.to_string(), name: name.to_string(), image: image.to_string(), price, quantity: 1 });
-                submit(ctx, Request::LoadPurchaseInfo);
-            }
-        });
+        if w::button(ui, t, Some(icons::COINS), t!("Buy on Steam"), w::Kind::Primary, w::Size::Sm).on_hover_text(t!("Opens the item on Steam's website, where you can buy it or place a buy order")).clicked() {
+            crate::links::open_http(&client::market::listing_url(app, hash));
+        }
     }
 
     /// What you can do with one of your own Steam items.
@@ -154,17 +126,6 @@ impl Inventory {
         let mut finished: Option<Result<String, String>> = None;
         let mut reload = false;
         match r {
-            Reply::PurchaseInfo(_) => e.fresh_info = true,
-            Reply::Listing { .. } => e.fresh_listing = true,
-            Reply::WaitingForPhone => e.waiting_for_phone = true,
-            Reply::Bought { name, result } => {
-                finished = Some(result.as_ref().map(|_| t!("Bought {name}. It's in your inventory.", name = name).to_string()).map_err(Clone::clone));
-                reload = true;
-            }
-            Reply::OrderPlaced(result) => {
-                finished = Some(result.as_ref().map(|filled| if *filled { t!("Buy order placed, and an item was bought right away.").to_string() } else { t!("Buy order placed").to_string() }).map_err(Clone::clone));
-                reload = true;
-            }
             Reply::Ground { result, .. } => {
                 finished = Some(result.as_ref().map(|n| t!("You got {gems}", gems = gems(*n)).to_string()).map_err(Clone::clone));
                 reload = true;
@@ -180,7 +141,7 @@ impl Inventory {
             }
             Reply::BoosterOpened { result, .. } => match result {
                 Ok(cards) => {
-                    (e.busy, e.waiting_for_phone, e.error) = (false, false, None);
+                    (e.busy, e.error) = (false, None);
                     e.dialog = Some(Dialog::Cards(cards.clone()));
                     self.reload_after_change(ctx);
                 }
@@ -199,7 +160,7 @@ impl Inventory {
         }
         let Some(outcome) = finished else { return };
         let e = &mut self.economy;
-        (e.busy, e.waiting_for_phone) = (false, false);
+        e.busy = false;
         match outcome {
             Ok(text) => {
                 e.dialog = None;
@@ -209,22 +170,13 @@ impl Inventory {
                     self.reload_after_change(ctx);
                 }
             }
-            // The dialog stays open with Steam's reason. If it was closed
-            // while waiting for your phone, the reason shows as a message.
+            // The dialog stays open with Steam's reason.
             Err(m) => {
-                e.agreed = false;
                 if e.dialog.is_none() {
                     ctx.toast(i18n::tr_dyn(&m));
                     return;
                 }
                 e.uncertain = m == client::economy::UNKNOWN_RESULT;
-                if !e.uncertain {
-                    // Probably sold: show the price that's there now.
-                    if let Some(Dialog::Buy { app, hash, name, .. }) = &e.dialog {
-                        e.fresh_listing = false;
-                        submit(ctx, Request::LoadListing { app_id: *app, hash_name: hash.clone(), name: name.clone() });
-                    }
-                }
                 e.error = Some(m);
             }
         }
@@ -254,8 +206,6 @@ impl Inventory {
             ui.set_width(t.dense(440.0));
             let e = &mut self.economy;
             close = match &mut dialog {
-                Dialog::Buy { app, hash, name, image } => e.buy(ui, t, ctx, *app, hash, name, image),
-                Dialog::Order { app, hash, name, image, price, quantity } => e.order(ui, t, ctx, *app, hash, name, image, price, quantity),
                 Dialog::Grind { game, item } => e.grind(ui, t, ctx, *game, item),
                 Dialog::Exchange { game, item, have, from_size, count } => e.exchange(ui, t, ctx, *game, item, *have, *from_size, count),
                 Dialog::MakeBooster { game, preference } => e.make_booster(ui, t, ctx, game, *preference),
@@ -266,10 +216,8 @@ impl Inventory {
             };
         });
         let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        // Nothing closes while a request that spends something is out,
-        // except while it waits for your phone (the answer then shows as a
-        // message, and new purchases stay off until it arrives).
-        let locked = self.economy.busy && !self.economy.waiting_for_phone;
+        // Nothing closes while a request that spends something is out.
+        let locked = self.economy.busy;
         if locked || !(close || escape) {
             // An answer may have replaced it; that one wins.
             if self.economy.dialog.is_none() {
@@ -553,12 +501,6 @@ impl Economy {
         if let Some(e) = &self.error {
             warning(ui, t, &i18n::tr_dyn(e));
         }
-        if self.waiting_for_phone {
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().color(t.accent));
-                ui.add(egui::Label::new(w::body_s(t, t!("Approve this in the Steam Mobile app to finish."), t.text)).wrap());
-            });
-        }
         ui.add_space(t.spacing.md);
         let (mut go, mut close) = (false, false);
         ui.horizontal(|ui| {
@@ -568,164 +510,11 @@ impl Economy {
             });
             if self.busy {
                 ui.add(egui::Spinner::new().color(t.accent));
-                if self.waiting_for_phone {
-                    close = w::button(ui, t, None, t!("Close"), w::Kind::Ghost, w::Size::Md).clicked();
-                }
             } else {
                 close = w::button(ui, t, None, t!("Cancel"), w::Kind::Ghost, w::Size::Md).clicked();
             }
         });
         (go, close)
-    }
-
-    fn agreement(&mut self, ui: &mut Ui, t: &Theme) {
-        ui.horizontal_wrapped(|ui| {
-            w::checkbox(ui, t, &mut self.agreed, t.dense(18.0));
-            ui.label(w::body_s(t, t!("I agree to the terms of the"), t.text_dim));
-            if ui.link(w::body_s(t, t!("Steam Subscriber Agreement"), t.accent)).clicked() {
-                crate::links::open_http(SUBSCRIBER_AGREEMENT);
-            }
-        });
-    }
-
-    /// Your wallet details for a purchase, or a reason you can't buy here.
-    fn wallet(&self, ui: &mut Ui, t: &Theme, ctx: &Ctx, app: AppId, hash: &str) -> Option<PurchaseInfo> {
-        if !self.fresh_info {
-            loading(ui, t);
-            return None;
-        }
-        let steam_link = |ui: &mut Ui| {
-            if ui.link(w::body_s(t, t!("Open the market page"), t.accent)).clicked() {
-                crate::links::open_http(&client::market::listing_url(app, hash));
-            }
-        };
-        match &ctx.state.economy.purchase_info {
-            Some(Ok(i)) if i.requires_billing => {
-                warning(ui, t, t!("Steam needs your billing address before your first Market purchase. Finish this one on Steam's website."));
-                steam_link(ui);
-                None
-            }
-            Some(Ok(i)) => Some(i.clone()),
-            Some(Err(e)) => {
-                warning(ui, t, &i18n::tr_dyn(e));
-                steam_link(ui);
-                None
-            }
-            None => {
-                loading(ui, t);
-                None
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn buy(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, app: AppId, hash: &str, name: &str, image: &str) -> bool {
-        head(ui, t, t!("Buy this item"), name, image);
-        let Some(info) = self.wallet(ui, t, ctx, app, hash) else { return close_only(ui, t) };
-        if !self.fresh_listing {
-            if let Some(e) = &self.error {
-                warning(ui, t, &i18n::tr_dyn(e));
-            }
-            loading(ui, t);
-            return close_only(ui, t);
-        }
-        let listing = match ctx.state.economy.listings.get(&(app, hash.to_string())) {
-            Some(Ok(l)) => l.clone(),
-            Some(Err(e)) => {
-                warning(ui, t, &i18n::tr_dyn(e));
-                return close_only(ui, t);
-            }
-            None => {
-                loading(ui, t);
-                return close_only(ui, t);
-            }
-        };
-        if listing.currency != info.wallet_currency {
-            warning(ui, t, t!("This item's price isn't in your wallet currency, so it can't be bought here."));
-            if ui.link(w::body_s(t, t!("Open the market page"), t.accent)).clicked() {
-                crate::links::open_http(&client::market::listing_url(app, hash));
-            }
-            return close_only(ui, t);
-        }
-        let c = listing.cost(info.tax_percent);
-        let cur = info.wallet_currency;
-        let mut rows = vec![(t!("Seller receives").to_string(), money(c.subtotal, cur), false)];
-        if c.fee > 0 {
-            rows.push((t!("Steam fee").to_string(), money(listing.steam_fee, cur), false));
-            rows.push((t!("Game fee").to_string(), money(listing.game_fee, cur), false));
-        }
-        if c.tax > 0 {
-            rows.push((t!("Tax").to_string(), money(c.tax, cur), false));
-        }
-        rows.push((t!("You pay").to_string(), money(c.total, cur), true));
-        sums(ui, t, &rows);
-        let enough = info.wallet_balance >= c.total as i64;
-        if enough {
-            note(ui, t, &t!("Your wallet goes from {before} to {after}.", before = format_money(info.wallet_balance, cur), after = format_money(info.wallet_balance - c.total as i64, cur)));
-        } else {
-            warning(ui, t, &t!("You have {balance} in your wallet, so you need {more} more.", balance = format_money(info.wallet_balance, cur), more = format_money(c.total as i64 - info.wallet_balance, cur)));
-            if ui.link(w::body_s(t, t!("Add funds on Steam"), t.accent)).clicked() {
-                crate::links::open_http(ADD_FUNDS);
-            }
-        }
-        note(ui, t, t!("This buys one item from the cheapest listing. Purchases on the Market can't be refunded."));
-        self.agreement(ui, t);
-        let (go, close) = self.footer(ui, t, &t!("Buy for {price}", price = money(c.total, cur)), enough && self.agreed);
-        if go {
-            (self.busy, self.error) = (true, None);
-            submit(ctx, Request::BuyListing { listing, info });
-        }
-        close
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn order(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, app: AppId, hash: &str, name: &str, image: &str, price: &mut String, quantity: &mut u64) -> bool {
-        head(ui, t, t!("Place a buy order"), name, image);
-        let Some(info) = self.wallet(ui, t, ctx, app, hash) else { return close_only(ui, t) };
-        let cur = info.wallet_currency;
-        if let Some(Ok(l)) = &ctx.state.my_listings {
-            if l.buy_orders.iter().any(|o| o.app_id == app && o.market_hash_name == hash) {
-                warning(ui, t, t!("You already have a buy order for this item. Cancel it first to place a new one."));
-                return close_only(ui, t);
-            }
-        }
-        ui.horizontal(|ui| {
-            ui.label(w::body_s(t, t!("Price per item"), t.text_dim));
-            ui.add(egui::TextEdit::singleline(price).desired_width(t.dense(110.0)).margin(vec2(t.spacing.sm, t.spacing.xs)));
-            ui.label(w::body_s(t, model::currency(cur).0, t.text_faint));
-            ui.add_space(t.spacing.md);
-            ui.label(w::body_s(t, t!("Quantity"), t.text_dim));
-            ui.add(egui::DragValue::new(quantity).range(1..=5000));
-        });
-        ui.add_space(t.spacing.sm);
-        let each = super::market::parse_amount(price).unwrap_or(0);
-        let tax = order_tax(each, *quantity, info.tax_percent);
-        let total = order_total(each, *quantity, info.tax_percent);
-        let mut rows = vec![(t!("{n} × {price}", n = *quantity, price = money(each, cur)).to_string(), money(each * *quantity, cur), false)];
-        if tax > 0 {
-            rows.push((t!("Tax").to_string(), money(tax, cur), false));
-        }
-        rows.push((t!("The most you can pay").to_string(), money(total, cur), true));
-        sums(ui, t, &rows);
-        let high_enough = each >= info.min_order_price();
-        let enough = info.wallet_balance >= total as i64;
-        if each > 0 && !high_enough {
-            warning(ui, t, &t!("The lowest price Steam allows is {price}.", price = money(info.min_order_price(), cur)));
-        } else if each > 0 && !enough {
-            warning(ui, t, &t!("You have {balance} in your wallet, so you need {more} more.", balance = format_money(info.wallet_balance, cur), more = format_money(total as i64 - info.wallet_balance, cur)));
-            if ui.link(w::body_s(t, t!("Add funds on Steam"), t.accent)).clicked() {
-                crate::links::open_http(ADD_FUNDS);
-            }
-        }
-        note(ui, t, t!("Steam buys for you whenever someone sells at or below your price, until the quantity is reached or you cancel the order. Fees are included in your price."));
-        self.agreement(ui, t);
-        let label = t!("Place order, up to {price}", price = money(total, cur));
-        let (go, close) = self.footer(ui, t, &label, each > 0 && high_enough && enough && self.agreed);
-        if go {
-            (self.busy, self.error) = (true, None);
-            submit(ctx, Request::PlaceBuyOrder { app_id: app, hash_name: hash.to_string(), price: each, quantity: *quantity, info });
-        }
-        close
     }
 
     fn grind(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, game: AppId, item: &Subject) -> bool {
