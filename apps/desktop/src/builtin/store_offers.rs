@@ -10,7 +10,7 @@ use egui::{Align, CursorIcon, Label, Layout, Rect, Sense, Ui, UiBuilder, pos2, v
 use extensions::Ctx;
 use i18n::t;
 use model::AppId;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use store::offers::{Offer, OfferKind, OfferLink, OfferPart, YourPrice};
 use ui::{Theme, icons, widgets as w};
 
@@ -18,8 +18,6 @@ use ui::{Theme, icons, widgets as w};
 pub(super) struct Offers {
     pages: HashMap<(OfferKind, u32), Shared<Offer>>,
     links: HashMap<AppId, Shared<Vec<OfferLink>>>,
-    /// `--demo`: what was "added". Nothing reaches a real cart.
-    demo_cart: HashSet<(OfferKind, u32)>,
 }
 
 impl Offers {
@@ -98,10 +96,7 @@ impl Store {
         let your = o.your_price(|p| self.part_owned(p));
         let have = o.parts.iter().filter(|p| self.part_owned(p)).count();
         let parts = o.parts.len();
-        let key = (o.kind, o.id);
-        let demo = crate::app::demo();
-        let in_cart = self.offers.demo_cart.contains(&key)
-            || ctx.state.cart.as_ref().is_some_and(|c| {
+        let in_cart = ctx.state.cart.as_ref().is_some_and(|c| {
                 c.iter().any(|l| match o.kind {
                     OfferKind::Bundle => l.bundle_id == o.id,
                     OfferKind::Package => l.bundle_id == 0 && l.package_id == o.id,
@@ -153,7 +148,7 @@ impl Store {
                     if w::main_cta_rtl(ui, t, &label, original.as_deref(), discount, &button).clicked() {
                         if !in_cart {
                             add = true;
-                        } else if !demo {
+                        } else {
                             to_cart = true;
                         }
                     }
@@ -164,14 +159,9 @@ impl Store {
             self.open(View::Cart);
         }
         if add {
-            if demo {
-                self.offers.demo_cart.insert(key);
-                ctx.toast(t!("Demo account: nothing was added to a real cart."));
-            } else {
-                match o.kind {
-                    OfferKind::Bundle => ctx.send(Command::CartAddBundle { bundle_id: o.id, gift: false }),
-                    OfferKind::Package => ctx.send(Command::CartAdd { package_id: o.id, gift: false, gift_to: None }),
-                }
+            match o.kind {
+                OfferKind::Bundle => ctx.send(Command::CartAddBundle { bundle_id: o.id, gift: false }),
+                OfferKind::Package => ctx.send(Command::CartAdd { package_id: o.id, gift: false, gift_to: None }),
             }
         }
     }

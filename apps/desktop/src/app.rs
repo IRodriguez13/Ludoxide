@@ -346,7 +346,8 @@ impl SteamApp {
         let (tx, events) = mpsc::channel();
         let demo_tx = tx.clone();
         let repaint = cc.egui_ctx.clone();
-        let client = Client::spawn(
+        let demo_wake = repaint.clone();
+        let mut client = Client::spawn(
             rt.handle(),
             Arc::new(move |e| {
                 let _ = tx.send(e);
@@ -399,10 +400,16 @@ impl SteamApp {
         let saved = client::store::load();
         let mut auto_account = None;
         if demo {
-            for e in crate::demo::events(&local) {
+            let events = crate::demo::events(&local);
+            let account = crate::demo::account::Account::new(&events);
+            for e in events {
                 let _ = demo_tx.send(e);
             }
             for e in crate::demo::voice_preview(&client) {
+            // From here the made-up account answers in place of Steam.
+            let (answered, commands) = Client::answered_elsewhere();
+            let engine = std::mem::replace(&mut client, answered);
+            rt.spawn(crate::demo::account::run(commands, account, engine, demo_tx.clone(), move || demo_wake.request_repaint()));
                 let _ = demo_tx.send(e);
             }
             for e in crate::builtin::inventory::economy_demo::install(demo_tx.clone()) {
@@ -1348,10 +1355,6 @@ impl SteamApp {
 
 /// The demo's way to answer the chat (nothing leaves this computer).
 impl SteamApp {
-    pub(crate) fn demo_sender(&self) -> Option<&mpsc::Sender<Event>> {
-        self.demo_events.as_ref()
-    }
-
     /// The on/off settings the Settings pages share.
     pub(crate) fn shared_flags(&self) -> crate::builtin::settings::SharedFlags {
         self.flags.clone()

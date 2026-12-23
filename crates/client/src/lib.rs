@@ -806,6 +806,9 @@ pub struct Client {
     tx: mpsc::UnboundedSender<Command>,
 }
 
+/// The commands a [`Client`] was sent, in order.
+pub type Commands = mpsc::UnboundedReceiver<Command>;
+
 impl Client {
     /// Start the engine on `rt`. `sink` is called for every event, from a
     /// background thread.
@@ -813,6 +816,12 @@ impl Client {
         let (tx, rx) = mpsc::unbounded_channel();
         rt.spawn(session::run(rx, sink));
         Self { tx }
+    }
+
+    /// A client whose commands someone else answers (the demo's account).
+    pub fn answered_elsewhere() -> (Self, Commands) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Self { tx }, rx)
     }
 
     pub fn send(&self, cmd: Command) {
