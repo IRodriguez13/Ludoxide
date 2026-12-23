@@ -280,11 +280,14 @@ fn start_wm_drag(ctx: &egui::Context, command: ViewportCommand) {
     ctx.send_viewport_cmd(command);
     if plat::WINDOW_DRAG_KEEPS_POINTER {
         let pos = ctx.input(|i| i.pointer.latest_pos()).unwrap_or_default();
-        // Read before `data_mut`: it holds the context's lock.
-        let id = wm_drag_id(ctx.viewport_id());
-        ctx.data_mut(|d| d.insert_temp(id, pos));
+        note_wm_drag(ctx, ctx.viewport_id(), pos);
         ctx.request_repaint();
     }
+}
+
+/// The window manager took the pointer at `pos` (see [`release_after_wm_drag`]).
+pub(crate) fn note_wm_drag(ctx: &egui::Context, viewport: egui::ViewportId, pos: egui::Pos2) {
+    ctx.data_mut(|d| d.insert_temp(wm_drag_id(viewport), pos));
 }
 
 /// Make `rect` move the window when dragged (double-click maximizes).
@@ -316,7 +319,7 @@ pub fn window_buttons(ui: &mut Ui, t: &Theme, height: f32, can_maximize: bool) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let ctx = ui.ctx().clone();
-        if button(ui, t, icons::X, height, true).on_hover_text(i18n::tr_dyn("Close")).clicked() {
+        if button(ui, t, icons::X, height, true).on_hover_text(i18n::t!("Close")).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         if can_maximize {
@@ -326,7 +329,7 @@ pub fn window_buttons(ui: &mut Ui, t: &Theme, height: f32, can_maximize: bool) {
                 toggle_maximized(&ctx);
             }
         }
-        if button(ui, t, icons::MINUS, height, false).on_hover_text(i18n::tr_dyn("Minimize")).clicked() {
+        if button(ui, t, icons::MINUS, height, false).on_hover_text(i18n::t!("Minimize")).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
     });
@@ -349,17 +352,18 @@ fn button(ui: &mut Ui, t: &Theme, icon: &str, height: f32, close: bool) -> egui:
     resp
 }
 
-/// Invisible handles on the window edges for resizing (not when maximized).
-pub fn resize_handles(ctx: &egui::Context) {
+/// The strips along the window's edges that resize it; none while the system
+/// draws them, or the window fills the screen.
+fn edges(ctx: &egui::Context) -> Vec<(Rect, ResizeDirection, CursorIcon)> {
     if system_frame() || ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
-        return;
+        return Vec::new();
     }
     let screen = ctx.content_rect();
     let (e, c) = (5.0, 12.0);
     let (l, r, tp, b) = (screen.left(), screen.right(), screen.top(), screen.bottom());
     // Keep clear of the minimize / maximize / close buttons in the top-right.
     let buttons = 3.0 * 46.0 + 8.0;
-    let handles = [
+    vec![
         (Rect::from_min_max(egui::pos2(l + c, tp), egui::pos2(r - buttons, tp + e)), ResizeDirection::North, CursorIcon::ResizeVertical),
         (Rect::from_min_max(egui::pos2(l + c, b - e), egui::pos2(r - c, b)), ResizeDirection::South, CursorIcon::ResizeVertical),
         (Rect::from_min_max(egui::pos2(l, tp + c), egui::pos2(l + e, b - c)), ResizeDirection::West, CursorIcon::ResizeHorizontal),
@@ -367,8 +371,12 @@ pub fn resize_handles(ctx: &egui::Context) {
         (Rect::from_min_size(egui::pos2(l, tp), Vec2::splat(c)), ResizeDirection::NorthWest, CursorIcon::ResizeNwSe),
         (Rect::from_min_size(egui::pos2(l, b - c), Vec2::splat(c)), ResizeDirection::SouthWest, CursorIcon::ResizeNeSw),
         (Rect::from_min_size(egui::pos2(r - c, b - c), Vec2::splat(c)), ResizeDirection::SouthEast, CursorIcon::ResizeNwSe),
-    ];
-    for (i, (rect, dir, cursor)) in handles.into_iter().enumerate() {
+    ]
+}
+
+/// Invisible handles on the window edges for resizing (not when maximized).
+pub fn resize_handles(ctx: &egui::Context) {
+    for (i, (rect, dir, cursor)) in edges(ctx).into_iter().enumerate() {
         egui::Area::new(Id::unique(("resize-handle", i)))
             // Kept in place by us: egui moving it a fraction of a point to fit
             // would make it grow every frame, until it covered the page.
@@ -402,22 +410,7 @@ pub fn border(ctx: &egui::Context, t: &Theme) {
 /// thin edge strips sit on top of the window's content.
 pub fn resize_edges(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
-    if system_frame() || ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
-        return;
-    }
-    let screen = ctx.content_rect();
-    let (e, c) = (5.0, 12.0);
-    let (l, r, tp, b) = (screen.left(), screen.right(), screen.top(), screen.bottom());
-    let buttons = 3.0 * 46.0 + 8.0;
-    let handles = [
-        (Rect::from_min_max(egui::pos2(l + c, tp), egui::pos2(r - buttons, tp + e)), ResizeDirection::North, CursorIcon::ResizeVertical),
-        (Rect::from_min_max(egui::pos2(l + c, b - e), egui::pos2(r - c, b)), ResizeDirection::South, CursorIcon::ResizeVertical),
-        (Rect::from_min_max(egui::pos2(l, tp + c), egui::pos2(l + e, b - c)), ResizeDirection::West, CursorIcon::ResizeHorizontal),
-        (Rect::from_min_max(egui::pos2(r - e, tp + 40.0), egui::pos2(r, b - c)), ResizeDirection::East, CursorIcon::ResizeHorizontal),
-        (Rect::from_min_size(egui::pos2(l, b - c), Vec2::splat(c)), ResizeDirection::SouthWest, CursorIcon::ResizeNeSw),
-        (Rect::from_min_size(egui::pos2(r - c, b - c), Vec2::splat(c)), ResizeDirection::SouthEast, CursorIcon::ResizeNwSe),
-    ];
-    for (i, (rect, dir, cursor)) in handles.into_iter().enumerate() {
+    for (i, (rect, dir, cursor)) in edges(&ctx).into_iter().enumerate() {
         let resp = ui.interact(rect, Id::unique(("resize-edge", ctx.viewport_id(), i)), Sense::drag());
         if resp.hovered() || resp.dragged() {
             ctx.set_cursor_icon(cursor);

@@ -1180,8 +1180,10 @@ impl Theme {
             s.spacing.button_padding = egui::vec2(sp.md + 2.0, sp.xs + 3.0);
             s.spacing.interact_size.y = interact;
             s.spacing.menu_margin = egui::Margin::symmetric(menu_pad.x as i8, menu_pad.y as i8);
-            s.spacing.scroll.bar_width = 6.0;
             s.spacing.scroll.floating = true;
+            // Under the pointer, and at rest.
+            s.spacing.scroll.bar_width = 8.0;
+            s.spacing.scroll.floating_width = 4.0;
             s.spacing.scroll.bar_inner_margin = 2.0;
             s.interaction.selectable_labels = false;
             use egui::TextStyle::*;

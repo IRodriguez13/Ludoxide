@@ -212,13 +212,18 @@ fn size_flag() -> Option<[f32; 2]> {
 /// How wide the conversation side opens.
 const PANE_WIDTH: f32 = 560.0;
 
+/// The window's id.
+pub fn id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("friends-window")
+}
+
 pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) {
     pending(app);
     if !app.friends_window.open {
         return;
     }
     let t = app.prefs.theme.clone();
-    let id = egui::ViewportId::from_hash_of("friends-window");
+    let id = id();
     let list_w = t.layout.friends_width;
     let pane_w = t.dense(PANE_WIDTH);
     let has_pane = app.friends_window.convs.open.is_some();
@@ -267,26 +272,25 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::OuterPosition(outer.min + vec2(dx, 0.0)));
             }
         }
-        let panel = match side {
-            Side::Left => egui::Panel::left("fw-list"),
-            Side::Right => egui::Panel::right("fw-list"),
-        };
-        panel.exact_size(list_w).resizable(false).frame(egui::Frame::new()).show(ui, |ui| list(app, ui, &t, actions));
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(t.bg)).show(ui, |ui| {
-            // Nothing on the chat side may draw over the friends list.
-            let clip = ui.max_rect().intersect(ui.clip_rect());
-            ui.set_clip_rect(clip);
-            if has_pane {
+        if has_pane {
+            let panel = match side {
+                Side::Left => egui::Panel::left("fw-list"),
+                Side::Right => egui::Panel::right("fw-list"),
+            };
+            panel.exact_size(list_w).resizable(false).frame(egui::Frame::new()).show(ui, |ui| list(app, ui, &t, actions));
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(t.bg)).show(ui, |ui| {
+                // Nothing on the chat side may draw over the friends list.
+                let clip = ui.max_rect().intersect(ui.clip_rect());
+                ui.set_clip_rect(clip);
                 // The window buttons sit over the tabs when the conversation
                 // side is the right one.
                 let reserve = if side == Side::Left && !crate::chrome::system_frame() { 3.0 * 46.0 } else { 0.0 };
                 pane(app, ui, actions, reserve);
-            } else {
-                // Widened by hand with nothing open.
-                crate::chrome::drag_area(ui, ui.max_rect(), true);
-                w::empty(ui, &t, icons::CHATS, t!("Pick a friend to chat with"), "");
-            }
-        });
+            });
+        } else {
+            // On its own, the list takes whatever width the window has.
+            egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| list(app, ui, &t, actions));
+        }
         // The window buttons in the top-right corner.
         let full = ui.ctx().content_rect();
         let corner = Rect::from_min_max(pos2(full.right() - 3.0 * 46.0, full.top()), pos2(full.right(), full.top() + 30.0));
