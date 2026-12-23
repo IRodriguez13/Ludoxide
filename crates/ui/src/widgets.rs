@@ -1337,17 +1337,14 @@ pub fn progress_ring(p: &egui::Painter, t: &Theme, c: egui::Pos2, radius: f32, f
         return;
     }
     // A pie slice from 12 o'clock, clockwise.
+    // Drawn as an arc halfway out, as thick as the radius: lines get smooth
+    // edges, a bare mesh doesn't.
     let steps = (48.0 * f).ceil().max(2.0) as usize;
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(c, done);
-    for i in 0..=steps {
+    let arc = (0..=steps).map(|i| {
         let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * f * i as f32 / steps as f32;
-        mesh.colored_vertex(c + vec2(a.cos(), a.sin()) * radius, done);
-    }
-    for i in 1..=steps as u32 {
-        mesh.add_triangle(0, i, i + 1);
-    }
-    p.add(mesh);
+        c + vec2(a.cos(), a.sin()) * radius / 2.0
+    });
+    p.line(arc.collect(), Stroke::new(radius, done));
 }
 
 fn progress_colors(t: &Theme) -> (Color32, Color32) {
