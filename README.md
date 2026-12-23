@@ -4,7 +4,6 @@
   <a href="#performance"><b>Benchmarks</b></a> ·
   <a href="#build-from-source"><b>Build</b></a> ·
   <a href="docs/parity.md"><b>Parity</b></a> ·
-  <a href="https://boosty.to/32tq"><b>Support</b></a> ·
   <a href="README.ru.md"><b>Русский</b></a>
 </p>
 
@@ -149,9 +148,9 @@ The plan, step by step: [docs/plan-linux.md](docs/plan-linux.md) (in Spanish).
 
 ---
 
-## Support
+## Credits
 
-This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/SteamInRust). You can support its author on [Boosty](https://boosty.to/32tq).
+This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/SteamInRust). It's free and takes no money.
 
 ## License
 
@@ -160,6 +159,7 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 - The work of this fork is under the [GPL, version 2 or later](LICENSE).
 - The code from the original project and its contributors is still under the [MIT license](LICENSE-MIT).
 - `crates/vdf` is only `MIT`.
+- The message definitions in `crates/proto` and `crates/proto-webui` describe Valve's own protocol. They come from [SteamTracking/Protobufs](https://github.com/SteamTracking/Protobufs), and this project claims no rights over them.
 
 The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
 

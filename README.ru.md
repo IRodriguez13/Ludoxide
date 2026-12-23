@@ -4,7 +4,6 @@
   <a href="#производительность"><b>Бенчмарки</b></a> ·
   <a href="#сборка-из-исходников"><b>Сборка</b></a> ·
   <a href="docs/parity.md"><b>Паритет</b></a> ·
-  <a href="https://boosty.to/32tq"><b>Поддержать</b></a> ·
   <a href="README.md"><b>English</b></a>
 </p>
 
@@ -142,9 +141,9 @@ make release   # оптимизированная сборка: target/release/l
 
 ---
 
-## Поддержка
+## Благодарности
 
-Это форк [madonchik123/SteamInRust](https://github.com/madonchik123/SteamInRust). Поддержать его автора можно на [Boosty](https://boosty.to/32tq).
+Это форк [madonchik123/SteamInRust](https://github.com/madonchik123/SteamInRust). Он бесплатный и не принимает денег.
 
 ## Лицензия
 
@@ -153,6 +152,7 @@ make release   # оптимизированная сборка: target/release/l
 - Код этого форка — под [GPL версии 2 или новее](LICENSE).
 - Код исходного проекта и его участников остаётся под [лицензией MIT](LICENSE-MIT).
 - `crates/vdf` — только `MIT`.
+- Определения сообщений в `crates/proto` и `crates/proto-webui` описывают протокол самой Valve. Они взяты из [SteamTracking/Protobufs](https://github.com/SteamTracking/Protobufs), и проект не заявляет на них прав.
 
 Собранное приложение включает библиотеки под Apache-2.0, поэтому целиком оно распространяется по GPL версии 3.
 
