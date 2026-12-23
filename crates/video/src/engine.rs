@@ -7,6 +7,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// This many errors without a single picture: it won't play.
+const HOPELESS: u32 = 30;
+
 /// The samples to decode from one downloaded segment (or the whole file of a
 /// plain MP4, from the key frame before `target`).
 fn samples(plan: &Plan, track: &Track, data: &[u8], target: f64) -> Vec<Sample> {
@@ -35,6 +38,8 @@ pub fn video_thread(sh: Arc<Shared>) {
     let mut seg = 0u64;
     let mut plan: Option<Arc<Plan>> = None;
     let (mut au, mut pics, mut px) = (Vec::new(), Vec::new(), Vec::new());
+    // Errors since the last picture.
+    let mut failed = 0;
 
     while !sh.stopped() {
         {
@@ -136,6 +141,13 @@ pub fn video_thread(sh: Arc<Shared>) {
             let dur = if s.duration > 0 { t.seconds(s.duration as i64) } else { fps_dur };
             if let Err(e) = d.decode(&au, t.pts(&s), dur, &mut pics) {
                 tracing::debug!("video: decode: {e}");
+                failed += 1;
+                if failed >= HOPELESS {
+                    return sh.fail(format!("H.264 decoder: {e}"));
+                }
+            }
+            if !pics.is_empty() {
+                failed = 0;
             }
             for pic in pics.drain(..) {
                 emit(&sh, epoch, target, t, pic, &mut px);
@@ -236,9 +248,13 @@ pub fn audio_thread(sh: Arc<Shared>) {
     let mut vol_set = -1.0f32;
     let mut chunks = Vec::new();
     let mut scratch = Vec::new();
+    // Time gone by since the sound ended, when the pictures last longer.
+    let mut tail = 0.0;
+    let mut before = Instant::now();
 
     while !sh.stopped() {
         let now = Instant::now();
+        let step = now.duration_since(std::mem::replace(&mut before, now)).as_secs_f64();
         let (g, t, want, vol, video_ready) = {
             let mut st = sh.lock();
             if !st.paused && !st.auto_paused && now.duration_since(st.last_poll) > UNSEEN {
@@ -260,6 +276,7 @@ pub fn audio_thread(sh: Arc<Shared>) {
             aac.flush();
             pcm.clear();
             first = None;
+            tail = 0.0;
             eos = false;
             seg = plan.number_at(t);
         }
@@ -332,8 +349,12 @@ pub fn audio_thread(sh: Arc<Shared>) {
                 out.stop()?;
                 running = false;
             }
+            let over = eos && pcm.is_empty() && queued == 0;
+            if over && running {
+                tail += step;
+            }
             let played = match first {
-                Some(f) => Some(f + out.played()?),
+                Some(f) => Some(f + out.played()? + tail),
                 None => None,
             };
             let mut st = sh.lock();
@@ -343,7 +364,7 @@ pub fn audio_thread(sh: Arc<Shared>) {
                 }
                 st.clock_at = Instant::now();
                 st.running = running;
-                st.audio_eos = eos && pcm.is_empty() && queued == 0;
+                st.audio_eos = over;
             }
             Ok(())
         })();

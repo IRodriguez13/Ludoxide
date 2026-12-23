@@ -454,8 +454,10 @@ impl Player {
         // restart show the first one at once (a preview while paused/buffering).
         let mut pick = None;
         let fresh = self.shown_epoch != st.epoch;
+        // The last pictures may be a little past the length the stream says.
+        let last = st.video_eos && st.duration > 0.0 && clock >= st.duration;
         while let Some(f) = st.frames.front() {
-            if fresh && pick.is_none() || f.pts <= clock + 0.004 {
+            if fresh && pick.is_none() || last || f.pts <= clock + 0.004 {
                 pick = st.frames.pop_front();
                 if fresh {
                     break;
