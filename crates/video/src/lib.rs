@@ -14,6 +14,9 @@
 //! current clock in [`Player::poll`] and asks egui to repaint when the next
 //! one is due, so a paused player costs nothing.
 
+// No decoder on this system yet, so what only the engine uses sits idle.
+#![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+
 pub mod hls;
 pub mod mp4;
 pub mod widget;
