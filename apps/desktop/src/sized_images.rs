@@ -114,12 +114,24 @@ fn decode(bytes: &[u8], cover: bool, w: u32, h: u32) -> Result<ColorImage, Strin
     let scale = if cover { sx.max(sy) } else { sx.min(sy) };
     let img = if scale < 0.9 {
         let (nw, nh) = (((iw as f32 * scale).ceil() as u32).max(1), ((ih as f32 * scale).ceil() as u32).max(1));
-        img.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
+        shrink(img, nw, nh)
     } else {
         img
     };
     let rgba = img.to_rgba8();
     Ok(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
+}
+
+/// Shrinking is most of the work, so it uses the processor's vector
+/// instructions; `image`'s own is for the pixel formats that can't.
+fn shrink(img: image::DynamicImage, w: u32, h: u32) -> image::DynamicImage {
+    use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+    let mut out = image::DynamicImage::new(w, h, img.color());
+    let how = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
+    match Resizer::new().resize(&img, &mut out, &how) {
+        Ok(()) => out,
+        Err(_) => img.resize_exact(w, h, image::imageops::FilterType::Triangle),
+    }
 }
 
 impl ImageLoader for SizedLoader {
@@ -194,6 +206,22 @@ mod tests {
         // Drawn about as large as it is: kept whole.
         assert_eq!(decode(&capsule, true, 600, 900).unwrap().size, [600, 900]);
         assert_eq!(decode(&capsule, true, 2048, 2048).unwrap().size, [600, 900]);
+    }
+
+    #[test]
+    fn shrinking_looks_like_the_slow_way() {
+        use image::{DynamicImage, imageops::FilterType};
+        let photo = image::RgbaImage::from_fn(300, 450, |x, y| image::Rgba([(x * 255 / 299) as u8, (y * 255 / 449) as u8, ((x / 40 + y / 40) % 2 * 200) as u8, 255]));
+        let photo = DynamicImage::ImageRgba8(photo);
+        for img in [photo.clone(), photo.to_rgb8().into(), photo.to_luma8().into(), photo.to_luma_alpha8().into(), photo.to_rgb16().into()] {
+            let (fast, slow) = (shrink(img.clone(), 100, 150).to_rgba8(), img.resize_exact(100, 150, FilterType::Triangle).to_rgba8());
+            let worst = fast.iter().zip(slow.iter()).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(2), "{:?}: {worst:?}", img.color());
+        }
+        // See-through pixels don't bleed their hidden color into the edges.
+        let edge = image::RgbaImage::from_fn(40, 40, |x, _| if x < 21 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+        let small = shrink(edge.into(), 10, 10).to_rgba8();
+        assert!(small.pixels().all(|p| p[3] == 0 || p[0] >= 254), "dark edge");
     }
 
     #[test]
