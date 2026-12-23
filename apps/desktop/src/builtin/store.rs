@@ -95,9 +95,11 @@ pub struct Store {
     api: StoreClient,
     front: Option<Shared<(Vec<Item>, Vec<Section>)>>,
     details: HashMap<AppId, Shared<Details>>,
-    browse: HashMap<AppId, Shared<BrowseInfo>>,
-    /// The same, from the batches that load content ratings.
-    browse_seen: Arc<Mutex<HashMap<AppId, BrowseInfo>>>,
+    /// Reviews, tags, trailers and content descriptors per game, loaded in
+    /// batches: what a frame asks for goes out as one request.
+    info: Arc<Mutex<HashMap<AppId, BrowseInfo>>>,
+    info_pending: Vec<AppId>,
+    info_busy: Arc<Mutex<bool>>,
     /// People playing each game right now, refreshed every minute.
     players: HashMap<AppId, Players>,
     /// Up and down votes of the last 30 days, per game.
@@ -108,10 +110,6 @@ pub struct Store {
     tags_tries: u32,
     /// (country, language) the caches were loaded with.
     locale: (String, String),
-    /// Content descriptors per app, for the mature content filter.
-    ratings: Arc<Mutex<HashMap<AppId, Vec<u32>>>>,
-    ratings_pending: Vec<AppId>,
-    ratings_busy: Arc<Mutex<bool>>,
     /// Descriptor ids the user chose to hide.
     hidden: std::collections::BTreeSet<u32>,
     /// Mature pages the user chose to view this session.
@@ -200,17 +198,15 @@ impl Store {
             api: StoreClient::default(),
             front: None,
             details: HashMap::new(),
-            browse: HashMap::new(),
-            browse_seen: Default::default(),
+            info: Default::default(),
+            info_pending: Vec::new(),
+            info_busy: Default::default(),
             players: HashMap::new(),
             recent: HashMap::new(),
             tags: None,
             tags_asked: None,
             tags_tries: 0,
             locale: ("us".into(), "english".into()),
-            ratings: Default::default(),
-            ratings_pending: Vec::new(),
-            ratings_busy: Default::default(),
             hidden: [3, 4].into_iter().collect(),
             allowed: Default::default(),
             never_ask: false,
@@ -290,18 +286,18 @@ impl Store {
         }
     }
 
+    /// What the store knows about a game; `None` until its batch arrives.
     fn browse_info(&mut self, id: AppId) -> Option<BrowseInfo> {
-        if !self.browse.contains_key(&id) {
-            if let Some(b) = self.browse_seen.lock().unwrap().get(&id) {
-                return Some(b.clone());
-            }
-            let api = self.api.clone();
-            let slot = self.fetch(async move { api.browse(&[id]).await.map(|mut v| v.pop().unwrap_or_default()) });
-            self.browse.insert(id, slot);
+        let info = self.info.lock().unwrap().get(&id).cloned();
+        if info.is_none() {
+            self.want_info(id);
         }
-        match &*self.browse[&id].lock().unwrap() {
-            Load::Ready(b) => Some(b.clone()),
-            _ => None,
+        info
+    }
+
+    fn want_info(&mut self, id: AppId) {
+        if !self.info_pending.contains(&id) {
+            self.info_pending.push(id);
         }
     }
 
@@ -409,13 +405,11 @@ impl Store {
             self.locale = (country, language);
             self.front = None;
             self.details.clear();
-            self.browse.clear();
             // A new one: a batch still on its way is in the old language.
-            self.browse_seen = Default::default();
+            self.info = Default::default();
             // Browse results carry prices too: load them again in the new currency.
             self.query = None;
             self.tags = None;
-            self.ratings.lock().unwrap().clear();
             self.offers.clear();
             self.curators.clear();
             self.cart_bundles = None;
@@ -426,46 +420,39 @@ impl Store {
     /// `Some(true)` = fine to show, `Some(false)` = filtered out by the
     /// user's content preferences, `None` = not known yet (show a placeholder).
     fn safe(&mut self, id: AppId) -> Option<bool> {
-        if let Some(ids) = self.ratings.lock().unwrap().get(&id) {
-            return Some(!ids.iter().any(|d| self.hidden.contains(d)));
+        let known = self.info.lock().unwrap().get(&id).map(|i| !i.content_descriptors.iter().any(|d| self.hidden.contains(d)));
+        if known.is_none() {
+            self.want_info(id);
         }
-        if !self.ratings_pending.contains(&id) {
-            self.ratings_pending.push(id);
-        }
-        None
+        known
     }
 
-    /// Fetch content descriptors for everything that asked this frame.
-    fn flush_ratings(&mut self) {
-        if self.ratings_pending.is_empty() || *self.ratings_busy.lock().unwrap() {
+    /// Load the store data of every game that asked for it this frame.
+    fn flush_info(&mut self) {
+        if self.info_pending.is_empty() || *self.info_busy.lock().unwrap() {
             return;
         }
         // Asked for again on every frame while the answer was on its way.
         {
-            let known = self.ratings.lock().unwrap();
-            self.ratings_pending.retain(|id| !known.contains_key(id));
+            let known = self.info.lock().unwrap();
+            self.info_pending.retain(|id| !known.contains_key(id));
         }
-        if self.ratings_pending.is_empty() {
+        if self.info_pending.is_empty() {
             return;
         }
-        *self.ratings_busy.lock().unwrap() = true;
-        let ids: Vec<AppId> = self.ratings_pending.drain(..).take(100).collect();
-        let (api, out, seen, busy, ctx) = (self.api.clone(), self.ratings.clone(), self.browse_seen.clone(), self.ratings_busy.clone(), self.egui.clone());
+        *self.info_busy.lock().unwrap() = true;
+        let ids: Vec<AppId> = self.info_pending.drain(..).take(100).collect();
+        let (api, out, busy, ctx) = (self.api.clone(), self.info.clone(), self.info_busy.clone(), self.egui.clone());
         self.rt.spawn(async move {
             match api.browse(&ids).await {
                 Ok(items) => {
-                    let mut m = out.lock().unwrap();
-                    for id in &ids {
-                        m.insert(*id, Vec::new());
-                    }
-                    let mut seen = seen.lock().unwrap();
-                    for i in items {
-                        m.insert(i.app_id, i.content_descriptors.clone());
-                        seen.insert(i.app_id, i);
-                    }
+                    let mut out = out.lock().unwrap();
+                    // Steam leaves out games it has nothing on: don't ask again.
+                    out.extend(ids.iter().map(|id| (*id, BrowseInfo { app_id: *id, ..Default::default() })));
+                    out.extend(items.into_iter().map(|i| (i.app_id, i)));
                 }
                 Err(e) => {
-                    tracing::warn!("content ratings: {e}");
+                    tracing::warn!("store data: {e}");
                     // The page asks again every frame: leave Steam alone for a bit.
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                 }
@@ -536,7 +523,7 @@ impl Store {
             let api = self.api.clone();
             self.front = Some(self.fetch(async move { api.front().await }));
         }
-        self.flush_ratings();
+        self.flush_info();
         self.front_data()
     }
 
@@ -569,7 +556,7 @@ impl Store {
     /// content settings, `None` = not known yet.
     pub(crate) fn shown(&mut self, id: AppId) -> Option<bool> {
         let r = self.safe(id);
-        self.flush_ratings();
+        self.flush_info();
         r
     }
 }
@@ -743,7 +730,7 @@ impl Extension for Store {
                 }
             }
         });
-        self.flush_ratings();
+        self.flush_info();
         self.micro_end_frame();
         self.gift_dialog(ui, &t, ctx);
         self.cart_popup_ui(ui, &t, ctx);
@@ -966,7 +953,7 @@ impl Store {
             Some(Ok(v)) if v.is_empty() => w::empty(ui, t, icons::SEARCH, t!("No results"), t!("Try a different name.")),
             Some(Ok(v)) => {
                 let v: Vec<Item> = v.into_iter().filter(|i| self.safe(i.app_id) == Some(true)).collect();
-                if v.is_empty() && !self.ratings_pending.is_empty() {
+                if v.is_empty() && !self.info_pending.is_empty() {
                     w::loading(ui, t, t!("Searching…"));
                 }
                 // Two columns of rows, like the home page's top sellers.
@@ -1172,12 +1159,15 @@ fn nav_tab(ui: &mut Ui, t: &Theme, label: &str, on: bool) -> egui::Response {
 /// For Big Picture: trailers, review summaries and a trailer player.
 impl Store {
     pub(crate) fn trailers_for(&mut self, id: AppId) -> Vec<store::browse::Trailer> {
-        self.browse_info(id).map(|b| b.trailers).unwrap_or_default()
+        let info = self.browse_info(id);
+        self.flush_info();
+        info.map(|b| b.trailers).unwrap_or_default()
     }
 
     /// (past month: up, down), (all time: percent positive, count).
     pub(crate) fn ratings_for(&mut self, id: AppId) -> (Option<(u64, u64)>, Option<(u32, u64)>) {
         let all = self.browse_info(id).and_then(|b| b.reviews).map(|r| (r.percent_positive, r.count as u64));
+        self.flush_info();
         (self.recent_votes(id).filter(|(u, d)| u + d > 0), all)
     }
 

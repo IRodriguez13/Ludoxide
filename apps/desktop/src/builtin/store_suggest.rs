@@ -56,7 +56,7 @@ impl Store {
         }
         let (_, items) = self.suggest.last.clone()?;
         let shown: Vec<Item> = items.into_iter().filter(|i| self.safe(i.app_id) != Some(false)).take(SHOWN).collect();
-        self.flush_ratings();
+        self.flush_info();
         Some(shown)
     }
 
