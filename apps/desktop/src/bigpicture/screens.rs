@@ -556,14 +556,13 @@ fn game(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: AppId) ->
     }
 
     // Facts.
-    let played = installed.as_ref().and_then(|g| g.playtime_minutes).or_else(|| match f.app.state.player_games.get(&f.app.state.steam_id) {
-        Some(Ok(list)) => list.iter().find(|g| g.app_id == id).map(|g| g.playtime_minutes),
-        _ => None,
-    });
+    let account = f.app.state.player_games.get(&f.app.state.steam_id).and_then(|l| l.as_ref().ok()).and_then(|l| l.iter().find(|g| g.app_id == id));
+    let played = installed.as_ref().and_then(|g| g.playtime_minutes).or(account.map(|g| g.playtime_minutes));
     let mut facts: Vec<(String, String)> = Vec::new();
     facts.push((t!("Play time").into(), played.filter(|m| *m > 0).map(ui::playtime).unwrap_or_else(|| t!("None yet").into())));
-    let last = installed.as_ref().and_then(|g| g.last_played);
-    facts.push((t!("Last played").into(), last.map(ui::ago).unwrap_or_else(|| t!("Never").into())));
+    // Here or on another PC, whichever was later.
+    let last = installed.as_ref().and_then(|g| g.last_played).max(account.and_then(|g| g.last_played));
+    facts.push((t!("Last played").into(), last.map(ui::ago).unwrap_or_else(|| if played.unwrap_or(0) > 0 { "—".into() } else { t!("Never").into() })));
     if let Some(g) = &installed {
         facts.push((t!("Size").into(), ui::bytes(g.size_on_disk)));
     }
@@ -1115,7 +1114,7 @@ fn search(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32) -> f32 {
     p.text(pos2(field.left() + 36.0 * s, field.center().y), Align2::LEFT_CENTER, icons::SEARCH, w::font(30.0 * s), f.t.text_dim);
     let tx = field.left() + 84.0 * s;
     let typed = if bp.query.is_empty() {
-        p.text(pos2(tx, field.center().y), Align2::LEFT_CENTER, t!("Type a game's name"), w::font(30.0 * s), f.t.text_faint);
+        p.text(pos2(tx + 14.0 * s, field.center().y), Align2::LEFT_CENTER, t!("Type a game's name"), w::font(30.0 * s), f.t.text_faint);
         Rect::from_min_size(pos2(tx, field.center().y), Vec2::ZERO)
     } else {
         // Long text: the end stays in view (the start slides out to the left).
@@ -1443,7 +1442,7 @@ fn friend_search(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32) -> f
     p.text(pos2(field.left() + 36.0 * s, field.center().y), Align2::LEFT_CENTER, icons::SEARCH, w::font(30.0 * s), f.t.text_dim);
     let tx = field.left() + 84.0 * s;
     let typed = if bp.friend_query.is_empty() {
-        p.text(pos2(tx, field.center().y), Align2::LEFT_CENTER, t!("Type a friend's name"), w::font(30.0 * s), f.t.text_faint);
+        p.text(pos2(tx + 14.0 * s, field.center().y), Align2::LEFT_CENTER, t!("Type a friend's name"), w::font(30.0 * s), f.t.text_faint);
         Rect::from_min_size(pos2(tx, field.center().y), Vec2::ZERO)
     } else {
         let room = field.right() - tx - 40.0 * s;

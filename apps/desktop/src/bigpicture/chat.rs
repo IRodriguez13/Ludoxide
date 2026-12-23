@@ -353,7 +353,7 @@ pub fn page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, to: ChatTarget) -> 
         ChatTarget::Group { .. } => t!("Message the group").to_string(),
     };
     let caret = if bp.message.is_empty() {
-        paint::line(&p, pos2(inner.left(), inner.bottom() - line_h / 2.0), Align2::LEFT_CENTER, &hint, w::font(26.0 * s), f.t.text_faint, inner.width());
+        paint::line(&p, pos2(inner.left() + 12.0 * s, inner.bottom() - line_h / 2.0), Align2::LEFT_CENTER, &hint, w::font(26.0 * s), f.t.text_faint, inner.width() - 12.0 * s);
         Rect::from_min_size(pos2(inner.left(), inner.bottom() - line_h), vec2(0.0, line_h))
     } else {
         let at = pos2(inner.left(), inner.bottom() - galley.size().y);

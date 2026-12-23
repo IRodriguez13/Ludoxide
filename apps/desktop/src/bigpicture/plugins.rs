@@ -703,7 +703,7 @@ pub fn text_page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, plug
     let tx = field_r.left() + 30.0 * s;
     let room = field_r.right() - tx - 40.0 * s;
     let end = if bp.plugins.text.is_empty() {
-        p.text(pos2(tx, field_r.center().y), Align2::LEFT_CENTER, if hint.is_empty() { t!("Type here") } else { hint }, w::font(30.0 * s), f.t.text_faint);
+        p.text(pos2(tx + 14.0 * s, field_r.center().y), Align2::LEFT_CENTER, if hint.is_empty() { t!("Type here") } else { hint }, w::font(30.0 * s), f.t.text_faint);
         tx
     } else {
         let galley = p.layout_no_wrap(bp.plugins.text.clone(), w::font_semibold(32.0 * s), f.t.text);

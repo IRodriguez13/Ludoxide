@@ -762,7 +762,10 @@ impl BigPicture {
         let (t, s) = (f.t.clone(), f.s);
         let bar = Rect::from_min_size(screen.min, vec2(screen.width(), h));
         let p = ui.painter().clone();
-        w::gradient(&p, bar, t.bg.gamma_multiply(0.96), t.bg.gamma_multiply(0.0), false);
+        // Dark enough behind the tabs to read them over a game's art, then out.
+        let (behind, out) = bar.split_top_bottom_at_fraction(0.72);
+        w::gradient(&p, behind, t.bg.gamma_multiply(0.96), t.bg.gamma_multiply(0.78), false);
+        w::gradient(&p, out, t.bg.gamma_multiply(0.78), t.bg.gamma_multiply(0.0), false);
         let pad = 80.0 * s;
         // Logo and name.
         let mut logo = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(pos2(bar.left() + pad + 20.0 * s, bar.center().y), vec2(40.0 * s, 40.0 * s))));
