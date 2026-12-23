@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/IRodriguez13/Rusteam/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Rusteam/ci.yml?branch=dev&style=flat-square&label=CI"></a>
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-4F8CFF?style=flat-square">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2FB36B?style=flat-square">
+  <img alt="License: GPL-2.0-or-later AND MIT" src="https://img.shields.io/badge/license-GPL--2.0--or--later%20AND%20MIT-2FB36B?style=flat-square">
 </p>
 
 <p align="center">
@@ -170,4 +170,12 @@ make release   # оптимизированная сборка: target/release/s
 
 ## Лицензия
 
-MIT — см. [LICENSE](LICENSE). SteamInRust — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation.
+`GPL-2.0-or-later AND MIT`:
+
+- Код этого форка — под [GPL версии 2 или новее](LICENSE).
+- Код исходного проекта и его участников остаётся под [лицензией MIT](LICENSE-MIT).
+- `crates/steamclient`, `crates/vdf` и `crates/sonypad` — только `MIT`, потому что их загружают игры.
+
+Собранное приложение включает библиотеки под Apache-2.0, поэтому целиком оно распространяется по GPL версии 3.
+
+SteamInRust — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation.

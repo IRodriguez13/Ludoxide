@@ -28,7 +28,7 @@ fn icon() {
         .set("ProductName", "SteamInRust")
         .set("FileDescription", "SteamInRust")
         .set("CompanyName", "SteamInRust")
-        .set("LegalCopyright", "MIT License. Not affiliated with Valve.");
+        .set("LegalCopyright", "GPL-2.0-or-later AND MIT. Not affiliated with Valve.");
     if let Err(e) = res.compile() {
         println!("cargo:warning=icon not embedded: {e}");
     }

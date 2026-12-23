@@ -146,6 +146,7 @@ fn package_windows() -> Result {
         eprintln!("warning: no 32-bit MinGW found: 32-bit games will start without Steam features (no steamclient32.dll).");
     }
     copy(&root.join("LICENSE"), &stage.join("LICENSE"))?;
+    copy(&root.join("LICENSE-MIT"), &stage.join("LICENSE-MIT"))?;
     copy(&root.join("README.md"), &stage.join("README.md"))?;
 
     let payload = pkg.join("payload.zip");
@@ -214,6 +215,7 @@ fn package_macos() -> Result {
     let png = fs::read(root.join("assets").join("icon-macos.png")).map_err(|e| e.to_string())?;
     fs::write(resources.join("AppIcon.icns"), icns(&png)).map_err(|e| e.to_string())?;
     copy(&root.join("LICENSE"), &resources.join("LICENSE"))?;
+    copy(&root.join("LICENSE-MIT"), &resources.join("LICENSE-MIT"))?;
     // Apple Silicon runs only signed programs: an ad-hoc signature (no
     // developer account) is enough for that; Gatekeeper still asks once.
     run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;

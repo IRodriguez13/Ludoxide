@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/IRodriguez13/Rusteam/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Rusteam/ci.yml?branch=dev&style=flat-square&label=CI"></a>
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-4F8CFF?style=flat-square">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2FB36B?style=flat-square">
+  <img alt="License: GPL-2.0-or-later AND MIT" src="https://img.shields.io/badge/license-GPL--2.0--or--later%20AND%20MIT-2FB36B?style=flat-square">
 </p>
 
 <p align="center">
@@ -170,4 +170,12 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 
 ## License
 
-MIT — see [LICENSE](LICENSE). SteamInRust is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation.
+`GPL-2.0-or-later AND MIT`:
+
+- The work of this fork is under the [GPL, version 2 or later](LICENSE).
+- The code from the original project and its contributors is still under the [MIT license](LICENSE-MIT).
+- `crates/steamclient`, `crates/vdf` and `crates/sonypad` are only `MIT`, because games load them.
+
+The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
+
+SteamInRust is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation.
