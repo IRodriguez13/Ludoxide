@@ -178,12 +178,6 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                 toggle(t!("Steam Cloud"), t!("Enable Steam Cloud for games that support it. Each game can also be turned off in its Properties."), flags.cloud, flag(|x| &mut x.cloud)),
             ];
             // Like Settings → Appearance in the normal window.
-            if cfg!(windows) {
-                out.push(toggle(t!("Use the Windows title bar"), t!("If the window looks shifted, with a black stripe at the top and left, or clicks land in the wrong place, turn this on. Takes effect the next time Ludoxide starts."), crate::chrome::windows_frame_saved(), act(|_, _, _| crate::chrome::save_windows_frame(!crate::chrome::windows_frame_saved()))));
-            }
-            if cfg!(target_os = "macos") {
-                out.push(toggle(t!("Show in the Dock"), t!("Turn off to keep Ludoxide in the menu bar only."), flags.show_in_dock, flag(|x| &mut x.show_in_dock)));
-            }
             // Steam Play on a Mac: Windows games through CrossOver or Wine.
             if client::compat::SUPPORTED {
                 let cfg = client::compat::load();
@@ -366,13 +360,6 @@ fn saver_rows(f: &Frame) -> Vec<Row> {
     out.push(choice(t!("Start after"), "", t!("{n} min", n = p.bigpicture_saver_minutes).to_string(), act(|_, f, _| {
         f.app.prefs.bigpicture_saver_minutes = next_in(&screensaver::MINUTES, f.app.prefs.bigpicture_saver_minutes);
     })));
-    // Only Windows tells how long since the last input.
-    if cfg!(windows) {
-        out.push(toggle(t!("Over games too"), t!("When the game in front gets no keyboard, mouse or controller input."), p.bigpicture_saver_games, act(|_, f, _| f.app.prefs.bigpicture_saver_games ^= true)));
-        if p.bigpicture_saver_games {
-            out.push(toggle(t!("Mute the game"), t!("While the screensaver shows over it."), p.bigpicture_saver_mute, act(|_, f, _| f.app.prefs.bigpicture_saver_mute ^= true)));
-        }
-    }
     if p.bigpicture_saver != screensaver::SLIDESHOW {
         let (note, name) = if p.bigpicture_saver_own {
             (t!("With several, another one comes at every edge."), t!("Your pictures ({n})", n = p.bigpicture_saver_pictures.len()))

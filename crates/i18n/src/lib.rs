@@ -185,7 +185,7 @@ mod tests {
         let tables: Vec<(Lang, &HashMap<String, &str>)> = Lang::ALL.into_iter().filter_map(|l| Some((l, table(l)?))).collect();
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut missing = Vec::new();
-        let mut stack = vec![base.join("../../apps/desktop/src"), base.join("../../apps/installer/src"), base.join("../ui/src"), base.join("../video/src")];
+        let mut stack = vec![base.join("../../apps/desktop/src"), base.join("../ui/src"), base.join("../video/src")];
         while let Some(dir) = stack.pop() {
             for e in std::fs::read_dir(&dir).unwrap().flatten() {
                 let p = e.path();

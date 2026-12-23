@@ -1,4 +1,5 @@
 use crate::{Font, Power, Shortcut};
+use raw_window_handle::RawWindowHandle;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,6 +12,14 @@ use x11rb::wrapper::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 pub use crate::unix::*;
+
+pub const OS: &str = "linux";
+/// The longest name its file systems take, in bytes.
+const LONGEST_NAME: usize = 255;
+
+pub fn name_fits(name: &str) -> bool {
+    name.len() <= LONGEST_NAME
+}
 
 /// Taller than the resize edge (5 px) that covers its top.
 pub const DRAG_STRIP: f32 = 14.0;
@@ -123,6 +132,12 @@ fn parse_fc_match(line: &str) -> Option<Font> {
 
 /// Through logind, which asks for a password itself where one is needed.
 /// `systemctl` first; `loginctl` is elogind's, for systems without systemd.
+pub fn own_memory() -> Option<(u64, u64)> {
+    let text = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
+    let kb = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+    Some(((kb("Private_Clean:")? + kb("Private_Dirty:")?) * 1024, kb("Rss:")? * 1024))
+}
+
 pub fn power(what: Power) {
     let action = match what {
         Power::Sleep => "suspend",
@@ -193,7 +208,13 @@ pub fn next_window() {
 }
 
 /// XApp's hint, which Cinnamon's panel reads: 1 to 100, or none.
-pub fn window_progress(window: u32, percent: Option<u8>) {
+pub fn window_progress(window: RawWindowHandle, percent: Option<u8>) {
+    let window = match window {
+        RawWindowHandle::Xlib(h) => h.window as u32,
+        RawWindowHandle::Xcb(h) => h.window.get(),
+        // Wayland has no such thing for a window.
+        _ => return,
+    };
     let Some(x) = x() else { return };
     let set = || -> Result<(), Box<dyn std::error::Error>> {
         let hint = x.conn.intern_atom(false, b"_NET_WM_XAPP_PROGRESS")?.reply()?.atom;
@@ -342,6 +363,12 @@ fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_its_own_memory() {
+        let (own, all) = own_memory().unwrap();
+        assert!(own > 0 && all >= own, "{own} {all}");
+    }
 
     #[test]
     fn only_steams_own_launcher_counts_as_the_game() {

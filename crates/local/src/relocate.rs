@@ -327,18 +327,6 @@ fn scan(root: &Path) -> Result<Vec<Entry>, MoveError> {
     Ok(out)
 }
 
-/// A file another program has open. On Windows that's a running game's
-/// program and libraries; elsewhere files aren't locked, so this says no
-/// (the app checks for a running game itself).
-#[cfg(windows)]
-fn file_in_use(path: &Path) -> bool {
-    use std::os::windows::fs::OpenOptionsExt;
-    const ERROR_SHARING_VIOLATION: i32 = 32;
-    // Opening doesn't change the file: nothing is written.
-    matches!(fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path), Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
-}
-
-#[cfg(not(windows))]
 fn file_in_use(_path: &Path) -> bool {
     false
 }
@@ -534,11 +522,6 @@ fn make_link(target: &Path, at: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(target, at)
-    }
-    #[cfg(windows)]
-    {
-        let full = at.parent().unwrap_or(Path::new("")).join(target);
-        if full.is_dir() { std::os::windows::fs::symlink_dir(target, at) } else { std::os::windows::fs::symlink_file(target, at) }
     }
 }
 
@@ -1159,32 +1142,6 @@ mod tests {
         // "Installed, update waiting" is complete, so it can.
         fs::write(&path, MANIFEST.replace("\"StateFlags\"\t\"4\"", "\"StateFlags\"\t\"6\"")).unwrap();
         assert!(plan(&f.game, &f.to).is_ok());
-    }
-
-    /// A running game holds its program open, even one Steam's own app started.
-    #[cfg(windows)]
-    #[test]
-    fn a_running_game_cant_move() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let f = fake();
-        let exe = f.game.install_dir.join("game.exe");
-        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&exe).unwrap();
-        assert!(matches!(plan(&f.game, &f.to), Err(MoveError::InUse(_))));
-        drop(held);
-        // Started after the check: caught before anything is switched over.
-        let ready = plan(&f.game, &f.to).unwrap();
-        let mut held = None;
-        let r = execute(&ready, &MoveProgress::default(), &mut |s| {
-            if s == Step::Copied {
-                held = fs::OpenOptions::new().read(true).share_mode(0).open(&exe).ok();
-            }
-            false
-        });
-        assert!(matches!(r, Err(MoveError::InUse(_))), "{r:?}");
-        drop(held);
-        assert!(complete_in(&f.from));
-        assert!(gone_from(&f.to));
-        assert!(!staging_dir(&f.to, 10).exists());
     }
 
     #[test]

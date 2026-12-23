@@ -114,12 +114,12 @@ make release   # optimized build: target/release/ludoxide
 
 | Command | With cargo | What it does |
 | --- | --- | --- |
-| `make build` | `cargo +stable build --locked --workspace` | Build everything (debug) |
-| `make release` | `cargo +stable build --locked --release -p ludoxide` | Build the app, optimized |
-| `make run` | `cargo +stable run --locked -p ludoxide` | Run it with your account |
-| `make demo` | `cargo +stable run --locked -p ludoxide -- --demo --separate --no-local` | Run it with sample data |
-| `make test` | `cargo +stable test --locked --workspace --no-fail-fast` | Run every test |
-| `make check` | `cargo +stable check --locked --workspace --all-targets` | Look for compile errors, without building |
+| `make build` | `cargo build --locked --workspace` | Build everything (debug) |
+| `make release` | `cargo build --locked --release -p ludoxide` | Build the app, optimized |
+| `make run` | `cargo run --locked -p ludoxide` | Run it with your account |
+| `make demo` | `cargo run --locked -p ludoxide -- --demo --separate --no-local` | Run it with sample data |
+| `make test` | `cargo test --locked --workspace --no-fail-fast` | Run every test |
+| `make check` | `cargo check --locked --workspace --all-targets` | Look for compile errors, without building |
 | `make buttons PAGE=store:cart` | — | Press everything on a page and list what does nothing |
 | `make measure` | — | Memory and idle CPU, small and large library |
 

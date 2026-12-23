@@ -3,11 +3,9 @@
 //! - Streams HLS (fMP4 segments, what Steam serves for trailers), live HLS
 //!   (Steam broadcasts) or plain MP4 (Steam's microtrailers) over HTTP, a few
 //!   segments ahead.
-//! - Decodes H.264 and AAC with what the system has built in: Media
-//!   Foundation on Windows, VideoToolbox and AudioToolbox on macOS,
-//!   GStreamer on Linux.
-//! - Plays audio through WASAPI (Windows), the default output audio unit
-//!   (macOS) or GStreamer (Linux); its clock drives A/V sync (a wall clock when there's no audio).
+//! - Decodes H.264 and AAC, and plays the sound, with what the system has
+//!   built in (GStreamer on Linux); the sound's clock drives A/V sync (a wall
+//!   clock when there's no audio).
 //! - Hands frames to egui as a texture; [`widget`] draws a Steam-like player.
 //!
 //! Threads: a tokio task downloads, one thread decodes video into a short
@@ -15,32 +13,18 @@
 //! current clock in [`Player::poll`] and asks egui to repaint when the next
 //! one is due, so a paused player costs nothing.
 
-// No decoder on this system yet, so what only the engine uses sits idle.
-#![cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
-
 pub mod hls;
 pub mod mp4;
 pub mod widget;
 mod yuv;
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod engine;
-#[cfg(windows)]
-mod mf;
-#[cfg(windows)]
-mod wasapi;
-#[cfg(target_os = "macos")]
-mod apple;
-#[cfg(target_os = "linux")]
-mod gst;
 
-// The decoders and the sound output, whichever this system has.
-#[cfg(windows)]
-use {mf as codec, wasapi as sound};
-#[cfg(target_os = "macos")]
-use {apple as codec, apple as sound};
-#[cfg(target_os = "linux")]
-use {gst as codec, gst as sound};
+// The decoders and the sound output are the system's: another one gets its
+// own module here, with the same types.
+#[cfg_attr(target_os = "linux", path = "gst.rs")]
+mod system;
+use {system as codec, system as sound};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -401,17 +385,12 @@ impl Player {
         };
         let sh = Arc::new(Shared { m: Mutex::new(st), cv: Condvar::new(), stop: AtomicBool::new(false), epoch: AtomicU64::new(0), ctx: ctx.clone() });
         rt.spawn(download(sh.clone(), source));
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        {
-            let (a, b) = (sh.clone(), sh.clone());
-            let ok = std::thread::Builder::new().name("video-decode".into()).spawn(move || engine::video_thread(a)).is_ok()
-                && std::thread::Builder::new().name("video-audio".into()).spawn(move || engine::audio_thread(b)).is_ok();
-            if !ok {
-                sh.fail("could not start decoder threads");
-            }
+        let (a, b) = (sh.clone(), sh.clone());
+        let ok = std::thread::Builder::new().name("video-decode".into()).spawn(move || engine::video_thread(a)).is_ok()
+            && std::thread::Builder::new().name("video-audio".into()).spawn(move || engine::audio_thread(b)).is_ok();
+        if !ok {
+            sh.fail("could not start decoder threads");
         }
-        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        sh.fail("video playback isn't available on this system yet");
         Self { sh, tex: None, shown_epoch: u64::MAX, shown_pts: 0.0, pos: 0.0, status: Status::Loading, ended_flag: false, fullscreen: false, ui: Default::default() }
     }
 

@@ -97,8 +97,7 @@ impl Library {
         };
         let installed = ctx.local.games.iter().find(|g| g.app_id == app_id).cloned();
         let owned = ctx.state.apps.as_ref().and_then(|a| a.get(&app_id)).cloned();
-        // Child viewports inherit the root viewport's transparency when left
-        // unset, which leaves the macOS title bar see-through; keep it opaque.
+        // Child viewports inherit the root's transparency when left unset.
         let mut builder = egui::ViewportBuilder::default().with_transparent(false).with_title(&name).with_inner_size([860.0, 620.0]).with_min_inner_size([700.0, 480.0]);
         // A preview copy keeps it off the screen, shown once it's there;
         // `--props-size=WxH` sets its size (to check narrow windows).

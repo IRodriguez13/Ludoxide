@@ -241,15 +241,6 @@ fn forward_with(addr: SocketAddr, token_file: &Path, arg: &str) -> bool {
 
 /// Try to hand `arg` to an already-running copy. Returns true if it did.
 pub fn forward_to_running(arg: &str) -> bool {
-    // This copy was just started by the user (a desktop shortcut, a
-    // link): Windows lets it hand its right to come to the front to the
-    // running copy, which may need it to show the window or a question
-    // (a Steam Cloud conflict) the launch waits on.
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
-        AllowSetForegroundWindow(ASFW_ANY);
-    }
     forward_with(SocketAddr::from(([127, 0, 0, 1], PORT)), &token_path(), arg)
 }
 
@@ -372,70 +363,6 @@ pub fn unregister() -> Result<(), String> {
     plat::release_links(old.as_deref(), local::find_steam_root().as_deref()).map_err(|e| i18n::tr_dyn(&e))
 }
 
-#[cfg(target_os = "macos")]
-pub use mac::install_url_handler;
-
-/// macOS: links arrive as an Apple Event, not on the command line.
-#[cfg(target_os = "macos")]
-mod mac {
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{ClassType, define_class, msg_send, sel};
-    use std::ffi::{CStr, c_char};
-
-    const GURL: u32 = u32::from_be_bytes(*b"GURL");
-    const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[name = "LudoxideURLHandler"]
-        struct UrlHandler;
-
-        impl UrlHandler {
-            #[unsafe(method(handleURL:withReply:))]
-            fn handle_url(&self, event: &AnyObject, _reply: &AnyObject) {
-                let url = unsafe {
-                    let d: *mut AnyObject = msg_send![event, paramDescriptorForKeyword: DIRECT_OBJECT];
-                    let s: *mut AnyObject = if d.is_null() { std::ptr::null_mut() } else { msg_send![d, stringValue] };
-                    let p: *const c_char = if s.is_null() { std::ptr::null() } else { msg_send![s, UTF8String] };
-                    (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
-                };
-                if let Some(url) = url {
-                    deliver(url);
-                }
-            }
-        }
-    );
-
-    /// Hand the link to the window (which may still be starting).
-    fn deliver(url: String) {
-        std::thread::spawn(move || {
-            for _ in 0..100 {
-                if super::forward_to_running(&url) {
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-        });
-    }
-
-    /// Receive `steam://` links macOS sends to the app. Call before the
-    /// window opens, so the link that started the app isn't missed.
-    pub fn install_url_handler() {
-        unsafe {
-            let handler: Retained<UrlHandler> = msg_send![UrlHandler::class(), new];
-            let Some(cls) = AnyClass::get(c"NSAppleEventManager") else { return };
-            let manager: *mut AnyObject = msg_send![cls, sharedAppleEventManager];
-            if manager.is_null() {
-                return;
-            }
-            let _: () = msg_send![manager, setEventHandler: &*handler, andSelector: sel!(handleURL:withReply:), forEventClass: GURL, andEventID: GURL];
-            // Lives as long as the app.
-            std::mem::forget(handler);
-        }
-    }
-}
-
 /// Put a shortcut to a game on the desktop: it opens `steam://rungameid/<id>`
 /// with the game's own icon.
 pub fn desktop_shortcut(app_id: u32, name: &str, icon: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -457,22 +384,11 @@ pub fn remove_desktop_shortcuts(app_id: u32) -> usize {
     if let Some(d) = directories::UserDirs::new().and_then(|d| d.desktop_dir().map(|p| p.to_path_buf())) {
         dirs.push(d);
     }
-    if let Some(public) = std::env::var_os("PUBLIC") {
-        dirs.push(PathBuf::from(public).join("Desktop"));
-    }
     let mut removed = 0;
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for e in entries.flatten() {
             let path = e.path();
-            // macOS: our shortcut apps.
-            if path.extension().is_some_and(|x| x == "app") {
-                let launcher = path.join("Contents").join("MacOS").join("launcher");
-                if std::fs::read_to_string(launcher).is_ok_and(|t| shortcut_runs(&t, app_id)) && std::fs::remove_dir_all(&path).is_ok() {
-                    removed += 1;
-                }
-                continue;
-            }
             if path.extension().and_then(|x| x.to_str()).is_none_or(|x| !["url", "desktop"].iter().any(|e| x.eq_ignore_ascii_case(e))) {
                 continue;
             }
@@ -486,7 +402,7 @@ pub fn remove_desktop_shortcuts(app_id: u32) -> usize {
 }
 
 /// Whether a shortcut's target is exactly this game: the `URL=` of a .url file
-/// (and our macOS apps), or the last word of a .desktop file's `Exec=`.
+/// or the last word of a .desktop file's `Exec=`.
 fn shortcut_runs(text: &str, app_id: u32) -> bool {
     text.lines().any(|l| {
         let l = l.trim().trim_start_matches("# ");
@@ -541,19 +457,7 @@ mod url_tests {
     }
 }
 
-/// Best icon for a game on macOS: the icon file inside its app bundle.
-#[cfg(target_os = "macos")]
-pub fn game_icon(app: Option<&model::OwnedApp>, install_dir: &std::path::Path) -> Option<PathBuf> {
-    let opt = app?.launch.iter().find(|l| l.runs_on_this_os() && l.executable.to_lowercase().ends_with(".app"))?;
-    let resources = install_dir.join(&opt.executable).join("Contents").join("Resources");
-    let plist = std::fs::read_to_string(install_dir.join(&opt.executable).join("Contents").join("Info.plist")).unwrap_or_default();
-    let named = plist.split("<key>CFBundleIconFile</key>").nth(1).and_then(|r| r.trim_start().strip_prefix("<string>")?.split("</string>").next()).map(|n| n.trim().to_string());
-    let file = |n: String| resources.join(if n.ends_with(".icns") { n } else { format!("{n}.icns") });
-    named.map(file).filter(|p| p.is_file()).or_else(|| std::fs::read_dir(&resources).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "icns")))
-}
-
 /// Best icon for a game: its main executable.
-#[cfg(not(target_os = "macos"))]
 pub fn game_icon(app: Option<&model::OwnedApp>, install_dir: &std::path::Path) -> Option<PathBuf> {
     let exe = app?.launch.iter().find(|l| l.runs_on_this_os() && l.executable.to_lowercase().ends_with(".exe"))?;
     let p = install_dir.join(exe.executable.replace('/', "\\"));

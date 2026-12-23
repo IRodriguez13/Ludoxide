@@ -85,9 +85,6 @@ pub struct Overlay {
     power_asked: Option<(Leave, Instant)>,
     /// Focus was given to the overlay since it opened.
     focused: bool,
-    /// The window that had focus when the overlay opened (the game), so it
-    /// gets focus back when the overlay closes.
-    game_window: isize,
     /// Clicks currently pass through the overlay window.
     passthrough: Option<bool>,
     /// Data asked for this session.
@@ -156,7 +153,6 @@ impl Overlay {
             wins,
             power_asked: None,
             focused: false,
-            game_window: 0,
             passthrough: None,
             asked: false,
             community: Default::default(),
@@ -231,10 +227,6 @@ impl Overlay {
     pub fn game_stopped(&mut self) {
         self.game = None;
         self.ingame = None;
-        if self.open {
-            #[cfg(target_os = "macos")]
-            mac::set_accessory(false);
-        }
         self.open = false;
         for w in &mut self.wins {
             w.pinned = false;
@@ -252,22 +244,13 @@ impl Overlay {
         if self.open {
             self.close();
         } else {
-            // macOS only lets an accessory app (no Dock icon) put windows on
-            // another app's full-screen space, where games run.
-            #[cfg(target_os = "macos")]
-            mac::set_accessory(true);
             self.open = true;
             self.focused = false;
-            self.game_window = foreground_window();
         }
     }
 
     fn close(&mut self) {
         self.open = false;
-        #[cfg(target_os = "macos")]
-        mac::set_accessory(false);
-        // Give the keyboard back to the game.
-        give_focus(self.game_window);
     }
 
     fn win(&self, w: Win) -> WinState {
@@ -286,253 +269,11 @@ impl Overlay {
     }
 }
 
-#[cfg(windows)]
-fn foreground_window() -> isize {
-    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as isize }
-}
-#[cfg(not(any(windows, target_os = "macos")))]
-fn foreground_window() -> isize {
-    0
-}
-
-/// macOS: the app in front, as its process id.
-#[cfg(target_os = "macos")]
-fn foreground_window() -> isize {
-    mac::frontmost().map_or(0, |(pid, _)| pid as isize)
-}
-
-/// macOS: which app is in front, and bringing one back (NSWorkspace).
-#[cfg(target_os = "macos")]
-mod mac {
-    use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject};
-    use objc2::{Encode, Encoding};
-    use std::ffi::{CStr, c_char};
-
-    /// NSRect / CGRect.
-    #[repr(C)]
-    #[derive(Clone, Copy, PartialEq)]
-    struct Rect {
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-    }
-
-    /// NSEdgeInsets (top, left, bottom, right).
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Insets {
-        top: f64,
-        left: f64,
-        bottom: f64,
-        right: f64,
-    }
-
-    unsafe impl Encode for Insets {
-        const ENCODING: Encoding = Encoding::Struct("NSEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
-    }
-
-    unsafe impl Encode for Rect {
-        const ENCODING: Encoding = Encoding::Struct("CGRect", &[Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]), Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING])]);
-    }
-
-    /// A process's command line (`KERN_PROCARGS2`). For a Windows game under
-    /// Wine, macOS names Wine's own program as the app in front, but Wine
-    /// sets the process's command line to the game's Windows path
-    /// (`Z:\Users\…\pla_toon.exe`).
-    pub fn command_line(pid: i32) -> Option<String> {
-        unsafe extern "C" {
-            fn sysctl(name: *mut i32, namelen: u32, oldp: *mut std::ffi::c_void, oldlenp: *mut usize, newp: *mut std::ffi::c_void, newlen: usize) -> i32;
-        }
-        // CTL_KERN, KERN_PROCARGS2.
-        let mut mib = [1, 49, pid];
-        let mut size = 0usize;
-        unsafe {
-            if sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) != 0 || size == 0 {
-                return None;
-            }
-            let mut buf = vec![0u8; size];
-            if sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) != 0 {
-                return None;
-            }
-            buf.truncate(size);
-            // argc, then the program's path and the arguments, NUL-separated.
-            let rest = buf.get(4..)?;
-            Some(rest.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect::<Vec<_>>().join(" "))
-        }
-    }
-
-    /// The frontmost app: (process id, its program's path).
-    pub fn frontmost() -> Option<(i32, String)> {
-        unsafe {
-            let ws: *mut AnyObject = msg_send![AnyClass::get(c"NSWorkspace")?, sharedWorkspace];
-            let app: *mut AnyObject = msg_send![ws, frontmostApplication];
-            if app.is_null() {
-                return None;
-            }
-            let pid: i32 = msg_send![app, processIdentifier];
-            let url: *mut AnyObject = msg_send![app, executableURL];
-            let path: *mut AnyObject = if url.is_null() { std::ptr::null_mut() } else { msg_send![url, path] };
-            let s: *const c_char = if path.is_null() { std::ptr::null() } else { msg_send![path, UTF8String] };
-            Some((pid, if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() }))
-        }
-    }
-
-    /// Let our window titled `title` show on other apps' full-screen spaces
-    /// (games), above them.
-    pub fn over_fullscreen(title: &str) {
-        // NSWindowCollectionBehaviorCanJoinAllSpaces | FullScreenAuxiliary.
-        const BEHAVIOR: usize = (1 << 0) | (1 << 8);
-        // NSStatusWindowLevel: above full-screen apps.
-        const LEVEL: isize = 25;
-        unsafe {
-            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
-            let app: *mut AnyObject = msg_send![cls, sharedApplication];
-            let windows: *mut AnyObject = msg_send![app, windows];
-            let n: usize = msg_send![windows, count];
-            for i in 0..n {
-                let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
-                let t: *mut AnyObject = msg_send![w, title];
-                let s: *const c_char = if t.is_null() { std::ptr::null() } else { msg_send![t, UTF8String] };
-                if s.is_null() || CStr::from_ptr(s).to_bytes() != title.as_bytes() {
-                    continue;
-                }
-                let b: usize = msg_send![w, collectionBehavior];
-                if b & BEHAVIOR != BEHAVIOR {
-                    let _: () = msg_send![w, setCollectionBehavior: b | BEHAVIOR];
-                    let _: () = msg_send![w, setLevel: LEVEL];
-                }
-                // The whole screen (a full-screen space has no menu bar to
-                // stay under), minus the strip beside the camera notch.
-                let screen: *mut AnyObject = msg_send![w, screen];
-                if !screen.is_null() {
-                    let mut full: Rect = msg_send![screen, frame];
-                    let has_insets: bool = msg_send![screen, respondsToSelector: objc2::sel!(safeAreaInsets)];
-                    if has_insets {
-                        let inset: Insets = msg_send![screen, safeAreaInsets];
-                        full.h -= inset.top.max(0.0);
-                    }
-                    let now: Rect = msg_send![w, frame];
-                    if now != full {
-                        let _: () = msg_send![w, setFrame: full, display: true];
-                    }
-                }
-                // Onto the space in front (the game's), not the one it was made on.
-                let visible: bool = msg_send![w, isOnActiveSpace];
-                if !visible {
-                    let _: () = msg_send![w, orderFrontRegardless];
-                }
-            }
-        }
-    }
-
-    /// Accessory (no Dock icon, may join full-screen spaces) or a normal app.
-    /// With "Show in the Dock" off it always stays an accessory.
-    pub fn set_accessory(on: bool) {
-        let on = on || crate::dock::hidden();
-        unsafe {
-            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
-            let app: *mut AnyObject = msg_send![cls, sharedApplication];
-            // NSApplicationActivationPolicyRegular = 0, Accessory = 1
-            let _: bool = msg_send![app, setActivationPolicy: if on { 1isize } else { 0isize }];
-        }
-    }
-
-    pub fn activate(pid: i32) {
-        unsafe {
-            let Some(cls) = AnyClass::get(c"NSRunningApplication") else { return };
-            let app: *mut AnyObject = msg_send![cls, runningApplicationWithProcessIdentifier: pid];
-            if !app.is_null() {
-                // NSApplicationActivateIgnoringOtherApps
-                let _: bool = msg_send![app, activateWithOptions: 2usize];
-            }
-        }
-    }
-}
-
-/// The focused window belongs to a program inside `dir` (the game's folder).
-#[cfg(windows)]
-fn foreground_is_in(dir: &std::path::Path) -> bool {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
-            return false;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == 0 || pid == std::process::id() {
-            return false;
-        }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            return false;
-        }
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0;
-        CloseHandle(process);
-        if !ok {
-            return false;
-        }
-        let exe = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().replace('/', "\\");
-        let dir = dir.display().to_string().to_lowercase().replace('/', "\\");
-        exe.starts_with(dir.trim_end_matches('\\'))
-    }
-}
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Is a program from `dir` in front? Not asked on Linux yet, so the shortcut
+/// waits for a game that draws the overlay itself.
 fn foreground_is_in(_: &std::path::Path) -> bool {
     false
 }
-
-/// macOS: the app in front runs from inside `dir` (the game's folder):
-/// its program, or for a Windows game under Wine (Steam Play), the Windows
-/// path on its command line.
-#[cfg(target_os = "macos")]
-fn foreground_is_in(dir: &std::path::Path) -> bool {
-    mac::frontmost().is_some_and(|(pid, exe)| {
-        pid as u32 != std::process::id() && ((!exe.is_empty() && std::path::Path::new(&exe).starts_with(dir)) || mac::command_line(pid).is_some_and(|c| wine_path_in(&c, dir)))
-    })
-}
-
-/// Does a Wine process's command line name a program inside `dir`? Wine
-/// shows Mac folders as drive Z: (`Z:\Users\me\…`).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn wine_path_in(command_line: &str, dir: &std::path::Path) -> bool {
-    let unix = |s: &str| s.replace('\\', "/").to_lowercase();
-    let dir = unix(&dir.display().to_string());
-    let dir = dir.trim_end_matches('/');
-    !dir.is_empty() && unix(command_line).contains(&format!("z:{dir}/"))
-}
-
-#[cfg(test)]
-mod wine_front_tests {
-    #[test]
-    fn wine_games_are_found_by_their_windows_path() {
-        let dir = std::path::Path::new("/Users/me/Library/Application Support/Steam/steamapps/common/pla_toon");
-        assert!(super::wine_path_in(r"Z:\Users\me\Library\Application Support\Steam\steamapps\common\pla_toon\pla_toon/Binaries/Win64/pla_toon-Win64-Shipping.exe", dir));
-        assert!(!super::wine_path_in(r"Z:\Users\me\Library\Application Support\Steam\steamapps\common\pla_toon2\x.exe", dir));
-        assert!(!super::wine_path_in("/Applications/Wine Devel.app/Contents/Resources/wine/bin/wine-preloader", dir));
-    }
-}
-
-#[cfg(windows)]
-fn give_focus(window: isize) {
-    if window != 0 {
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(window as _) };
-    }
-}
-#[cfg(target_os = "macos")]
-fn give_focus(window: isize) {
-    if window > 0 {
-        mac::activate(window as i32);
-    }
-}
-#[cfg(not(any(windows, target_os = "macos")))]
-fn give_focus(_: isize) {}
 
 /// Pick up games that draw the overlay themselves and read what they sent.
 fn poll_ingame(app: &mut SteamApp, ctx: &egui::Context) {
@@ -563,7 +304,6 @@ fn poll_ingame(app: &mut SteamApp, ctx: &egui::Context) {
             app.overlay.open = open;
             // No window to focus: the game keeps focus.
             app.overlay.focused = true;
-            app.overlay.game_window = 0;
         }
         None => {}
     }
@@ -600,16 +340,12 @@ fn ingame_frame(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Actio
     let fps = s.fps.filter(|_| corner != crate::builtin::settings::FpsCorner::Off);
     // With the overlay open there's a pointer, so the notice stays to be clicked.
     let shot = s.shot.filter(|(ok, at)| at.elapsed() < if active && *ok { SHOT_NOTICE_OPEN } else { SHOT_NOTICE });
-    let saver = app.bigpicture.over_game.inside();
-    let draw = active || app.overlay.any_pinned() || fps.is_some() || shot.is_some() || saver;
+    let draw = active || app.overlay.any_pinned() || fps.is_some() || shot.is_some();
     let mut close = false;
     let mut open_shots = false;
     s.run(ctx, draw, |ui| {
         close |= content(app, ui, &t, actions, active);
         open_shots = ingame_extras(ui, &t, corner, fps, shot, active);
-        if saver {
-            crate::bigpicture::over_game::in_game(app, ui);
-        }
     });
     if close {
         app.overlay.open = false;
@@ -740,7 +476,6 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
     if app.overlay.pressed.swap(false, Ordering::Relaxed) {
         app.overlay.toggle();
     }
-    crate::bigpicture::over_game::tick(app, ctx);
     let active = app.overlay.open;
     let ingame = app.overlay.ingame.is_some();
     // Pinned windows only float over the game, not over other apps.
@@ -768,9 +503,8 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         return;
     }
     let viewport = egui::ViewportId::from_hash_of("ludoxide-overlay");
-    // Not true fullscreen: Windows turns a window that exactly covers the
-    // screen into exclusive fullscreen, which drops transparency (the game
-    // went black). One pixel short keeps it a normal see-through window.
+    // Not true fullscreen, which can drop transparency (the game went black):
+    // one pixel short keeps it a normal see-through window.
     let monitor = ctx.input(|i| i.viewport().monitor_size).unwrap_or(egui::vec2(1920.0, 1080.0));
     let builder = egui::ViewportBuilder::default()
         .with_title("Ludoxide Overlay")
@@ -786,9 +520,6 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         return;
     }
     ctx.show_viewport_immediate(viewport, builder, |ui, _class| {
-        // macOS: full-screen games sit on their own space; the overlay joins it.
-        #[cfg(target_os = "macos")]
-        mac::over_fullscreen("Ludoxide Overlay");
         // Pinned windows over the game let clicks through; the open overlay takes them.
         if app.overlay.passthrough != Some(!active) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!active));
@@ -832,13 +563,6 @@ fn content(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
 
 /// Local time as HH:MM.
 fn clock() -> String {
-    #[cfg(windows)]
-    {
-        let mut st = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>() };
-        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
-        format!("{:02}:{:02}", st.wHour, st.wMinute)
-    }
-    #[cfg(not(windows))]
     {
         // struct tm, as far as hour and minute (the C library fills the rest).
         #[repr(C)]
@@ -1415,10 +1139,13 @@ fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
         app.overlay.power_asked = None;
         return;
     }
-    let mut choices = vec![(Leave::Game, icons::X, t!("Close the game")), (Leave::App, icons::SIGN_OUT, t!("Exit Ludoxide"))];
-    if cfg!(windows) {
-        choices.extend([(Leave::Pc(Power::Sleep), icons::CLOCK, t!("Sleep")), (Leave::Pc(Power::Restart), icons::REFRESH, t!("Restart the PC")), (Leave::Pc(Power::ShutDown), icons::POWER, t!("Shut down the PC"))]);
-    }
+    let choices = [
+        (Leave::Game, icons::X, t!("Close the game")),
+        (Leave::App, icons::SIGN_OUT, t!("Exit Ludoxide")),
+        (Leave::Pc(Power::Sleep), icons::CLOCK, t!("Sleep")),
+        (Leave::Pc(Power::Restart), icons::REFRESH, t!("Restart the PC")),
+        (Leave::Pc(Power::ShutDown), icons::POWER, t!("Shut down the PC")),
+    ];
     let size = vec2(300.0, 100.0 + 44.0 * choices.len() as f32);
     let pos = pos2(ctx.content_rect().right() - size.x - 60.0, STRIP + 16.0);
     ov_window(app, ctx, t, Win::Power, t!("Power"), pos, size, |app, ui| {

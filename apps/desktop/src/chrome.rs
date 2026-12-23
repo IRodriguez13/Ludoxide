@@ -1,264 +1,17 @@
-//! Our own window frame (the Windows title bar is turned off): a drag area,
+//! Our own window frame (the system's title bar is turned off): a drag area,
 //! minimize / maximize / close buttons, and resize handles on the edges.
-//!
-//! On macOS the window keeps the system frame, with its title bar made
-//! see-through: the traffic-light buttons and the edges are the system's,
-//! and our bar is drawn underneath (room is left for the buttons).
 
 use egui::{Align2, Color32, CursorIcon, Id, Rect, ResizeDirection, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, vec2};
 use ui::{Theme, icons, widgets as w};
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// macOS: the system draws the window buttons and resize edges.
-const MAC_FRAME: bool = cfg!(target_os = "macos");
-
-/// Windows: the player chose the Windows title bar (Settings → Appearance),
-/// read once at start (see [`load_windows_frame`]).
-static WINDOWS_FRAME: AtomicBool = AtomicBool::new(false);
-
-/// Does the system draw the window buttons and resize edges: always on a
-/// Mac; on Windows when the player chose the Windows title bar. Some old
-/// Intel graphics drivers draw a frameless window's picture shifted by the
-/// size of the frame Windows would have had, leaving a black stripe at the
-/// top and left and clicks landing off (#154); with the normal Windows
-/// frame they draw it in place.
-pub fn system_frame() -> bool {
-    MAC_FRAME || WINDOWS_FRAME.load(Ordering::Relaxed)
-}
-
-/// The file whose presence means "use the Windows title bar". A file of
-/// its own, because the choice is needed before the window (and the app's
-/// saved settings) exist.
-fn windows_frame_file() -> std::path::PathBuf {
-    client::store::config_dir().join("windows-title-bar")
-}
-
-/// Read the choice, before the first window is made.
-pub fn load_windows_frame() {
-    if cfg!(windows) {
-        WINDOWS_FRAME.store(windows_frame_file().is_file(), Ordering::Relaxed);
-    }
-}
-
-/// The choice as saved (it takes effect at the next start).
-pub fn windows_frame_saved() -> bool {
-    windows_frame_file().is_file()
-}
-
-/// Save the choice for the next start.
-pub fn save_windows_frame(on: bool) {
-    let path = windows_frame_file();
-    if on {
-        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-        let _ = std::fs::write(&path, b"");
-    } else {
-        let _ = std::fs::remove_file(&path);
-    }
-}
-
-/// With the Windows title bar chosen, our other frameless windows (the tray
-/// menu, the overlay, the launch pop-up) become plain pop-up windows. winit
-/// keeps a frameless window's title-bar styles and only hides the frame;
-/// the old Intel drivers of #154 place the picture by those styles, so
-/// those windows were drawn shifted by a title bar and a frame. Pop-ups
-/// never needed resizing or snapping. winit sets its styles again now and
-/// then (showing, mouse passthrough), so this runs every few frames.
-#[cfg(windows)]
-pub fn fix_frameless_windows() {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-    if !WINDOWS_FRAME.load(Ordering::Relaxed) {
-        return;
-    }
-    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-    {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
-    }
-    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> i32 {
-        unsafe {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid != std::process::id() {
-                return 1;
-            }
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
-            if style & WS_CAPTION != WS_CAPTION {
-                return 1;
-            }
-            // Frameless the winit way: the drawing area is the whole window
-            // (a framed window's is smaller by its title bar and edges).
-            let (mut win, mut client): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
-            if GetWindowRect(hwnd, &mut win) == 0 || GetClientRect(hwnd, &mut client) == 0 {
-                return 1;
-            }
-            let frameless = client.right >= (win.right - win.left) - 1 && client.bottom >= (win.bottom - win.top) - 2;
-            if frameless {
-                let plain = (style & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX | WS_MINIMIZEBOX)) | WS_POPUP;
-                SetWindowLongPtrW(hwnd, GWL_STYLE, plain as isize);
-                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-            }
-            1
-        }
-    }
-    unsafe {
-        EnumWindows(Some(each), 0);
-    }
-}
-
-#[cfg(not(windows))]
-pub fn fix_frameless_windows() {}
-
-/// Work around a winit 0.30.13 bug on Windows 11 (#245, upstream winit#4694)
-/// where dragging any window across monitors with different DPI scaling enters
-/// a `WM_DPICHANGED` feedback loop that stretches/resizes the window instead of
-/// moving it. During a live drag/resize (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`),
-/// let winit process `WM_DPICHANGED` once to update its scale factor, suppress
-/// recursive `WM_DPICHANGED` calls, and re-apply the OS-suggested rect directly.
-#[cfg(windows)]
-pub fn fix_mixed_dpi_drag() {
-    use std::cell::Cell;
-    use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-    {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
-    }
-
-    static ORIG_PROCS: LazyLock<Mutex<HashMap<isize, WNDPROC>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-    thread_local! {
-        static DRAGGING_HWND: Cell<isize> = const { Cell::new(0) };
-        static IN_DPI_CHANGE: Cell<bool> = const { Cell::new(false) };
-    }
-
-    unsafe extern "system" fn dpi_drag_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        let key = hwnd as isize;
-        let orig = ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner()).get(&key).copied().flatten();
-        let call_orig = |h, m, w, l| unsafe {
-            match orig {
-                Some(p) => CallWindowProcW(Some(p), h, m, w, l),
-                None => DefWindowProcW(h, m, w, l),
-            }
-        };
-
-        match msg {
-            WM_ENTERSIZEMOVE => {
-                DRAGGING_HWND.set(key);
-                call_orig(hwnd, msg, wparam, lparam)
-            }
-            WM_EXITSIZEMOVE => {
-                if DRAGGING_HWND.get() == key {
-                    DRAGGING_HWND.set(0);
-                }
-                call_orig(hwnd, msg, wparam, lparam)
-            }
-            WM_NCDESTROY => {
-                if DRAGGING_HWND.get() == key {
-                    DRAGGING_HWND.set(0);
-                }
-                ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
-                if let Some(p) = orig {
-                    unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, p as *const () as isize) };
-                }
-                call_orig(hwnd, msg, wparam, lparam)
-            }
-            WM_DPICHANGED => {
-                if IN_DPI_CHANGE.get() {
-                    return 0;
-                }
-                if DRAGGING_HWND.get() == key && lparam != 0 {
-                    let suggested = unsafe { *(lparam as *const RECT) };
-                    let w = suggested.right - suggested.left;
-                    let h = suggested.bottom - suggested.top;
-                    if w > 0 && h > 0 {
-                        IN_DPI_CHANGE.set(true);
-                        let _ = call_orig(hwnd, msg, wparam, lparam);
-                        unsafe {
-                            SetWindowPos(hwnd, std::ptr::null_mut(), suggested.left, suggested.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-                        }
-                        IN_DPI_CHANGE.set(false);
-                        return 0;
-                    }
-                }
-                call_orig(hwnd, msg, wparam, lparam)
-            }
-            _ => call_orig(hwnd, msg, wparam, lparam),
-        }
-    }
-
-    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> i32 {
-        unsafe {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid != std::process::id() {
-                return 1;
-            }
-            let current = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
-            let ours = dpi_drag_wndproc as *const () as isize;
-            if current == 0 || current == ours {
-                return 1;
-            }
-            let mut procs = ORIG_PROCS.lock().unwrap_or_else(|e| e.into_inner());
-            let prev: WNDPROC = std::mem::transmute(current);
-            procs.insert(hwnd as isize, prev);
-            drop(procs);
-            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
-            1
-        }
-    }
-    unsafe {
-        EnumWindows(Some(each), 0);
-    }
-}
-
-#[cfg(not(windows))]
-pub fn fix_mixed_dpi_drag() {}
-
-/// A window with our own title bar: no system frame on Windows (unless the
-/// player chose the Windows one); on macOS the system frame with a
-/// see-through title bar over our content.
+/// A window with our own title bar instead of the system's.
 pub fn frame(builder: ViewportBuilder) -> ViewportBuilder {
-    if MAC_FRAME {
-        builder.with_decorations(true).with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
-    } else {
-        builder.with_decorations(system_frame())
-    }
+    builder.with_decorations(false)
 }
 
 /// Take the main window in or out of full screen.
-///
-/// On Windows our frameless windows have a system shadow, which keeps the
-/// top row of pixels for itself: a light line over a full-screen window.
-/// egui only decides on the shadow when the decorations are set, so set them
-/// again: no shadow in full screen, and back with the normal window.
 pub fn set_fullscreen(ctx: &egui::Context, on: bool) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
-    if cfg!(windows) && !system_frame() {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
-    }
-}
-
-/// Room at the left of a title bar for the macOS traffic-light buttons.
-pub fn traffic_light_space(ui: &mut Ui) {
-    if MAC_FRAME {
-        ui.add_space(72.0);
-    }
-}
-
-/// The button-free strip to grab the window by, when we draw the frame.
-pub fn drag_strip() -> f32 {
-    if system_frame() { 0.0 } else { plat::DRAG_STRIP }
 }
 
 fn wm_drag_id(viewport: egui::ViewportId) -> Id {
@@ -311,9 +64,6 @@ pub fn toggle_maximized(ctx: &egui::Context) {
 /// Minimize, maximize/restore and close, right to left (call inside a
 /// right-to-left layout). `height` is the bar height.
 pub fn window_buttons(ui: &mut Ui, t: &Theme, height: f32, can_maximize: bool) {
-    if system_frame() {
-        return;
-    }
     // In their own scope: buttons touch, like Windows', with no dead gaps,
     // and the spacing change doesn't leak into the rest of the bar.
     ui.scope(|ui| {
@@ -352,10 +102,10 @@ fn button(ui: &mut Ui, t: &Theme, icon: &str, height: f32, close: bool) -> egui:
     resp
 }
 
-/// The strips along the window's edges that resize it; none while the system
-/// draws them, or the window fills the screen.
+/// The strips along the window's edges that resize it; none while
+/// the window fills the screen.
 fn edges(ctx: &egui::Context) -> Vec<(Rect, ResizeDirection, CursorIcon)> {
-    if system_frame() || ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
         return Vec::new();
     }
     let screen = ctx.content_rect();
@@ -397,7 +147,7 @@ pub fn resize_handles(ctx: &egui::Context) {
 
 /// A thin border, since a frameless window has none of its own.
 pub fn border(ctx: &egui::Context, t: &Theme) {
-    if system_frame() || ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
         return;
     }
     let rect = ctx.content_rect();

@@ -40,15 +40,6 @@ pub fn find_steam_root() -> Option<PathBuf> {
     }
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    #[cfg(windows)]
-    {
-        if let Some(p) = windows_registry_path() {
-            candidates.push(p);
-        }
-        candidates.push(r"C:\Program Files (x86)\Steam".into());
-        candidates.push(r"C:\Program Files\Steam".into());
-    }
-    #[cfg(not(windows))]
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         candidates.push(home.join(".local/share/Steam"));
         candidates.push(home.join(".steam/steam"));
@@ -64,26 +55,8 @@ pub fn find_steam_root() -> Option<PathBuf> {
 /// Where the official client installs itself on this system, used as the
 /// first game library when Steam isn't installed.
 pub fn default_steam_root() -> Option<PathBuf> {
-    if cfg!(windows) {
-        return Some(r"C:\Program Files (x86)\Steam".into());
-    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some(if cfg!(target_os = "macos") { home.join("Library/Application Support/Steam") } else { home.join(".local/share/Steam") })
-}
-
-#[cfg(windows)]
-fn windows_registry_path() -> Option<PathBuf> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find(|l| l.contains("SteamPath"))?;
-    let value = line.split("REG_SZ").nth(1)?.trim();
-    Some(PathBuf::from(value.replace('/', "\\")))
+    Some(home.join(".local/share/Steam"))
 }
 
 fn read_vdf(path: &Path) -> Result<vdf::Obj> {
@@ -251,50 +224,6 @@ fn is_tool(app_id: AppId, name: &str) -> bool {
         || name == "Steamworks Common Redistributables"
 }
 
-fn is_windows_reserved(seg: &str) -> bool {
-    let stem = seg.split('.').next().unwrap_or("");
-    let upper = stem.to_ascii_uppercase();
-    if matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "CONIN$"
-            | "CONOUT$"
-            | "COM0"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT0"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    ) {
-        return true;
-    }
-    if stem.len() > 3
-        && stem.is_char_boundary(3)
-        && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT"))
-        && matches!(&stem[3..], "\u{00b9}" | "\u{00b2}" | "\u{00b3}")
-    {
-        return true;
-    }
-    false
-}
-
 /// True when `name` is a single safe directory entry name (never empty, `.`,
 /// `..`, a path containing `/` or `\`, a drive/ADS `:`, control characters, or
 /// a Windows reserved device name).
@@ -305,9 +234,7 @@ pub fn is_valid_folder_name(name: &str) -> bool {
     if name.contains(['/', '\\', '\0']) || name.chars().any(|c| (c as u32) < 0x20) {
         return false;
     }
-    // Names only Windows can't hold (a trailing dot or space, a drive colon,
-    // CON/NUL/COM1...): fine as Mac and Linux folder names.
-    if cfg!(windows) && (name.ends_with(' ') || name.ends_with('.') || name.contains(':') || is_windows_reserved(name)) {
+    if !plat::name_fits(name) {
         return false;
     }
     let mut comps = Path::new(name).components();
@@ -316,31 +243,12 @@ pub fn is_valid_folder_name(name: &str) -> bool {
 
 /// True when `meta` describes a symlink or Windows reparse point / junction.
 pub fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
+    meta.file_type().is_symlink()
 }
 
 /// Remove only the symlink or NTFS junction at `path` without recursing into
 /// its target directory.
 pub fn unlink_symlink_or_junction(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-        if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
-            return fs::remove_dir(path);
-        }
-    }
     let _ = meta;
     fs::remove_file(path)
 }
@@ -483,11 +391,7 @@ mod tests {
         let apps = lib.join("steamapps");
         fs::create_dir_all(apps.join("common")).unwrap();
 
-        let mut bad_names = vec!["..", ".", "", "../outside", "a/b", r"a\b", "/etc"];
-        // Only Windows can't hold these (fine as Mac and Linux folders).
-        if cfg!(windows) {
-            bad_names.extend(["C:evil", "CON", "trailing."]);
-        }
+        let bad_names = vec!["..", ".", "", "../outside", "a/b", r"a\b", "/etc"];
         for (idx, bad) in bad_names.iter().enumerate() {
             assert!(!is_valid_folder_name(bad), "accepted {bad:?}");
             let id = 1000 + idx as u32;

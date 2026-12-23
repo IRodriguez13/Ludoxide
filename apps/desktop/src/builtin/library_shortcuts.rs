@@ -79,28 +79,8 @@ impl CustomGame {
     /// way Windows opens them.
     pub fn launch(&self) -> Result<(), String> {
         let exe = PathBuf::from(self.exe.trim().trim_matches('"'));
-        let ext = exe.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let args: Vec<&str> = self.args.split_whitespace().collect();
-        let mut cmd = if cfg!(windows) && matches!(ext.as_str(), "lnk" | "url" | "bat" | "cmd") {
-            // `start` follows a shortcut to its target and passes the options on.
-            let mut c = std::process::Command::new("cmd");
-            c.args(["/C", "start", ""]).arg(&exe);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                c.creation_flags(0x0800_0000); // no console window
-            }
-            c
-        } else if cfg!(target_os = "macos") && ext == "app" {
-            let mut c = std::process::Command::new("open");
-            c.arg(&exe);
-            if !args.is_empty() {
-                c.arg("--args");
-            }
-            c
-        } else {
-            std::process::Command::new(&exe)
-        };
+        let mut cmd = std::process::Command::new(&exe);
         cmd.args(&args);
         if let Some(dir) = self.work_dir().filter(|d| d.is_dir()) {
             cmd.current_dir(dir);

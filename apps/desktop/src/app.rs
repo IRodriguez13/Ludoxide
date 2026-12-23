@@ -79,15 +79,9 @@ pub struct Prefs {
     pub bigpicture_saver_logo: ui::brand::Logo,
     /// Your own pictures bounce instead of the logo, and their files.
     pub bigpicture_saver_own: bool,
-    /// Also over a game in front that gets no input (Windows).
-    pub bigpicture_saver_games: bool,
-    /// Mute the game while it shows over it.
-    pub bigpicture_saver_mute: bool,
     pub bigpicture_saver_pictures: Vec<std::path::PathBuf>,
     /// Which version of the logo the taskbar button and tray icon show.
     pub tray_icon: ui::brand::Logo,
-    /// macOS: Ludoxide has a Dock icon (off: the menu bar only).
-    pub show_in_dock: bool,
     /// The one-time "try the new look" question has been answered (or
     /// wasn't needed: a new install starts on the new look).
     pub new_look_offered: bool,
@@ -190,11 +184,8 @@ impl Default for Prefs {
             bigpicture_saver_minutes: 5,
             bigpicture_saver_logo: ui::brand::Logo::CutoutWhite,
             bigpicture_saver_own: false,
-            bigpicture_saver_games: true,
-            bigpicture_saver_mute: true,
             bigpicture_saver_pictures: Vec::new(),
             tray_icon: ui::brand::Logo::default(),
-            show_in_dock: true,
             new_look_offered: false,
             fps_corner: Default::default(),
         }
@@ -296,16 +287,11 @@ pub struct SteamApp {
     layout_check: Option<crate::layout_check::LayoutCheck>,
     button_check: Option<crate::button_check::ButtonCheck>,
     applied_zoom: f32,
-    /// Sharp window icons for the display's scaling (Windows).
-    window_icon: crate::window_icon::WindowIcon,
     /// The saved logo was handed to the tray and taskbar again after startup.
     icons_refreshed: bool,
     /// Big Picture (fullscreen TV mode) and its controller input.
     pub bigpicture: crate::bigpicture::BigPicture,
     bigpicture_was_on: bool,
-    /// A two-finger sideways swipe in progress (Mac trackpads): how far it
-    /// went, when it last moved, and whether it already went back/forward.
-    swipe: (egui::Vec2, f64, bool),
     /// When the first frame ran, and when we last asked to leave fullscreen.
     started_at: Option<f64>,
     unfullscreen_asked: f64,
@@ -378,14 +364,12 @@ impl SteamApp {
             toast_messages: prefs.toast_messages,
             toast_notifications: prefs.toast_notifications,
             tray_icon: prefs.tray_icon,
-            show_in_dock: prefs.show_in_dock,
             start_big_picture: prefs.bigpicture_start,
             scroll_speed: prefs.scroll_speed,
             fps_corner: prefs.fps_corner,
             overlay_hotkey: prefs.overlay_hotkey.clone(),
             screenshot_hotkey: prefs.screenshot_hotkey.clone(),
         }));
-        crate::dock::set_hidden(!prefs.show_in_dock);
         let mut registry = crate::builtin::registry(rt.handle().clone(), cc.egui_ctx.clone(), flags.clone());
         for id in &prefs.disabled {
             registry.set_enabled(id, false);
@@ -482,11 +466,9 @@ impl SteamApp {
             layout_check: crate::layout_check::LayoutCheck::new(),
             button_check: crate::button_check::ButtonCheck::new(),
             applied_zoom: 0.0,
-            window_icon: Default::default(),
             icons_refreshed: false,
             bigpicture,
             bigpicture_was_on: false,
-            swipe: (egui::Vec2::ZERO, 0.0, false),
             started_at: None,
             unfullscreen_asked: f64::MIN,
             taskbar: Default::default(),
@@ -732,43 +714,6 @@ impl SteamApp {
         self.current_arg = arg;
     }
 
-    /// Two fingers swiped sideways on a trackpad: back (to the right) or
-    /// forward (to the left), like Safari. Only scrolling that nothing on
-    /// the page used counts, so carousels and wide lists still scroll.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn swipe_navigation(&mut self, ctx: &egui::Context) {
-        const FAR: f32 = 160.0;
-        let (now, left, raw) = ctx.input(|i| {
-            // This frame's wheel/trackpad movement, before any list used it.
-            let raw = i.events.iter().fold(egui::Vec2::ZERO, |acc, e| match e {
-                egui::Event::MouseWheel { delta, .. } => acc + *delta,
-                _ => acc,
-            });
-            (i.time, i.smooth_scroll_delta, raw)
-        });
-        let (total, last, done) = &mut self.swipe;
-        if raw == egui::Vec2::ZERO && left == egui::Vec2::ZERO {
-            // A pause ends the gesture.
-            if now - *last > 0.35 {
-                *total = egui::Vec2::ZERO;
-                *done = false;
-            }
-            return;
-        }
-        *last = now;
-        total.x += left.x;
-        total.y += raw.y.abs();
-        if *done || total.x.abs() < FAR || total.x.abs() < total.y * 2.0 {
-            return;
-        }
-        *done = true;
-        if total.x > 0.0 {
-            self.go_back();
-        } else {
-            self.go_forward();
-        }
-    }
-
     pub fn go_back(&mut self) {
         if let Some((p, a)) = self.back.pop() {
             self.forward.push((self.prefs.page.clone(), self.current_arg.clone()));
@@ -872,7 +817,6 @@ impl SteamApp {
         // An off-screen test copy never takes the keyboard from the desktop.
         if !offscreen() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-            crate::dock::activate();
         }
     }
 
@@ -1412,13 +1356,7 @@ impl eframe::App for SteamApp {
         if !self.icons_refreshed && ctx.input(|i| i.time) > 2.0 {
             self.icons_refreshed = true;
             self.tray.set_icon(self.prefs.tray_icon);
-            self.window_icon.refresh();
         }
-        self.window_icon.show(frame, self.prefs.tray_icon);
-        // #154: with the Windows title bar chosen, the other windows too.
-        crate::chrome::fix_frameless_windows();
-        // #245: avoid winit 0.30.13 runaway resize on mixed-DPI drags (Windows 11).
-        crate::chrome::fix_mixed_dpi_drag();
         crate::image_cache::trim_decoded(&ctx);
         crate::texture_cache::tick(&ctx);
         crate::builtin::profile::drop_hidden_videos();
@@ -1461,10 +1399,6 @@ impl eframe::App for SteamApp {
             if self.prefs.tray_icon != f.tray_icon {
                 self.prefs.tray_icon = f.tray_icon;
                 self.tray.set_icon(f.tray_icon);
-            }
-            if self.prefs.show_in_dock != f.show_in_dock {
-                self.prefs.show_in_dock = f.show_in_dock;
-                crate::dock::set_hidden(!f.show_in_dock);
             }
             if self.prefs.cloud != f.cloud {
                 self.prefs.cloud = f.cloud;
@@ -1577,10 +1511,6 @@ impl eframe::App for SteamApp {
             crate::overlay::show(self, &ctx, &mut actions);
             crate::launch_popup::show(self, &ctx);
             crate::tray::show(self, &ctx);
-            #[cfg(target_os = "macos")]
-            crate::mac_permissions::show(&ctx, &self.prefs.theme);
-            #[cfg(target_os = "macos")]
-            self.swipe_navigation(&ctx);
         } else {
             crate::login::show(self, ui);
             crate::tray::show(self, &ctx);

@@ -78,7 +78,7 @@ pub fn set_waker(f: impl Fn() + Send + Sync + 'static) {
     let _ = WAKER.set(Arc::new(f));
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[allow(dead_code)]
 fn wake() {
     if let Some(w) = WAKER.get() {
         w();
@@ -95,35 +95,10 @@ pub fn has_new() -> bool {
     !NEW.lock().unwrap().is_empty()
 }
 
-/// Accept overlay connections on `<pipe>-overlay`. `app_for` checks a
-/// launch token (the same tokens as the steamclient pipe).
-#[cfg(windows)]
-pub async fn accept(pipe: String, app_for: impl Fn(&str) -> Option<AppId> + Send + Sync + 'static) {
-    use tokio::net::windows::named_pipe::ServerOptions;
-    let name = wire::pipe_name(&pipe);
-    let app_for = Arc::new(app_for);
-    let mut first = true;
-    loop {
-        let server = match ServerOptions::new().first_pipe_instance(first).reject_remote_clients(true).create(&name) {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!("overlay pipe {name}: {e}");
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                continue;
-            }
-        };
-        first = false;
-        if server.connect().await.is_err() {
-            continue;
-        }
-        tokio::spawn(serve(server, app_for.clone()));
-    }
-}
-
 const MAX_HELLO_BYTES: usize = 512;
 const MAX_FROM_GAME_BYTES: usize = 64 * 1024;
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[allow(dead_code)]
 async fn read_message(r: &mut (impl tokio::io::AsyncRead + Unpin), max_bytes: usize) -> std::io::Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
     let n = r.read_u32_le().await? as usize;
@@ -135,7 +110,7 @@ async fn read_message(r: &mut (impl tokio::io::AsyncRead + Unpin), max_bytes: us
     Ok(body)
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[allow(dead_code)]
 async fn serve<S>(pipe: S, app_for: Arc<dyn Fn(&str) -> Option<AppId> + Send + Sync>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,

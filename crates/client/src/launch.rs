@@ -587,7 +587,7 @@ fn command(app: &OwnedApp, install_dir: &Path, extra_args: &str, connect: &[Stri
 }
 
 fn normalize(p: &str) -> String {
-    if cfg!(windows) { p.replace('/', "\\") } else { p.replace('\\', "/") }
+    p.replace('\\', "/")
 }
 
 /// Minimal shell-style split that respects double quotes.
@@ -1491,10 +1491,6 @@ mod tests {
 
     #[test]
     fn reads_pe_bitness() {
-        if cfg!(windows) {
-            let exe = std::env::current_exe().unwrap();
-            assert_eq!(pe_is_64bit(&exe), Some(cfg!(target_pointer_width = "64")));
-        }
         // A minimal PE header: "MZ", the PE offset at 60, then "PE\0\0" and the machine.
         let dir = std::env::temp_dir().join(format!("sir-pe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -17,8 +17,7 @@ about native Linux support and performance: [docs/plan-linux.md](docs/plan-linux
 | `make layout` | Look for overlapping text on every page |
 | `make measure` | Memory and idle CPU, small and large library |
 
-`make` lists the rest. Without it, use `cargo +stable …`: `rust-toolchain.toml`
-names the Windows toolchain.
+`make` lists the rest.
 
 ## Pull requests
 
@@ -43,15 +42,15 @@ names the Windows toolchain.
   [docs/steam-boundary.md](docs/steam-boundary.md).
 - Never add anything that touches games' anti-cheat. Games with VAC, EAC or
   BattlEye always run through the official Steam client.
-- **What depends on the system goes in `crates/plat`**, behind the same
-  functions for all of them (`linux.rs`, `win.rs`, `mac.rs`). The rest of the
-  code doesn't ask where it runs. Windows and macOS aren't checked by CI for
-  now, so say in the PR if you couldn't try them.
+- **What depends on the system goes in `crates/plat`**, behind functions that
+  name no system. Only Linux has its file there today (`linux.rs`), but write
+  everything as if another one were next: the rest of the code doesn't ask
+  where it runs.
 - **Every button answers.** If something can't be done, hide it or say why. A
   new `Command` also gets its answer in the demo
   (`apps/desktop/src/demo/account.rs`).
 - Every user-visible string goes through `t!("…")`, with a line in each file of
-  `crates/i18n/locales`. `cargo +stable test -p i18n` lists the missing ones.
+  `crates/i18n/locales`. `cargo test -p i18n` lists the missing ones.
 - The look comes from the theme. Pages use theme tokens and the shared
   controls in `crates/ui`, never their own colors, sizes or fonts, so every
   theme (and Classic) keeps working. The rules and the screen-by-screen map
@@ -66,13 +65,10 @@ side, and add a `Lang` variant in `crates/i18n/src/lib.rs`.
 
 ## Releases (maintainers)
 
-Merging PRs doesn't publish anything by itself. A bot keeps an open
-"chore(master): release X.Y.Z" PR with the version bump and changelog, and
-merging it publishes the release. There are no Linux packages in it yet.
-
-Windows and macOS CI is off while the work is on Linux. The repository variable
-`CI_WINDOWS_MAC` set to `true` turns it back on, along with the test builds of
-`master`.
+Merging PRs doesn't publish anything by itself. **Actions > Release Please >
+Run workflow** opens a "chore(master): release X.Y.Z" PR with the version bump
+and the changelog; merging it and running the workflow again publishes the
+release. There are no Linux packages in it yet.
 
 ## License
 

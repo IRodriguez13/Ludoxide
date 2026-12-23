@@ -151,7 +151,6 @@ fn random_hex() -> String {
     out
 }
 
-#[cfg(not(windows))]
 fn create_private_socket_path() -> String {
     use std::os::unix::fs::DirBuilderExt;
     for _ in 0..8 {
@@ -167,24 +166,14 @@ impl Server {
     /// Start listening. Must run inside the tokio runtime.
     pub fn start() -> (Server, mpsc::UnboundedReceiver<Call>) {
         // A named pipe on Windows; a socket inside an exclusive 0700 dir elsewhere (macOS, Linux).
-        #[cfg(windows)]
-        let name = format!(r"\\.\pipe\ludoxide-{}-{}", std::process::id(), &random_hex()[..12]);
-        #[cfg(not(windows))]
         let name = create_private_socket_path();
         let tokens: Tokens = Arc::default();
         let (tx, rx) = mpsc::unbounded_channel();
         let tx_tcp = tx.clone();
         // Also the in-game overlay's pipe, which checks the same launch tokens.
-        #[cfg(windows)]
-        let task = {
-            let t = tokens.clone();
-            let overlay = crate::ingame::accept(name.clone(), move |token| t.lock().unwrap().get(token).map(|s| s.app_id));
-            let games = accept(name.clone(), tokens.clone(), tx);
-            Some(tokio::spawn(async move { tokio::join!(games, overlay) }).abort_handle())
-        };
         #[cfg(unix)]
         let task = Some(tokio::spawn(accept(name.clone(), tokens.clone(), tx)).abort_handle());
-        #[cfg(not(any(windows, unix)))]
+        #[cfg(not(unix))]
         let task = {
             drop(tx);
             None
@@ -257,27 +246,6 @@ impl Pusher {
         if let Some(slot) = self.tokens.lock().unwrap().get_mut(&self.token) {
             slot.push(event);
         }
-    }
-}
-
-#[cfg(windows)]
-async fn accept(name: String, tokens: Tokens, tx: mpsc::UnboundedSender<Call>) {
-    use tokio::net::windows::named_pipe::ServerOptions;
-    let mut first = true;
-    loop {
-        let server = match ServerOptions::new().first_pipe_instance(first).reject_remote_clients(true).create(&name) {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!("steamclient pipe {name}: {e}");
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                continue;
-            }
-        };
-        first = false;
-        if server.connect().await.is_err() {
-            continue;
-        }
-        tokio::spawn(serve_one(server, tokens.clone(), tx.clone()));
     }
 }
 

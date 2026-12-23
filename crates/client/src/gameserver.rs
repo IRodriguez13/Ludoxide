@@ -89,7 +89,7 @@ fn listing(i: &GsInfo) -> CMsgGameServerData {
         password: Some(i.password),
         secure: Some(false),
         dedicated: Some(i.dedicated),
-        os: Some(if cfg!(windows) { "w" } else if cfg!(target_os = "macos") { "m" } else { "l" }.to_string()),
+        os: Some(model::THIS_OS[..1].to_string()),
         game_data: text(&i.game_data),
         game_type: text(&i.tags),
         map: text(&i.map),

@@ -1,13 +1,6 @@
 //! Microphones and speakers. Everything here is 48 kHz, one channel, in
 //! 20 ms frames; the system converts to and from what the device uses.
 
-#[cfg(target_vendor = "apple")]
-#[path = "macos.rs"]
-mod platform;
-#[cfg(windows)]
-#[path = "windows.rs"]
-mod platform;
-#[cfg(not(any(windows, target_vendor = "apple")))]
 #[path = "none.rs"]
 mod platform;
 

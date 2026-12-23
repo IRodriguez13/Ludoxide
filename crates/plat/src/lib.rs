@@ -1,21 +1,34 @@
 //! What differs between operating systems, behind one interface. The rest of
 //! the code calls `plat::…` and never asks where it's running.
 //!
-//! Each system's file (`linux.rs`, `win.rs`, `mac.rs`) has the same items
-//! with the same signatures; the build picks one. Something a system can't do
+//! A system is one file (today only `linux.rs`) with the items this one names,
+//! with the same signatures; the build picks it. To add another, write its
+//! file, name it below and let the compiler list what's missing (`video` and
+//! `voice` pick theirs the same way). Something a system can't do
 //! must say so to its caller (an `Option`, an `Err`, a constant), never
 //! pretend it worked.
 
+use raw_window_handle::RawWindowHandle;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
-#[cfg_attr(target_os = "macos", path = "mac.rs")]
-#[cfg_attr(windows, path = "win.rs")]
 mod imp;
 #[cfg(unix)]
 mod unix;
+
+#[cfg(not(target_os = "linux"))]
+compile_error!("Ludoxide runs on Linux for now: another system needs its own file in crates/plat/src (see lib.rs)");
+
+/// This system as Steam names it in `oslist` ("windows", "macos", "linux").
+pub const OS: &str = imp::OS;
+
+/// Can a file or folder be called `name` here? (Separators and `..` are the
+/// caller's to refuse: no system takes them.)
+pub fn name_fits(name: &str) -> bool {
+    imp::name_fits(name)
+}
 
 /// Height of the button-free strip above the main window's bar, there to grab
 /// the window by; 0 where the system's design doesn't need one.
@@ -90,11 +103,9 @@ pub fn next_window() {
     imp::next_window()
 }
 
-/// Show a download's progress (percent) on an X11 window's place in the
-/// taskbar, or take it away. Windows' and macOS' are still in the app
-/// (`taskbar.rs`).
-#[cfg(target_os = "linux")]
-pub fn window_progress(window: u32, percent: Option<u8>) {
+/// Show a download's progress (percent) on the window's place in the taskbar,
+/// or take it away. Nothing happens where the desktop has no such thing.
+pub fn window_progress(window: RawWindowHandle, percent: Option<u8>) {
     imp::window_progress(window, percent)
 }
 
@@ -157,6 +168,11 @@ pub fn reveal(path: &Path) -> bool {
 /// it's alive.
 pub fn process(pid: u32) -> Option<String> {
     if pid == 0 { None } else { imp::process(pid) }
+}
+
+/// This process's memory, in bytes: its own, and with what it shares.
+pub fn own_memory() -> Option<(u64, u64)> {
+    imp::own_memory()
 }
 
 /// Processes whose program lies inside `dir`.

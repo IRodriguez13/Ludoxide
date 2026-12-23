@@ -54,14 +54,6 @@ static REPEAT_LEVEL: AtomicU8 = AtomicU8::new(1);
 static STICK_LEVEL: AtomicU8 = AtomicU8::new(1);
 /// Our window is in front, so presses count.
 static FRONT: AtomicBool = AtomicBool::new(true);
-/// Temporarily stop touching controllers (e.g. during firmware flashing).
-static PAUSED: AtomicBool = AtomicBool::new(false);
-
-/// Pause or resume background controller polling.
-pub fn set_paused(paused: bool) {
-    PAUSED.store(paused, Ordering::Relaxed);
-}
-
 /// Apply the controller settings.
 pub fn tune(swap_ab: bool, repeat: u8, stick: u8, front: bool) {
     FRONT.store(front, Ordering::Relaxed);
@@ -110,293 +102,11 @@ fn button_press(b: gilrs::Button, swap: bool) -> Option<Press> {
     })
 }
 
-/// On Windows the gamepad library reads every pad 125 times a second, even
-/// with none plugged in, which was nearly all of the app's CPU use while
-/// idle. So it only runs while a controller is connected: Windows says when
-/// one is plugged in, and Guide then opens Big Picture as before.
+/// Read the pads until the app is gone.
 fn read_pads(tx: mpsc::Sender<PadEvent>, ctx: egui::Context) {
-    #[cfg(windows)]
-    let (wake_tx, wake_rx) = mpsc::channel::<()>();
-    #[cfg(windows)]
-    let _watch = plugged::on_added(move || {
-        let _ = wake_tx.send(());
-    });
-    #[cfg(windows)]
-    let mut announced = None;
-    loop {
-        #[cfg(windows)]
-        if PAUSED.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(200));
-            continue;
-        }
-        #[cfg(windows)]
-        if plugged::count() == 0 {
-            // Check for Valve Steam Controller (2026) / Proteus wireless dongle (#248).
-            if let Some((path, model)) = sonypad::triton::connected().next()
-                && let Ok(pad) = sonypad::triton::Pad::open(&path, model)
-            {
-                announced = None;
-                if !read_triton(pad, &tx, &ctx) {
-                    return;
-                }
-                continue;
-            }
-            // Windows has no controller for us, but a PlayStation one may be
-            // there all the same.
-            if let Some(pad) = sonypad::connected().find_map(|(path, model)| sonypad::Pad::open(&path, model).ok()) {
-                announced = None;
-                if !read_playstation(pad, &tx, &ctx) {
-                    return;
-                }
-                continue;
-            }
-            if announced != Some(0) {
-                announced = Some(0);
-                if tx.send(PadEvent::Connected(0)).is_err() {
-                    return;
-                }
-                ctx.request_repaint();
-            }
-            // Sleep until one is plugged in (and look again now and then).
-            let _ = wake_rx.recv_timeout(Duration::from_secs(5));
-            while wake_rx.try_recv().is_ok() {}
-            continue;
-        }
-        #[cfg(windows)]
-        {
-            announced = None;
-        }
-        let gilrs = match gilrs::Gilrs::new() {
-            Ok(g) => g,
-            Err(gilrs::Error::NotImplemented(g)) => g,
-            Err(e) => {
-                tracing::warn!("controllers unavailable: {e}");
-                return;
-            }
-        };
-        if !read_connected(gilrs, &tx, &ctx) {
-            return;
-        }
-    }
-}
-
-/// Windows' own list of game controllers, for the cheap "is one plugged in?".
-#[cfg(windows)]
-mod plugged {
-    use windows::Foundation::EventHandler;
-    use windows::Gaming::Input::RawGameController;
-
-    pub fn count() -> u32 {
-        RawGameController::RawGameControllers().and_then(|list| list.Size()).unwrap_or(0)
-    }
-
-    /// Calls `wake` whenever a controller is plugged in, for as long as the
-    /// returned value is kept.
-    pub fn on_added(wake: impl Fn() + Send + Sync + 'static) -> Option<Watch> {
-        let handler = EventHandler::<RawGameController>::new(move |_, _| {
-            wake();
-            Ok(())
-        });
-        RawGameController::RawGameControllerAdded(&handler).ok().map(Watch)
-    }
-
-    pub struct Watch(i64);
-
-    impl Drop for Watch {
-        fn drop(&mut self) {
-            let _ = RawGameController::RemoveRawGameControllerAdded(self.0);
-        }
-    }
-}
-
-/// Read a PlayStation controller's own reports until the app is gone (`false`)
-/// or it's unplugged, or Windows has a controller for us after all (`true`).
-/// Windows.Gaming.Input lists none at all on some PCs where other programs
-/// see them fine.
-#[cfg(windows)]
-fn read_playstation(mut pad: sonypad::Pad, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
-    let send = |e: PadEvent| {
-        let ok = tx.send(e).is_ok();
-        ctx.request_repaint();
-        ok
-    };
-    tracing::info!("controllers: reading a PlayStation controller directly");
-    if !send(PadEvent::Connected(1)) {
-        return false;
-    }
-    let mut held = Held::default();
-    // What was held when we started isn't a press.
-    let mut before: Option<Vec<gilrs::Button>> = None;
-    let mut looked = Instant::now();
-    loop {
-        // It reports up to 1000 times a second: look 125 times like the
-        // library does. While a game is in front presses are for the game, so
-        // only keep up with what's held, without waking the app.
-        let front = FRONT.load(Ordering::Relaxed);
-        std::thread::sleep(Duration::from_millis(if front { 8 } else { 100 }));
-        pad.skip_old();
-        let Ok(state) = pad.read() else { return true };
-        let Some(state) = state else { continue };
-        let now = playstation_buttons(&state);
-        if let Some(before) = before.as_ref().filter(|_| front) {
-            for b in now.iter().filter(|b| !before.contains(b)) {
-                if let Some(p) = button_press(*b, SWAP_AB.load(Ordering::Relaxed))
-                    && !send(PadEvent::Press(p))
-                {
-                    return false;
-                }
-            }
-        }
-        before = Some(now);
-        held.dpad = state.dpad;
-        let axis = |v: u8| (v as f32 - 127.5) / 127.5;
-        held.stick_x(axis(state.sticks[0]));
-        held.stick_y(-axis(state.sticks[1]));
-        if front && !held.fire(&send) {
-            return false;
-        }
-        if looked.elapsed() > Duration::from_secs(1) {
-            looked = Instant::now();
-            if plugged::count() > 0 {
-                return true;
-            }
-        }
-    }
-}
-
-/// The buttons held, under the library's names.
-#[cfg(windows)]
-fn playstation_buttons(state: &sonypad::State) -> Vec<gilrs::Button> {
-    use gilrs::Button;
-    use sonypad::button::*;
-    let all = [(CROSS, Button::South), (CIRCLE, Button::East), (SQUARE, Button::West), (TRIANGLE, Button::North), (L1, Button::LeftTrigger), (R1, Button::RightTrigger), (OPTIONS, Button::Start)];
-    all.iter().filter(|(bit, _)| state.buttons & bit != 0).map(|(_, b)| *b).chain(state.ps.then_some(Button::Mode)).collect()
-}
-
-/// Read a Valve Steam Controller (2026 / Triton) over its vendor HID
-/// interface (#248). Turns lizard mode off while our window is active
-/// (resending every 3s because the controller times it out), and turns it
-/// back on when unfocused or released so the trackpad keeps working as a
-/// mouse on the desktop.
-#[cfg(windows)]
-fn read_triton(mut pad: sonypad::triton::Pad, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
-    use sonypad::triton::{Report, button};
-    let send = |e: PadEvent| {
-        let ok = tx.send(e).is_ok();
-        ctx.request_repaint();
-        ok
-    };
-    tracing::info!("controllers: reading Steam Controller (2026) directly");
-    if !send(PadEvent::Connected(1)) {
-        return false;
-    }
-    let mut held = Held::default();
-    let mut before: Option<Vec<gilrs::Button>> = None;
-    let mut last_lizard_off: Option<Instant> = None;
-    let mut lizard_is_on = true;
-    let mut guide_held = false;
-    let mut guide_chord = false;
-    let mut looked = Instant::now();
-
-    loop {
-        if PAUSED.load(Ordering::Relaxed) {
-            return true;
-        }
-        let front = FRONT.load(Ordering::Relaxed);
-        if front {
-            if lizard_is_on || last_lizard_off.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
-                let _ = pad.set_lizard_mode(false);
-                lizard_is_on = false;
-                last_lizard_off = Some(Instant::now());
-            }
-        } else if !lizard_is_on {
-            let _ = pad.set_lizard_mode(true);
-            lizard_is_on = true;
-            last_lizard_off = None;
-        }
-
-        std::thread::sleep(Duration::from_millis(if front { 8 } else { 100 }));
-        pad.skip_old();
-        let Ok(report) = pad.read() else { return true };
-        let Some(Report::State(state)) = report else { continue };
-
-        let all = [
-            (button::A, gilrs::Button::South),
-            (button::B, gilrs::Button::East),
-            (button::X, gilrs::Button::West),
-            (button::Y, gilrs::Button::North),
-            (button::L, gilrs::Button::LeftTrigger),
-            (button::R, gilrs::Button::RightTrigger),
-            (button::MENU, gilrs::Button::Start),
-            (button::STEAM, gilrs::Button::Mode),
-        ];
-        let now: Vec<gilrs::Button> = all.iter().filter(|(bit, _)| state.buttons & bit != 0).map(|(_, b)| *b).collect();
-        if let Some(before) = before.as_ref().filter(|_| front) {
-            for b in now.iter().filter(|b| !before.contains(b)) {
-                match b {
-                    gilrs::Button::Mode => {
-                        guide_held = true;
-                        guide_chord = false;
-                    }
-                    gilrs::Button::RightTrigger if guide_held => {
-                        guide_chord = true;
-                        plat::right_click();
-                    }
-                    gilrs::Button::Start if guide_held => {
-                        guide_chord = true;
-                        plat::next_window();
-                    }
-                    other => {
-                        if let Some(p) = button_press(*other, SWAP_AB.load(Ordering::Relaxed))
-                            && !send(PadEvent::Press(p))
-                        {
-                            return false;
-                        }
-                    }
-                }
-            }
-            if before.contains(&gilrs::Button::Mode) && !now.contains(&gilrs::Button::Mode) {
-                let fire_guide = guide_held && !guide_chord;
-                guide_held = false;
-                guide_chord = false;
-                if fire_guide && !send(PadEvent::Press(Press::Guide)) {
-                    return false;
-                }
-            }
-        }
-        before = Some(now);
-        held.dpad = state.dpad();
-        let axis = |v: i16| (v as f32 / 32767.0).clamp(-1.0, 1.0);
-        held.stick_x(axis(state.left_stick[0]));
-        held.stick_y(axis(state.left_stick[1]));
-        let right_stick = (axis(state.right_stick[0]), axis(state.right_stick[1]));
-
-        if front {
-            if !held.fire(&send) {
-                return false;
-            }
-            if guide_held {
-                if right_stick.0.abs() > 0.15 || right_stick.1.abs() > 0.15 {
-                    let dx = (right_stick.0 * 14.0).round() as i32;
-                    let dy = (-right_stick.1 * 14.0).round() as i32;
-                    if dx != 0 || dy != 0 {
-                        plat::move_pointer(dx, dy);
-                        guide_chord = true;
-                    }
-                }
-            } else if right_stick.1.abs() > 0.25 {
-                let delta = -right_stick.1 * 28.0;
-                if !send(PadEvent::Scroll(delta)) {
-                    return false;
-                }
-            }
-        }
-        if looked.elapsed() > Duration::from_secs(1) {
-            looked = Instant::now();
-            if plugged::count() > 0 {
-                return true;
-            }
-        }
+    match gilrs::Gilrs::new() {
+        Ok(g) | Err(gilrs::Error::NotImplemented(g)) => read_connected(g, &tx, &ctx),
+        Err(e) => tracing::warn!("controllers unavailable: {e}"),
     }
 }
 
@@ -455,9 +165,7 @@ impl Held {
     }
 }
 
-/// Read pads until the app is gone (`false`) or, on Windows, the last pad is
-/// unplugged (`true`).
-fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) -> bool {
+fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &egui::Context) {
     use gilrs::{Axis, Button, EventType};
     let send = |e: PadEvent| {
         let ok = tx.send(e).is_ok();
@@ -470,7 +178,7 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
     let mut guide_chord = false;
     let mut connected = gilrs.gamepads().count();
     if !send(PadEvent::Connected(connected)) {
-        return false;
+        return;
     }
     loop {
         while let Some(ev) = gilrs.next_event_blocking(Some(Duration::from_millis(16))) {
@@ -549,12 +257,8 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
                     if now != connected {
                         connected = now;
                         if !send(PadEvent::Connected(now)) {
-                            return false;
+                            return;
                         }
-                    }
-                    if cfg!(windows) && now == 0 {
-                        // Back to waiting for Windows to say one is plugged in.
-                        return true;
                     }
                     None
                 }
@@ -562,7 +266,7 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
             };
             if let Some(p) = press {
                 if !send(PadEvent::Press(p)) {
-                    return false;
+                    return;
                 }
             }
         }
@@ -576,11 +280,11 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
             plat::move_pointer(dx, dy);
         } else if !guide_held && ry.abs() > 0.2 && FRONT.load(Ordering::Relaxed) {
             if !send(PadEvent::Scroll(-ry * 26.0)) {
-                return false;
+                return;
             }
         }
         if !held.fire(&send) {
-            return false;
+            return;
         }
     }
 }
@@ -690,17 +394,6 @@ mod tests {
         assert!(held.fire(&send));
         assert_eq!(sent.borrow().len(), 3);
         assert!(!Held { dpad: [true; 4], ..Default::default() }.fire(&|_| false), "nobody listens any more");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn playstation_buttons_mean_what_they_do_in_steam() {
-        use sonypad::{State, button::*};
-        let presses = |buttons, ps| playstation_buttons(&State { sticks: [128; 4], buttons, ps, dpad: [false; 4] }).into_iter().filter_map(|b| button_press(b, false)).collect::<Vec<_>>();
-        assert_eq!(presses(CROSS | CIRCLE, false), [Press::A, Press::B]);
-        assert_eq!(presses(SQUARE | TRIANGLE, false), [Press::X, Press::Y]);
-        assert_eq!(presses(L1 | R1 | OPTIONS, true), [Press::Lb, Press::Rb, Press::Start, Press::Guide]);
-        assert!(presses(0, false).is_empty());
     }
 
     #[test]

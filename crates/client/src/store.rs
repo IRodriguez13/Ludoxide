@@ -56,14 +56,7 @@ fn fallback_config_dir() -> PathBuf {
     {
         PathBuf::from(format!("/tmp/ludoxide-{}", current_uid()))
     }
-    #[cfg(windows)]
-    {
-        std::env::var_os("LOCALAPPDATA")
-            .filter(|v| !v.is_empty())
-            .map(|base| PathBuf::from(base).join("Ludoxide"))
-            .unwrap_or_else(|| std::env::temp_dir().join("Ludoxide"))
-    }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(unix))]
     {
         std::env::temp_dir().join("Ludoxide")
     }

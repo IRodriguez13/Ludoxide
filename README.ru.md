@@ -107,12 +107,12 @@ make release   # оптимизированная сборка: target/release/l
 
 | Команда | Через cargo | Что делает |
 | --- | --- | --- |
-| `make build` | `cargo +stable build --locked --workspace` | Собрать всё (debug) |
-| `make release` | `cargo +stable build --locked --release -p ludoxide` | Собрать приложение с оптимизацией |
-| `make run` | `cargo +stable run --locked -p ludoxide` | Запустить со своим аккаунтом |
-| `make demo` | `cargo +stable run --locked -p ludoxide -- --demo --separate --no-local` | Запустить с демо-данными |
-| `make test` | `cargo +stable test --locked --workspace --no-fail-fast` | Все тесты |
-| `make check` | `cargo +stable check --locked --workspace --all-targets` | Проверить на ошибки без сборки |
+| `make build` | `cargo build --locked --workspace` | Собрать всё (debug) |
+| `make release` | `cargo build --locked --release -p ludoxide` | Собрать приложение с оптимизацией |
+| `make run` | `cargo run --locked -p ludoxide` | Запустить со своим аккаунтом |
+| `make demo` | `cargo run --locked -p ludoxide -- --demo --separate --no-local` | Запустить с демо-данными |
+| `make test` | `cargo test --locked --workspace --no-fail-fast` | Все тесты |
+| `make check` | `cargo check --locked --workspace --all-targets` | Проверить на ошибки без сборки |
 | `make buttons PAGE=store:cart` | — | Нажать всё на странице и показать, что не реагирует |
 | `make measure` | — | Память и CPU в простое, малая и большая библиотека |
 

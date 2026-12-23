@@ -6,8 +6,10 @@ alwaysApply: true
 # One interface, one file per system
 
 - Code outside `crates/plat` doesn't ask which system it runs on. It calls
-  `plat::…`; `linux.rs`, `win.rs` and `mac.rs` have the same items with the
-  same signatures.
+  `plat::…`, and `lib.rs` says what each system must offer. Only Linux does
+  today (`linux.rs`); write everything as if another one were next.
+- Another system is a new file there with the same items and signatures, and
+  one next to `video`'s and `voice`'s. Nothing else should have to change.
 - Don't add new `cfg(windows)`, `cfg(target_os = …)` or `cfg!(…)` elsewhere.
   Existing ones move to `plat` when the code around them is touched.
 - What a system can't do is part of the interface (a constant, an `Option`, an

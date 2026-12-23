@@ -87,7 +87,7 @@ enum Item {
 
 /// `logo` drawn at the size the tray shows it at, so it isn't blurry.
 fn tray_picture(logo: ui::brand::Logo) -> Option<tray_icon::Icon> {
-    let size = crate::window_icon::tray_size();
+    let size = 32;
     tray_icon::Icon::from_rgba(logo.rgba(size), size, size).ok()
 }
 

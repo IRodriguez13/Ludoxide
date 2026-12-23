@@ -84,18 +84,11 @@ pub fn show(ui: &mut Ui, t: &Theme, rect: Rect, p: &mut Player, poster: &str, ti
             tracing::debug!("video: full screen");
             p.ui.fs_logged = true;
         }
-        // Like a web player's full screen: a borderless window covering the
-        // whole monitor the app is on (taskbar included).
-        let ppp = ctx.pixels_per_point();
-        let area = main.and_then(|r| monitor_at(r.center(), ppp)).or(main);
+        // Like a web player's full screen: a borderless window over the
+        // main one.
         let mut builder = egui::ViewportBuilder::default().with_title(title).with_decorations(false).with_resizable(false).with_taskbar(false);
-        if let Some(r) = area {
+        if let Some(r) = main {
             builder = builder.with_position(r.min).with_inner_size(r.size());
-        }
-        // Use OS fullscreen on both macOS and Windows so high-DPI / 4K displays
-        // cover the entire monitor without leaving the main window visible (#258).
-        if cfg!(target_os = "macos") || cfg!(windows) {
-            builder = builder.with_fullscreen(true);
         }
         // The full-screen window is painted during the main window's pass:
         // keep both going (the player paces itself at the video's frame rate).
@@ -122,27 +115,6 @@ pub fn show(ui: &mut Ui, t: &Theme, rect: Rect, p: &mut Player, poster: &str, ti
         return shown;
     }
     draw(ui, t, rect, p, poster, false)
-}
-
-/// The bounds of the monitor showing `p` (in points), from Windows.
-#[cfg(windows)]
-fn monitor_at(p: Pos2, ppp: f32) -> Option<Rect> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
-    unsafe {
-        let m = MonitorFromPoint(POINT { x: (p.x * ppp) as i32, y: (p.y * ppp) as i32 }, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(m, &mut info).as_bool() {
-            return None;
-        }
-        let r = info.rcMonitor;
-        Some(Rect::from_min_max(pos2(r.left as f32, r.top as f32) / ppp, pos2(r.right as f32, r.bottom as f32) / ppp))
-    }
-}
-
-#[cfg(not(windows))]
-fn monitor_at(_: Pos2, _: f32) -> Option<Rect> {
-    None
 }
 
 fn draw(ui: &mut Ui, t: &Theme, rect: Rect, p: &mut Player, poster: &str, fullscreen: bool) -> Shown {

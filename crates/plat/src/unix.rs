@@ -1,4 +1,4 @@
-//! What Linux and macOS share: processes, looked up with `ps`, and no registry.
+//! What Unix systems share: processes, looked up with `ps`, and no registry.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -6,7 +6,7 @@ use std::process::Command;
 pub const HAS_REGISTRY: bool = false;
 pub const LIBRARIES_ON_PATH: bool = false;
 pub const LAUNCHERS_LEAVE_GAMES: bool = false;
-/// macOS and Linux games are 64-bit (Apple dropped 32-bit programs).
+/// Steam's own games for them are 64-bit.
 pub const GAMES_MAY_BE_32_BIT: bool = false;
 
 pub fn registry_string(_: &str, _: &str) -> Option<String> {

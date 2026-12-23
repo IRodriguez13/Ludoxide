@@ -14,24 +14,6 @@ fn main() {
     let Some(out) = std::env::var_os("OUT_DIR") else { return };
     let Some(profile_dir) = Path::new(&out).ancestors().nth(3) else { return };
     trim(&profile_dir.join("incremental"));
-    icon();
-}
-
-/// The app icon and version info in the .exe (Explorer, taskbar, Apps & features).
-fn icon() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
-    println!("cargo:rerun-if-changed=../../assets/icon.ico");
-    let mut res = winresource::WindowsResource::new();
-    res.set_icon("../../assets/icon.ico")
-        .set("ProductName", "Ludoxide")
-        .set("FileDescription", "Ludoxide")
-        .set("CompanyName", "Ludoxide")
-        .set("LegalCopyright", "GPL-2.0-or-later AND MIT. Not affiliated with Valve.");
-    if let Err(e) = res.compile() {
-        println!("cargo:warning=icon not embedded: {e}");
-    }
 }
 
 fn trim(dir: &Path) {

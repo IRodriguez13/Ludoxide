@@ -134,62 +134,7 @@ fn part_path(p: &Path) -> PathBuf {
 }
 
 fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_windows_reserved(seg: &str) -> bool {
-    let stem = seg.split('.').next().unwrap_or("");
-    let upper = stem.to_ascii_uppercase();
-    if matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "CONIN$"
-            | "CONOUT$"
-            | "COM0"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT0"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    ) {
-        return true;
-    }
-    if stem.len() > 3
-        && stem.is_char_boundary(3)
-        && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT"))
-        && matches!(&stem[3..], "\u{00b9}" | "\u{00b2}" | "\u{00b3}")
-    {
-        return true;
-    }
-    false
+    meta.file_type().is_symlink()
 }
 
 fn is_valid_segment(seg: &str) -> bool {
@@ -199,9 +144,7 @@ fn is_valid_segment(seg: &str) -> bool {
     if seg.contains(['/', '\\', '\0']) || seg.chars().any(|c| (c as u32) < 0x20) {
         return false;
     }
-    // Names only Windows can't hold (a trailing dot or space, a drive colon,
-    // CON/NUL/COM1...): fine for Mac and Linux depots, which do ship them.
-    if cfg!(windows) && (seg.ends_with('.') || seg.ends_with(' ') || seg.contains(':') || is_windows_reserved(seg)) {
+    if !plat::name_fits(seg) {
         return false;
     }
     let lower = seg.to_ascii_lowercase();
@@ -688,8 +631,6 @@ struct LowPriority;
 
 impl LowPriority {
     fn begin() -> LowPriority {
-        #[cfg(windows)]
-        set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL);
         LowPriority
     }
 }
@@ -697,16 +638,7 @@ impl LowPriority {
 impl Drop for LowPriority {
     /// The runtime uses its threads again for other work.
     fn drop(&mut self) {
-        #[cfg(windows)]
-        set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL);
     }
-}
-
-#[cfg(windows)]
-fn set_thread_priority(priority: i32) {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
-    // SAFETY: the handle is this thread's own pseudo handle.
-    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
 }
 
 /// Run `work` (decrypting, unpacking, checking a chunk) on a thread of its
@@ -813,8 +745,6 @@ fn write_at(path: &Path, offset: u64, data: &[u8]) -> Result<()> {
     // Straight to the disk: what Windows would keep in memory has to be
     // flushed for the resume record, and every write to that file waits for
     // the flush (over a second each time, in a big file).
-    #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, windows_sys::Win32::Storage::FileSystem::FILE_FLAG_WRITE_THROUGH);
     let mut f = options.open(path)?;
     f.seek(SeekFrom::Start(offset))?;
     f.write_all(data)?;
@@ -1086,7 +1016,7 @@ mod security_tests {
         fs::create_dir_all(&dir).unwrap();
         let cdn = Arc::new(Cdn::new(vec![]));
 
-        let mut bad_names = vec![
+        let bad_names = vec![
             "../escaped.txt",
             "sub/../../escaped.txt",
             r"..\escaped.txt",
@@ -1101,9 +1031,6 @@ mod security_tests {
             ".sirresume.tmp",
         ];
         // Only Windows can't hold these (Mac and Linux depots ship them).
-        if cfg!(windows) {
-            bad_names.extend([r"C:\evil.dll", "C:evil.dll", "CON", "sub/NUL.txt", "com1.bin", "trailing.", "trailing "]);
-        }
         for bad in bad_names {
             let m = Manifest { depot: 1, gid: 1, files: vec![empty_file(bad)], ..Default::default() };
             let job = DepotJob { depot: 1, manifest: m, key: vec![0; 32], old: None };
@@ -1180,17 +1107,6 @@ mod failure_tests {
     #[test]
     fn unpacking_leaves_part_of_the_processor_free() {
         assert_eq!([1, 2, 4, 8, 16, 32].map(unpack_threads), [1, 1, 3, 6, 12, 12]);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn unpacking_yields_to_other_programs() {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
-        let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
-        let low = LowPriority::begin();
-        assert_eq!(priority(), THREAD_PRIORITY_BELOW_NORMAL);
-        drop(low);
-        assert_eq!(priority(), THREAD_PRIORITY_NORMAL);
     }
 
     #[tokio::test]

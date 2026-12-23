@@ -406,7 +406,7 @@ fn library_tab(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32) -> f32
     for (i, (value, label)) in chips.iter().enumerate() {
         let id = Id::unique(("bp-filter", i));
         let on = current == *value;
-        let icon = (*value == 1).then_some(if cfg!(target_os = "macos") { icons::APPLE } else if cfg!(windows) { icons::WINDOWS } else { icons::LINUX });
+        let icon = (*value == 1).then_some(icons::LINUX);
         let (r, hit) = button(bp, ui, f, id, pos2(x, y), 0.0, icon, label, if on { Kind::Primary } else { Kind::Secondary }, None);
         if hit.activated {
             bp.installed_only = Some(*value == 0);

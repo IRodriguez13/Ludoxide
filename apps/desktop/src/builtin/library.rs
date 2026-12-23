@@ -1747,13 +1747,13 @@ impl Library {
         ctx.send(Command::Launch { app_id: id, install_dir, args });
     }
 
-    /// Launch options matching this OS (including Windows ones on macOS Steam Play).
+    /// Launch options matching this OS.
     pub(crate) fn launch_options(owned: &model::OwnedApp) -> Vec<(usize, String)> {
         owned
             .launch
             .iter()
             .enumerate()
-            .filter(|(_, l)| !l.executable.is_empty() && (l.runs_on_this_os() || (cfg!(target_os = "macos") && l.runs_on("windows"))))
+            .filter(|(_, l)| !l.executable.is_empty() && l.runs_on_this_os())
             .map(|(i, l)| {
                 let label = if !l.description.trim().is_empty() {
                     l.description.trim().to_string()

@@ -7,8 +7,9 @@ cumple su criterio, no antes.
 ## Principios
 
 - **Una interfaz, un fichero por sistema.** El resto del código llama a
-  `plat::…` y no pregunta dónde corre. Lo propio de cada sistema va en
-  `crates/plat/src/linux.rs`, `win.rs` y `mac.rs`.
+  `plat::…` y no pregunta dónde corre. Hoy solo Linux tiene el suyo
+  (`crates/plat/src/linux.rs`); el código de Windows y macOS se quitó, pero todo
+  se escribe como si fuera a llegar otro.
 - **Todo control hace lo que promete.** Si un sistema no puede, el control se
   oculta o explica por qué. Nada de funciones vacías.
 - **Las mejoras se miden**, antes y después.
@@ -46,17 +47,15 @@ Controles con problemas en Linux, encontrados leyendo el código:
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
 | Ratón con mando, clic derecho y Alt+Tab en Big Picture | **Hecho en X11** (XTest), probado sin mando real | En Wayland solo llega a las ventanas de XWayland: `uinput` o portal |
 | Overlay sobre el juego | No sabe qué ventana está delante | EWMH en X11; en Wayland, según el compositor |
-| Buscar actualizaciones | Espera un instalador de Windows | Fase 6 |
+| Buscar actualizaciones | **Hecho**: avisa y abre la página de la versión | Con los paquetes de la fase 6, probarlo con una versión publicada |
 | Progreso en la barra de tareas | **Hecho en X11** para el panel de Cinnamon | API LauncherEntry por D-Bus, para KDE y otros |
 
 Además:
 
 1. Recorrer en la aplicación todas las pantallas y anotar cada control: funciona,
    falla o no aplica. La tabla anterior es solo lo que se ve leyendo el código.
-2. Mover a `plat` los `cfg` de `apps/desktop` y `crates/client`, empezando por
-   `launch.rs`, `updater.rs`, `links.rs` y `overlay.rs`.
-3. Que `rust-toolchain.toml` deje de fijar la herramienta de Windows, y corregir
-   `rust-version`, que declara 1.85 pero las dependencias piden 1.92.
+2. Quitar lo que quedó de Windows y macOS en el lanzamiento: el `steamclient`
+   propio, su comunicación con los juegos y Wine. En Linux no se usa.
 
 **Listo cuando:** ningún control visible falla en silencio y la CI de Linux pasa.
 

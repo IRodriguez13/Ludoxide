@@ -60,16 +60,6 @@ const POPUP_SIZE: [f32; 2] = [440.0, 170.0];
 /// The primary screen's size in egui points. It's asked for directly because
 /// the main window may be hidden while a game starts.
 fn screen_points(ctx: &egui::Context) -> Option<egui::Vec2> {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-        let (w, h, dpi) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetDpiForSystem()) };
-        if w > 0 && h > 0 && dpi > 0 {
-            let pixels_per_point = dpi as f32 / 96.0 * ctx.zoom_factor();
-            return Some(vec2(w as f32, h as f32) / pixels_per_point);
-        }
-    }
     ctx.input(|i| i.viewport().monitor_size)
 }
 

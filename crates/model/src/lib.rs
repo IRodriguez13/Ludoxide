@@ -2737,13 +2737,7 @@ pub mod art {
 
 /// This computer's system, as Steam names it in `oslist` ("windows",
 /// "macos", "linux").
-pub const THIS_OS: &str = if cfg!(windows) {
-    "windows"
-} else if cfg!(target_os = "macos") {
-    "macos"
-} else {
-    "linux"
-};
+pub const THIS_OS: &str = plat::OS;
 
 /// Does a Steam `oslist` ("windows,macos"; empty = every system) include `os`?
 pub fn os_matches(os_list: &str, os: &str) -> bool {

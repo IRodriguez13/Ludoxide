@@ -213,7 +213,7 @@ pub fn scripts(library: &Path, app_id: AppId) -> Vec<(PathBuf, PathBuf)> {
 /// Steps of a game's install scripts not done on this PC yet. Empty off
 /// Windows (Steam doesn't run install scripts there either).
 pub fn pending(library: &Path, app_id: AppId, steam_path: Option<PathBuf>) -> Vec<Step> {
-    if !cfg!(windows) {
+    if !plat::HAS_REGISTRY {
         return Vec::new();
     }
     // The game's language picks per-language registry values (Steam's default: english).
@@ -374,14 +374,6 @@ fn run_process(exe: &str, args: &str) -> Result<i32, String> {
     } else {
         std::process::Command::new(exe)
     };
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if !args.is_empty() {
-            cmd.raw_arg(args);
-        }
-    }
-    #[cfg(not(windows))]
     if !args.is_empty() {
         cmd.args(args.split_whitespace());
     }
@@ -392,136 +384,10 @@ fn run_process(exe: &str, args: &str) -> Result<i32, String> {
     Ok(status.code().unwrap_or(-1))
 }
 
-/// Run steps in an elevated copy of this program and wait. Returns the
-/// steps that failed (id, message).
-#[cfg(windows)]
-fn elevated(steps: &[Step], progress: &dyn Fn(usize, &str)) -> Result<Vec<(String, String)>, String> {
-    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-    let dir = std::env::temp_dir().join(format!("Ludoxide-setup-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join("steps.json");
-    std::fs::write(&file, serde_json::to_string(steps).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (verb, file_w, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&format!("--install-script-steps \"{}\"", file.display())));
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = file_w.as_ptr();
-    info.lpParameters = params.as_ptr();
-    info.nShow = 0; // hidden
-    if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess.is_null() {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err("Administrator permission wasn't given".into());
-    }
-    let mut shown = usize::MAX;
-    loop {
-        let r = unsafe { WaitForSingleObject(info.hProcess, 300) };
-        if let Some(i) = std::fs::read_to_string(file.with_extension("progress")).ok().and_then(|t| t.trim().parse::<usize>().ok()) {
-            if i != shown {
-                shown = i;
-                progress(i, steps.get(i).map(|s| s.label.as_str()).unwrap_or_default());
-            }
-        }
-        if r != WAIT_TIMEOUT {
-            break;
-        }
-    }
-    let mut code = 0u32;
-    unsafe {
-        GetExitCodeProcess(info.hProcess, &mut code);
-        CloseHandle(info.hProcess);
-    }
-    let failed = std::fs::read_to_string(file.with_extension("result")).ok().and_then(|t| serde_json::from_str(&t).ok());
-    let _ = std::fs::remove_dir_all(&dir);
-    match failed {
-        Some(f) => Ok(f),
-        None => Err(format!("first-time setup stopped (code {code})")),
-    }
-}
-
-#[cfg(not(windows))]
 fn elevated(_steps: &[Step], _progress: &dyn Fn(usize, &str)) -> Result<Vec<(String, String)>, String> {
     Err("install scripts only run on Windows".into())
 }
 
-/// The registry, in the 32-bit view Steam (a 32-bit program) uses, so we
-/// read and write the same `HasRunKey` values it does.
-#[cfg(windows)]
-mod reg {
-    use super::RegValue;
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::*;
-
-    fn split(key: &str) -> Option<(HKEY, Vec<u16>)> {
-        let (hive, rest) = key.split_once('\\').unwrap_or((key, ""));
-        let root = match hive.to_ascii_uppercase().as_str() {
-            "HKEY_LOCAL_MACHINE" | "HKLM" => HKEY_LOCAL_MACHINE,
-            "HKEY_CURRENT_USER" | "HKCU" => HKEY_CURRENT_USER,
-            "HKEY_CLASSES_ROOT" | "HKCR" => HKEY_CLASSES_ROOT,
-            "HKEY_USERS" | "HKU" => HKEY_USERS,
-            _ => return None,
-        };
-        Some((root, rest.encode_utf16().chain(std::iter::once(0)).collect()))
-    }
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    fn query(key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
-        let (root, sub) = split(key)?;
-        let mut h: HKEY = std::ptr::null_mut();
-        if unsafe { RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ | KEY_WOW64_32KEY, &mut h) } != ERROR_SUCCESS {
-            return None;
-        }
-        let name = wide(name);
-        let (mut kind, mut len) = (0u32, 0u32);
-        let ok = unsafe { RegQueryValueExW(h, name.as_ptr(), std::ptr::null(), &mut kind, std::ptr::null_mut(), &mut len) } == ERROR_SUCCESS;
-        let mut buf = vec![0u8; len as usize];
-        let ok = ok && unsafe { RegQueryValueExW(h, name.as_ptr(), std::ptr::null(), &mut kind, buf.as_mut_ptr(), &mut len) } == ERROR_SUCCESS;
-        unsafe { RegCloseKey(h) };
-        ok.then_some((kind, buf))
-    }
-
-    pub fn dword(key: &str, name: &str) -> Option<u32> {
-        let (kind, buf) = query(key, name)?;
-        (kind == REG_DWORD && buf.len() >= 4).then(|| u32::from_le_bytes(buf[..4].try_into().unwrap()))
-    }
-
-    pub fn string(key: &str, name: &str) -> Option<String> {
-        let (kind, buf) = query(key, name)?;
-        if kind != REG_SZ && kind != REG_EXPAND_SZ {
-            return None;
-        }
-        let units: Vec<u16> = buf.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        Some(String::from_utf16_lossy(&units).trim_end_matches('\0').to_string())
-    }
-
-    pub fn set(key: &str, name: &str, value: &RegValue) -> Result<(), String> {
-        let (root, sub) = split(key).ok_or_else(|| format!("unknown registry key {key}"))?;
-        let mut h: HKEY = std::ptr::null_mut();
-        let r = unsafe { RegCreateKeyExW(root, sub.as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE | KEY_WOW64_32KEY, std::ptr::null(), &mut h, std::ptr::null_mut()) };
-        if r != ERROR_SUCCESS {
-            return Err(format!("couldn't open {key} (error {r})"));
-        }
-        let name = wide(name);
-        let r = match value {
-            RegValue::Dword(v) => unsafe { RegSetValueExW(h, name.as_ptr(), 0, REG_DWORD, v.to_le_bytes().as_ptr(), 4) },
-            RegValue::Str(s) => {
-                let data = wide(s);
-                unsafe { RegSetValueExW(h, name.as_ptr(), 0, REG_SZ, data.as_ptr() as *const u8, (data.len() * 2) as u32) }
-            }
-        };
-        unsafe { RegCloseKey(h) };
-        if r == ERROR_SUCCESS { Ok(()) } else { Err(format!("couldn't write {key} (error {r})")) }
-    }
-}
-
-#[cfg(not(windows))]
 mod reg {
     use super::RegValue;
     pub fn dword(_: &str, _: &str) -> Option<u32> {
@@ -641,32 +507,4 @@ mod tests {
         assert!(found[1].1.ends_with("Steamworks Shared"));
     }
 
-    /// Runs a harmless script for real: a per-user registry value and a
-    /// per-user installer (cmd) with a per-user has-run key. Windows only.
-    #[cfg(windows)]
-    #[test]
-    fn runs_a_script_and_skips_it_after() {
-        let lib = std::env::temp_dir().join(format!("sir-is-run-{}", std::process::id()));
-        let apps = lib.join("steamapps");
-        let game = apps.join("common").join("Game");
-        std::fs::create_dir_all(&game).unwrap();
-        let key = format!(r"HKEY_CURRENT_USER\Software\LudoxideTest{}", std::process::id());
-        // In the file every backslash is written twice, like Steam's.
-        let k = key.replace('\\', r"\\");
-        let script = format!(
-            r#""InstallScript" {{ "Registry" {{ "{k}" {{ "string" {{ "Path" "%INSTALLDIR%" }} }} }} "Run Process" {{ "hello" {{ "process 1" "%WinDir%\\System32\\cmd.exe" "command 1" "/c exit 0" "HasRunKey" "{k}\\Ran" "AsCurrentUser" "1" }} }} }}"#
-        );
-        std::fs::write(game.join("installscript.vdf"), script).unwrap();
-        std::fs::write(apps.join("appmanifest_10.acf"), "\"AppState\" { \"appid\" \"10\" \"installdir\" \"Game\" \"InstallScripts\" { \"11\" \"installscript.vdf\" } }").unwrap();
-        let steps = pending(&lib, 10, None);
-        assert_eq!(steps.len(), 2, "{steps:?}");
-        assert!(steps.iter().all(|s| !s.needs_admin()));
-        run(&steps, &|_, _| {}).unwrap();
-        assert_eq!(reg::string(&key, "Path").as_deref(), Some(game.to_string_lossy().trim_end_matches(['\\', '/'])));
-        assert_eq!(reg::dword(&format!(r"{key}\Ran"), "hello"), Some(1));
-        // Done: nothing left to run.
-        assert!(pending(&lib, 10, None).is_empty());
-        let _ = std::process::Command::new("reg").args(["delete", &key.replace("HKEY_CURRENT_USER", "HKCU"), "/f", "/reg:32"]).output();
-        let _ = std::fs::remove_dir_all(&lib);
-    }
 }

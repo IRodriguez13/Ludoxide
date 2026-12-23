@@ -21,7 +21,7 @@ pub fn show(app: &mut SteamApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let lay = t.layout.clone();
 
     egui::Panel::top("topbar")
-        .exact_size(lay.top_bar_height + crate::chrome::drag_strip())
+        .exact_size(lay.top_bar_height + plat::DRAG_STRIP)
         .resizable(false)
         .frame(egui::Frame::new())
         .show(ui, |ui| {
@@ -251,7 +251,7 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
     let mut full = ui.max_rect();
     // Empty parts of the bar move the window (we draw our own title bar).
     crate::chrome::drag_area(ui, full, true);
-    full.min.y += crate::chrome::drag_strip();
+    full.min.y += plat::DRAG_STRIP;
     let wide = full.width() >= 1400.0;
 
     let mut right = ui.new_child(egui::UiBuilder::new().max_rect(full).layout(Layout::right_to_left(Align::Center)));
@@ -259,9 +259,7 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
         let ui = &mut right;
         ui.spacing_mut().item_spacing.x = 10.0;
         crate::chrome::window_buttons(ui, t, t.layout.top_bar_height, true);
-        if !crate::chrome::system_frame() {
-            ui.add_space(4.0);
-        }
+        ui.add_space(4.0);
         view_menu(app, ui, t, actions);
         help_menu(app, ui, t, actions);
         ui.add_space(8.0);
@@ -297,7 +295,6 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
     ui.set_clip_rect(left_rect.intersect(ui.clip_rect()));
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.add_space(t.padding_of(&t.components.top_bar).x.max(14.0));
-    crate::chrome::traffic_light_space(ui);
     let back = !app.back.is_empty();
     if nav_arrow(ui, t, icons::CARET_LEFT, t!("Back"), back).clicked() && back {
         app.go_back();

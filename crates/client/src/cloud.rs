@@ -95,17 +95,11 @@ impl Target {
             "winpictures" => user.as_ref()?.picture_dir()?.to_path_buf(),
             "winvideos" => user.as_ref()?.video_dir()?.to_path_buf(),
             "winmusic" => user.as_ref()?.audio_dir()?.to_path_buf(),
-            // Steam's macOS roots.
-            "machome" if cfg!(target_os = "macos") => home?,
-            "macappsupport" if cfg!(target_os = "macos") => base.as_ref()?.data_dir().to_path_buf(),
-            "macdocuments" if cfg!(target_os = "macos") => user.as_ref()?.document_dir()?.to_path_buf(),
-            "macdesktop" if cfg!(target_os = "macos") => user.as_ref()?.desktop_dir()?.to_path_buf(),
-            "maccaches" if cfg!(target_os = "macos") => base.as_ref()?.cache_dir().to_path_buf(),
             // Steam's Linux roots.
-            "linuxhome" if cfg!(target_os = "linux") => home?,
-            "linuxxdgdatahome" if cfg!(target_os = "linux") => base.as_ref()?.data_dir().to_path_buf(),
-            "linuxxdgconfighome" if cfg!(target_os = "linux") => base.as_ref()?.config_dir().to_path_buf(),
-            "linuxxdgcachehome" if cfg!(target_os = "linux") => base.as_ref()?.cache_dir().to_path_buf(),
+            "linuxhome" => home?,
+            "linuxxdgdatahome" => base.as_ref()?.data_dir().to_path_buf(),
+            "linuxxdgconfighome" => base.as_ref()?.config_dir().to_path_buf(),
+            "linuxxdgcachehome" => base.as_ref()?.cache_dir().to_path_buf(),
             _ => return None,
         })
     }
@@ -277,14 +271,6 @@ fn slashes(p: &Path) -> String {
 fn is_symlink_or_reparse(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
     }
     false
 }

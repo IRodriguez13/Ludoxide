@@ -1323,7 +1323,7 @@ fn sandboxed_engine(host: Arc<Mutex<Host>>) -> Engine {
 
     let h = host.clone();
     e.register_fn("language", move || h.lock().unwrap().snapshot.language.clone());
-    e.register_fn("platform", || if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" });
+    e.register_fn("platform", || model::THIS_OS);
     e.register_fn("json_parse", |text: &str| -> Result<Dynamic, Box<EvalAltResult>> {
         serde_json::from_str::<serde_json::Value>(text).map(from_json).map_err(|e| format!("bad JSON: {e}").into())
     });

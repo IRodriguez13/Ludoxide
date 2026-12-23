@@ -33,7 +33,7 @@ impl Store {
         }
         w::section(ui, t, t!("System requirements"), None);
         // This computer's system first, else the first one Steam lists.
-        let here = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
+        let here = model::THIS_OS;
         let chosen = self.specs.os.filter(|o| d.requirements.iter().any(|r| r.0 == *o)).or_else(|| d.requirements.iter().find(|r| r.0 == here).map(|r| r.0)).unwrap_or(d.requirements[0].0);
         if d.requirements.len() > 1 {
             ui.horizontal(|ui| {

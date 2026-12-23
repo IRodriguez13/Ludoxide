@@ -1,117 +1,24 @@
-# How releases happen:
-# 1. Contributors' PRs are merged into master (PR titles like "feat: …", "fix: …").
-# 2. release-please keeps one open "chore(master): release X.Y.Z" PR that bumps
-#    the version in Cargo.toml and writes CHANGELOG.md from those titles.
-# 3. Merging that release PR tags vX.Y.Z and creates the GitHub release; the
-#    job below then builds the setup, portable zip and SHA256SUMS.txt and
-#    attaches them. Installed copies of the app update themselves from it.
+# Prepares a release: opens (or updates) the "chore(master): release X.Y.Z" PR
+# with the version bump and the changelog, written from the titles of what was
+# merged. Merging it and running this again tags the version and creates the
+# GitHub release. Started by hand (Actions > Release Please > Run workflow)
+# until there are Linux packages to attach. It needs "Allow GitHub Actions to
+# create and approve pull requests" (Settings > Actions > General).
 name: Release Please
 
 on:
-  push:
-    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
 
-# Newer rustup refuses a host tuple in rust-toolchain.toml's channel; this
-# picks the same GNU toolchain explicitly (it takes priority over the file).
-env:
-  RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
-
 jobs:
   release-please:
     runs-on: ubuntu-latest
-    outputs:
-      created: ${{ steps.rp.outputs.release_created }}
-      tag: ${{ steps.rp.outputs.tag_name }}
     steps:
-      - id: rp
-        uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v4
         with:
+          target-branch: master
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  build:
-    needs: release-please
-    if: needs.release-please.outputs.created == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release-please.outputs.tag }}
-
-      - name: MinGW (the project uses the GNU toolchain)
-        id: msys2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          # Use the MSYS2 that ships with the runner instead of downloading it
-          # (the download often fails with HTTP 504).
-          release: false
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-i686-gcc mingw-w64-i686-binutils
-
-      - name: Put MinGW on PATH
-        shell: pwsh
-        run: |
-          echo "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-          echo "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append
-
-      - run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-
-      - name: Package
-        shell: pwsh
-        env:
-          # 32-bit MinGW, so the setup includes steamclient32.dll for 32-bit games.
-          SIR_MINGW32: ${{ steps.msys2.outputs.msys2-location }}\mingw32\bin
-        run: cargo xtask package
-
-      - name: Upload steamclient32.dll for macOS Steam Play
-        uses: actions/upload-artifact@v4
-        with:
-          name: steamclient32-win
-          path: target/package/stage/steamclient32.dll
-          if-no-files-found: error
-
-      - name: Attach the files to the release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ needs.release-please.outputs.tag }}" (Get-ChildItem target/package/dist/* | ForEach-Object FullName) --clobber
-
-  # The macOS disk image for the same release.
-  build-macos:
-    needs: [release-please, build]
-    if: needs.release-please.outputs.created == 'true'
-    runs-on: macos-latest
-    env:
-      # rust-toolchain.toml names the Windows toolchain; use the Mac's own.
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release-please.outputs.tag }}
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      # Reuse the 32-bit Windows DLL built on Windows (avoids Homebrew i686 MinGW unwind mismatch, #229).
-      - name: Download steamclient32.dll
-        uses: actions/download-artifact@v4
-        with:
-          name: steamclient32-win
-          path: target/prebuilt-win32
-      # MinGW cross-builds the 64-bit Windows steamclient for Steam Play (Windows games through CrossOver/Wine).
-      - run: brew install mingw-w64
-      - name: Package
-        env:
-          SIR_STEAMCLIENT_WIN32: ${{ github.workspace }}/target/prebuilt-win32/steamclient32.dll
-        run: cargo xtask package
-
-      - name: Attach the files to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ needs.release-please.outputs.tag }}" target/package/dist/* --clobber

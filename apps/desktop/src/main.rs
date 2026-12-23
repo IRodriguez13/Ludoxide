@@ -1,14 +1,9 @@
-// Hide the console window in release builds on Windows.
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-
 mod app;
 mod bigpicture;
 mod builtin;
 mod chrome;
-mod controller_fw;
 mod demo;
 mod diagnostics;
-mod dock;
 mod friends_window;
 mod image_cache;
 mod sized_images;
@@ -20,8 +15,6 @@ mod launch_question;
 mod links;
 mod memlog;
 mod login;
-#[cfg(target_os = "macos")]
-mod mac_permissions;
 mod offline_ui;
 mod overlay;
 mod pad_focus;
@@ -45,9 +38,6 @@ fn main() -> eframe::Result {
     client::store::adopt_old_name();
     // A `steam://` link (or a plain second launch) goes to the running copy.
     let link = std::env::args().skip(1).find(|a| a.starts_with("steam://"));
-    // macOS hands links over as events instead of arguments.
-    #[cfg(target_os = "macos")]
-    links::install_url_handler();
     // `--separate` runs a second copy (for previews and testing).
     let separate = std::env::args().any(|a| a == "--separate");
     // Only one copy runs: a later one (a desktop shortcut clicked twice, a
@@ -65,23 +55,19 @@ fn main() -> eframe::Result {
     if !separate {
         links::adopt_old_handler();
     }
-    // An update downloaded last time installs now, before the app opens.
-    if !separate && updater::apply_pending_on_start() {
-        return Ok(());
-    }
 
     use tracing_subscriber::prelude::*;
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,eframe=warn,egui_glow=warn".into());
     // LUDOXIDE_LOG_FILE: the log goes to that file too (an app opened
-    // from Finder or the Dock has no console to print to).
+    // from the desktop has no console to print to).
     let file = std::env::var_os("LUDOXIDE_LOG_FILE").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
     let reg = tracing_subscriber::registry().with(diagnostics::RingLayer).with(filter());
     match file {
         Some(f) => reg.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(f))).init(),
         None => reg.with(tracing_subscriber::fmt::layer()).init(),
     }
-    // A crash leaves its reason in the log too (an app started from Finder
-    // has no console for the panic message), and saves a marker for the next
+    // A crash leaves its reason in the log too (an app started from the
+    // desktop has no console for the panic message), and saves a marker for the next
     // launch to offer a bug report.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -97,12 +83,10 @@ fn main() -> eframe::Result {
     if app::offscreen() {
         viewport = viewport.with_position(app::OFFSCREEN_POS);
     }
-    // The Windows title bar, if the player chose it (needed before the window).
-    chrome::load_windows_frame();
     let options = eframe::NativeOptions {
         // A test copy's off-screen window must never become the real app's.
         persist_window: !app::offscreen(),
-        // Our own title bar (see chrome.rs) instead of the Windows one.
+        // Our own title bar (see chrome.rs) instead of the system's.
         viewport: chrome::frame(viewport)
             .with_title("Ludoxide")
             // Starts at sign-in size; the app resizes itself after sign-in.

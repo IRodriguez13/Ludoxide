@@ -30,14 +30,13 @@ enum Section {
     Folders,
     Cloud,
     Overlay,
-    Controller,
     Accessibility,
     Plugins,
     About,
 }
 
 /// The sections, in the design's order; `None` draws a divider.
-const SECTIONS: [Option<(Section, &str)>; 23] = [
+const SECTIONS: [Option<(Section, &str)>; 22] = [
     Some((Section::Account, "Account")),
     Some((Section::Friends, "Friends & Chat")),
     Some((Section::Family, "Family")),
@@ -56,7 +55,6 @@ const SECTIONS: [Option<(Section, &str)>; 23] = [
     Some((Section::Folders, "Storage")),
     Some((Section::Cloud, "Cloud")),
     Some((Section::Overlay, "In game")),
-    Some((Section::Controller, "Controller")),
     Some((Section::Accessibility, "Accessibility")),
     None,
     Some((Section::Plugins, "Plugins")),
@@ -90,8 +88,6 @@ pub struct AppFlags {
     pub toast_notifications: bool,
     /// Which version of the logo the tray icon shows.
     pub tray_icon: ui::brand::Logo,
-    /// macOS: a Dock icon (off: the menu bar only).
-    pub show_in_dock: bool,
     /// Open Big Picture fullscreen when Ludoxide starts.
     pub start_big_picture: bool,
     /// How fast pages scroll with the mouse wheel or trackpad (1.0 = normal).
@@ -122,8 +118,6 @@ pub struct Settings {
     user_themes: Option<Vec<Theme>>,
     /// Show the account name instead of dots.
     reveal_account: bool,
-    /// Firmware check/update state for Valve controllers (#249).
-    controller_fw: crate::controller_fw::SharedState,
 }
 
 impl Settings {
@@ -138,7 +132,6 @@ impl Settings {
             privacy_pending: None,
             user_themes: None,
             reveal_account: false,
-            controller_fw: crate::controller_fw::new_state(),
         }
     }
 }
@@ -248,7 +241,6 @@ impl Extension for Settings {
                     ctx.settings_for("store", ui);
                 }),
                 Section::Overlay => overlay(ui, &t, ctx, &self.flags),
-                Section::Controller => controller_section(ui, &t, &self.controller_fw),
                 Section::Folders => folders(ui, &t, ctx),
                 Section::About => about(ui, &t),
             },
@@ -766,22 +758,8 @@ impl Settings {
                 }
             }, |_| {});
         });
-        if cfg!(windows) {
-            group(ui, t, t!("Window"), |ui| {
-                let mut on = crate::chrome::windows_frame_saved();
-                if switch_row(ui, t, t!("Use the Windows title bar"), t!("If the window looks shifted, with a black stripe at the top and left, or clicks land in the wrong place, turn this on. Takes effect the next time Ludoxide starts."), &mut on) {
-                    crate::chrome::save_windows_frame(on);
-                }
-            });
-        }
         group(ui, t, t!("App icon"), |ui| {
             tray_icon_picker(ui, t, &self.flags);
-            if cfg!(target_os = "macos") {
-                let mut dock = self.flags.lock().unwrap().show_in_dock;
-                if switch_row(ui, t, t!("Show in the Dock"), t!("Turn off to keep Ludoxide in the menu bar only."), &mut dock) {
-                    self.flags.lock().unwrap().show_in_dock = dock;
-                }
-            }
         });
     }
 }
@@ -830,7 +808,7 @@ fn theme_card(ui: &mut Ui, t: &Theme, preset: &Theme, selected: bool) -> egui::R
 /// color, like the theme cards.
 fn tray_icon_picker(ui: &mut Ui, t: &Theme, flags: &SharedFlags) {
     use ui::brand::Logo;
-    ui.label(w::body_m(t, if cfg!(target_os = "macos") { t!("The logo Ludoxide shows in the Dock and the menu bar.") } else { t!("The logo Ludoxide shows on the taskbar and in the system tray.") }, t.text_dim));
+    ui.label(w::body_m(t, t!("The logo Ludoxide shows on the taskbar and in the system tray."), t.text_dim));
     ui.add_space(t.spacing.sm);
     let mut current = flags.lock().unwrap().tray_icon;
     ui.horizontal_wrapped(|ui| {
@@ -1093,9 +1071,6 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
         if plat::tray() {
             switch_row(ui, t, t!("Close to tray"), t!("Keep Ludoxide running in the system tray when you close the window."), &mut f.close_to_tray);
         }
-        if cfg!(windows) {
-            switch_row(ui, t, t!("Close Steam after the game"), t!("Games with anti-cheat run through the official Steam client. If Ludoxide started it for the game, it closes again a few seconds after the game does."), &mut f.close_steam);
-        }
         switch_row(ui, t, t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), &mut f.ask_account);
         switch_row(ui, t, t!("Start Ludoxide in Big Picture"), t!("Open Big Picture fullscreen when Ludoxide starts."), &mut f.start_big_picture);
         let mut on = *handler.get_or_insert_with(crate::links::is_default_handler);
@@ -1106,14 +1081,6 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
                 Err(e) => ctx.toast(e),
             }
             *handler = None;
-        }
-        // macOS: what the system has to allow (Shift+Tab in games).
-        #[cfg(target_os = "macos")]
-        {
-            let state = if crate::mac_permissions::missing() { t!("Some features need your permission.") } else { t!("Everything Ludoxide needs is allowed.") };
-            if text_row(ui, t, t!("macOS permissions"), "", state, t.text_dim, Some(t!("Review…"))) {
-                crate::mac_permissions::open();
-            }
         }
     });
     *flags.lock().unwrap() = f;
@@ -1363,7 +1330,7 @@ pub(crate) fn hotkey_label(spec: &str) -> String {
         parts.push("Alt".to_string());
     }
     if hotkey.mods.contains(Modifiers::META) {
-        parts.push(if cfg!(target_os = "macos") { "Cmd".to_string() } else { "Win".to_string() });
+        parts.push("Win".to_string());
     }
     parts.push(key_label(hotkey.key));
     parts.join(" + ")
@@ -1398,98 +1365,6 @@ fn key_label(code: global_hotkey::hotkey::Code) -> String {
         "Slash" => "/".to_string(),
         _ => name,
     }
-}
-
-fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::SharedState) {
-    let ctx = ui.ctx().clone();
-    let snap = fw_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let busy = snap.checking || snap.updating_serial.is_some();
-
-    group(ui, t, t!("Steam Controller (2026)"), |ui| {
-        ui.label(w::body_m(
-            t,
-            t!("Steam Controller (2026) and its wireless adapter work directly in Big Picture without the official Steam client."),
-            t.text_dim,
-        ));
-        ui.add_space(t.spacing.sm);
-        #[cfg(windows)]
-        {
-            let count = sonypad::triton::connected().count();
-            let status = if count == 0 {
-                t!("No Steam Controller (2026) detected.").to_string()
-            } else {
-                format!("{count} controller interface(s) detected")
-            };
-            ui.label(w::body_m(t, status, if count > 0 { t.accent } else { t.text_dim }));
-        }
-        #[cfg(not(windows))]
-        {
-            ui.label(w::body_m(t, t!("Direct HID support and firmware updates are currently Windows-only."), t.text_dim));
-        }
-    });
-
-    ui.add_space(t.spacing.md);
-
-    group(ui, t, t!("Firmware Updates"), |ui| {
-        if let Some(ref exe) = snap.updater_path {
-            ui.label(w::body_s(t, format!("Updater: {}", exe.display()), t.text_dim));
-        } else {
-            ui.label(w::body_m(
-                t,
-                t!("Valve's standalone hardwareupdater.exe was not found. Install it under Steam's bin/hardwareupdater folder or Ludoxide's config/hardwareupdater folder to check and flash controller firmware."),
-                t.text_dim,
-            ));
-        }
-        ui.add_space(t.spacing.sm);
-
-        let check_label = if snap.checking {
-            t!("Checking…")
-        } else {
-            t!("Check for updates")
-        };
-        if ui.add_enabled(!busy, egui::Button::new(check_label)).clicked() {
-            crate::controller_fw::check_updates(fw_state.clone(), ctx.clone());
-        }
-
-        if let Some(ref err) = snap.error {
-            ui.add_space(t.spacing.sm);
-            ui.label(w::body_m(t, err, t.danger));
-        }
-        if let Some(ref ok) = snap.last_success {
-            ui.add_space(t.spacing.sm);
-            ui.label(w::body_m(t, ok, t.accent));
-        }
-
-        if let Some(ref sn) = snap.updating_serial {
-            ui.add_space(t.spacing.md);
-            ui.label(w::body_m(t, t!("Do not unplug the controller while updating."), t.danger));
-            ui.add_space(t.spacing.xs);
-            ui.add(egui::ProgressBar::new(snap.progress as f32 / 100.0).show_percentage().text(format!("{} ({sn})", snap.stage)));
-        }
-
-        if !snap.devices.is_empty() {
-            ui.add_space(t.spacing.md);
-            for dev in &snap.devices {
-                let title = if dev.name.is_empty() { &dev.kind } else { &dev.name };
-                let desc = if dev.has_update() {
-                    if dev.must_update {
-                        format!("{} · SN {} · FW {} → {} (Required)", title, dev.serial_number, dev.current_ts, dev.update_ts)
-                    } else {
-                        format!("{} · SN {} · FW {} → {}", title, dev.serial_number, dev.current_ts, dev.update_ts)
-                    }
-                } else {
-                    format!("{} · SN {} · FW {} (Up to date)", title, dev.serial_number, dev.current_ts)
-                };
-                ui.horizontal(|ui| {
-                    ui.label(w::body_m(t, desc, if dev.must_update { t.danger } else { t.text }));
-                    if dev.has_update() && ui.add_enabled(!busy, egui::Button::new(t!("Update firmware"))).clicked() {
-                        crate::controller_fw::start_update(fw_state.clone(), dev.serial_number.clone(), ctx.clone());
-                    }
-                });
-                ui.add_space(t.spacing.xs);
-            }
-        }
-    });
 }
 
 fn folders(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {

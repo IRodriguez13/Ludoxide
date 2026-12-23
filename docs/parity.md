@@ -21,7 +21,7 @@ Steam's website" still works; it just isn't native yet.
 | Steam features inside games | 0.75 | Networking sockets / messages through Valve's relays (strangers on the official client); parts of hosting game servers aren't proven yet (login tokens, players connecting over networking sockets) |
 | Shift+Tab overlay | 0.75 | Drawn inside D3D11 and D3D12 games on Windows (Vulkan, OpenGL and D3D9 games, and every game on a Mac, get a window overlay; Windows games through Steam Play on a Mac have no drawn-in overlay); no in-game web browser. F12 screenshots and the FPS counter only in games it's drawn inside |
 | Notifications and tray | 1 | |
-| Settings, languages, updates | 0.75 | No Linux version; Mac builds aren't signed with an Apple developer ID |
+| Settings, languages, updates | 0.75 | No Linux package yet; updates are announced, not installed |
 | Big Picture | 0.75 | Has Home, Library, Store, Downloads and Friends. Community, profiles, inventory and the Market, the Points Shop, screenshots and broadcasts are only in the normal window (Workshop, community and profile links open as read-only pages). Buying, trade offers, voice and some settings move to the normal window too |
 | Remote Play | 0 | Not planned for now. Steam Input for games is under "Steam features inside games" |
 
@@ -34,7 +34,7 @@ Steam's website" still works; it just isn't native yet.
 | Password with Steam Guard (email code, mobile code, approve on the phone) | Done |
 | QR code from the Steam Mobile app | Done |
 | Remember me, several saved accounts, switch account, ask at startup | Done |
-| Saved sign-ins | In the system's password store: Windows Credential Manager, or the Keychain on a Mac. Sign-ins saved by older versions move there on first start |
+| Saved sign-ins | In the system's password store (Secret Service). Sign-ins saved by older versions move there on first start |
 | Account details: email, phone, Steam Guard and authenticator with dates, password and email change dates, store country, wallet, VAC | Done, native (Credentials service) |
 | Purchase history with "load more", refunds marked | Done, native (read from Steam's history page, like Steam's client) |
 | Licenses and product key activations, searchable | Done, native |
@@ -61,8 +61,7 @@ Steam's website" still works; it just isn't native yet.
 | | |
 | --- | --- |
 | Every owned game (all licenses through PICS) and installed games | Done |
-| Which systems a game runs on: a **Runs on** filter, a game-page line, and "Not available on macOS" for Windows-only games on a Mac without CrossOver or Wine | Done |
-| Steam Play on a Mac: Windows games through CrossOver or Wine, **Settings → Compatibility** (tools found, default, "all other titles") and **Properties → Compatibility** ("Force the use of a specific Steam Play compatibility tool") | Built. Big Picture too (button states, reason, Library settings). Windows-only games without a runner offer to install Wine (pinned, checksummed download) and Rosetta 2. **Screens not seen on a Mac yet** |
+| Which systems a game runs on: a **Runs on** filter, a game-page line, and "Not available on Linux" for games without a Linux version | Done |
 | Search, filters (genre, features, Steam Deck status, installed, played), sort by name, recent, hours, size | Done |
 | Home with recent games and shelves, game page with art, play bar, news and achievements | Done |
 | Collections, including your Steam Favorites and Hidden | Done, in step with Steam both ways. Edits made before Steam answers (or offline) are kept and sent once it does |
@@ -83,16 +82,14 @@ Steam's website" still works; it just isn't native yet.
 | --- | --- |
 | Ludoxide's own depot downloader (manifests, chunks, decryption, decompression) | Done |
 | Queue, pause, resume, cancel; the download survives a restart and resumes | Done. Cancelling frees the disk space it used |
-| The right version for your system: the macOS package on a Mac, with app bundles and run permissions restored | Done |
-| On a Mac, pick the macOS or the Windows (Steam Play) version when installing, each with its download size, in both modes. An install that would download nothing (no files of that version for your account) is refused with an explanation | Done. Not yet tried on a Mac |
+| The right version for your system, with run permissions restored | Done |
 | Separate network and disk speeds, and what it's doing (downloading, writing to disk, verifying) | Done |
 | Every Steam download region and partner CDNs, sorted by measured speed | Done |
 | Bandwidth limit, update schedule, downloads while playing, automatic updates | Done |
 | Ask before quitting during a download | Done |
 | Reorder the queue (up, down, download now) | Done. "Download now" sets the running download aside; it goes back in the queue and continues from what it had |
-| Progress on the taskbar button (Windows) or the Dock icon (Mac) | Done |
+| Progress on the taskbar | Done on X11, for Cinnamon's panel |
 | Steam's shared redistributables (DirectX, Visual C++, .NET) a game uses | Downloaded into `Steamworks Shared` with the game, recorded in the app manifests like Steam |
-| First-time setup: the game's install scripts (installers, registry values, firewall rules) before its first launch | Done on Windows, with progress on the Play button. Steps Steam (or we) already did are skipped by the same registry markers; one UAC prompt when an administrator is needed. On a Mac Steam runs none either (only permissions and symlinks, which the downloader restores) |
 | Workshop items | Downloaded when you subscribe (installed games) and before each launch, like Steam; legacy single-file items too |
 
 ## Store
@@ -106,7 +103,7 @@ All native, no web view.
 | Reviews on game pages: friends' reviews first, most helpful and recently posted, hours on record and at review time, helpful/funny votes, positive share for the past month and all time | Done |
 | Demos: a "Demo available" tag in lists and Steam's "Download demo" box on the game page; unreleased games show their expected release date | Done |
 | Mature content warning with "View page" and "Don't ask again" (switch back in store settings) | Done |
-| Trailers | Native player (`crates/video`): HLS streaming, full screen, quality and volume. Decoded with Media Foundation on Windows, VideoToolbox/AudioToolbox on a Mac and the system's GStreamer on Linux |
+| Trailers | Native player (`crates/video`): HLS streaming, full screen, quality and volume. Decoded with the system's GStreamer |
 | Prices in your wallet's currency, "In library" marks | Done |
 | Cart (the same cart as the website), Steam's "Added to your cart" popup, discount price tags, product keys, wallet balance | Done. Each copy is for your account or a gift to a friend you pick, then one Checkout button |
 | Points Shop: your points, items by category (avatars, frames, backgrounds, mini-profile backgrounds, stickers, chat effects, emoticons…) and items from your games. Get items with your points in the app: a large preview (items that move play), whether you own it, a confirmation with the item and its cost, Steam's errors in plain words, then an offer to wear it (avatar, frame, background, mini-profile) | Done, with Steam's own `LoyaltyRewards` calls. **Redeeming was not tried live**: no points were spent on a real account, so it's covered by unit tests and the demo account only; reading the real balance and owned items wasn't tried live either. Bundles and seasonal badges still open Steam's website. Videos in H.265 (every startup movie checked and a few backgrounds) can't play in the app: the item's window says so and links to Steam's page |
@@ -135,7 +132,7 @@ All native, no web view.
 | Chat like Steam's: Steam emoticons and emoji with a picker (recent, emoticons, stickers, effects, search), slash commands (`/me`, `/code`, `/pre`, `/quote`, `/spoiler`, `/random`, `/flip`, `/store`), reactions, a menu on each message ("⋮" or a right-click: copy, react, quote, report), message text you select with the mouse and copy with Ctrl+C, a right-click menu on links (open, open in browser, copy link), links shown whole (never cut with "…"; a link whose text says something else shows its real address under it), cards for Store, Workshop and community links, pictures shown in the chat and opened large, MP4 videos played in the chat. Pictures and videos from sites other than Steam wait behind "Load preview" (loading them shows that site your IP address). Sending pictures: "+", Ctrl+V or dropping a file, each shown first with Send and Cancel | Done. Sending pictures goes through Steam's own chat upload but **wasn't tried live** (it would post a real picture) |
 | Sending more than text: a picture, your latest screenshot, your trade offer link; inviting a friend into the conversation | Done. These weren't tried on a real account |
 | Group chat management, like Steam's: notifications per group and per channel, invite links and inviting friends, the settings window (name, tagline, icon, channels, roles and what they allow, invite links, invited accounts, bans, leave), a member's right-click Manage menu (roles, make admin, kick, ban), making and deleting group chats | Done. Everything you're not allowed to do is greyed out with the reason. Voice channels can be made and joined |
-| Voice chat: one-to-one calls and group voice channels with join, leave, answer, decline, mute, deafen, who's talking, volume per person, microphone and speaker choice, and push-to-talk | Built, **not yet proven in a real call**. Proven live: Valve's voice server accepts our encrypted connection and Steam confirms it (nobody was called, no channel joined, no audio sent). Proven only with stand-ins: sending, receiving and mixing voice. Not tried: a real microphone or speakers, a call with someone on the official client, a real voice channel, and macOS audio |
+| Voice chat: one-to-one calls and group voice channels with join, leave, answer, decline, mute, deafen, who's talking, volume per person, microphone and speaker choice, and push-to-talk | Built, **not yet proven in a real call, and without sound or push-to-talk on Linux**. Proven live: Valve's voice server accepts our encrypted connection and Steam confirms it (nobody was called, no channel joined, no audio sent). Proven only with stand-ins: sending, receiving and mixing voice. Not tried: a real microphone or speakers, a call with someone on the official client and a real voice channel |
 
 ## Community
 
@@ -184,7 +181,7 @@ All native, no web view.
 | Per-game toggle, sync before launch and after quit, usage | Done |
 | Conflicts, with a local backup before anything is replaced | Done. The question brings the window forward even when a game starts from a desktop shortcut while Ludoxide is in the tray |
 | Saves changed offline upload by themselves once online | Done |
-| A game's own Mac or Linux version keeps its saves where Steam's per-system rules say (`rootoverrides`: Oxygen Not Included's Mac saves are in Application Support, not Documents) | Done. Unit-tested with Oxygen Not Included's rules |
+| A game's own Linux version keeps its saves where Steam's per-system rules say (`rootoverrides`) | Done. Unit-tested with Oxygen Not Included's rules |
 
 ## Steam features inside games
 
@@ -193,9 +190,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Games without anti-cheat use Ludoxide's own `steamclient` DLL, 64-bit and 32-bit | Done |
-| The same on a Mac: one `steamclient.dylib` for Apple and Intel games (Intel games run under Rosetta) | Done. Tested with Human: Fall Flat: Workshop, stats, and joining a stranger's lobby on the official client |
 | Games with VAC, Easy Anti-Cheat, BattlEye or Blizzard's own anti-cheat start through the official client, silently | Done. Our DLL is never used for them |
-| Steam Play on a Mac: the Windows version of a game downloads (Windows depots, recorded as `platform_override_source` like Steam), gets a Wine prefix with Steam's redistributables, and starts through the runner with our Windows `steamclient64.dll` (localhost connection to the app, same token check). Anti-cheat games never start this way | Done with Wine Devel 11.21 on an M4 Mac (macOS 27): MineSweeper Rush (32-bit) installed, started, read stats, used leaderboards and unlocked an achievement through our DLL; a Steam Cloud file written under Wine landed in the Mac's userdata folder. DirectX 10 and 11 games draw through DXVK for macOS (D3D11 through Vulkan and MoltenVK; downloaded once, pinned and checksummed, put in the prefix by first-time setup; a setting in Settings and Big Picture turns it off; CrossOver uses its own): PLA_TOON (Unreal Engine 4) went from "DX11 feature level 10.0 is required" to running with feature level 11_0 on the M4. Not tried: CrossOver, Auto-Cloud rules under Wine (unit-tested). See [steam-compatibility.md](steam-compatibility.md#1b-steam-play-on-a-mac-windows-games-through-crossover-or-wine) |
 | User, apps, achievements, stats, cloud, friends, auth tickets, encrypted app tickets | Done |
 | Lobbies (`ISteamMatchmaking`) through Steam's matchmaking service | Done |
 | P2P (`ISteamNetworking`) between Ludoxide players | Done, with UDP hole punching |
@@ -208,7 +203,6 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | Inventory (`ISteamInventory`): items, drops, promos, crafting, properties | Done, including item definitions (through the web session when Steam won't give them to the game's session). No purchases |
 | Server browser (`ISteamMatchmakingServers`): internet and LAN lists, ping, players, rules | Done |
 | Screenshots (`ISteamScreenshots`) into the Steam screenshot folder | Done. Uploading them is in the screenshot manager (see Community) |
-| Steam Input on Xbox-style pads with the game's bindings | Done on Windows. No gyro, trackpads or binding panel; no controllers in games on a Mac yet |
 | Hosting game servers (`ISteamGameServer`, `ISteamGameServerStats`), listen and dedicated | Partly. Tested on Spacewar through Valve's `steam_api`: anonymous sign-in, listed in Steam's server browser, answering server queries, Steam checking a player's ticket, reading a player's stats, and two game servers connecting over networking sockets and messages. Not proven: signing in with a real login token, saving stats, a player connecting to a server over networking sockets |
 
 ## Shift+Tab overlay
@@ -217,11 +211,10 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | --- | --- |
 | Opens over the running game with Shift+Tab, only while the game's window is in front | Done |
 | Drawn inside the game, like Steam's, so it works in exclusive full screen and the game keeps focus | Done for D3D11 and D3D12 games Ludoxide starts with its steamclient (32- and 64-bit). D3D12 tested in Knights End (Unreal, 64-bit), Grr Grr Gnomes Demo (Unity 6, 64-bit) and Mechanica (Unity 2019, 32-bit). Vulkan, OpenGL and D3D9 aren't done (no installed game without anti-cheat could test them): those games get the window overlay, which shows over windowed and borderless games only. If drawing keeps failing in a game, the overlay stops drawing there, the game carries on, and the window overlay takes over |
-| On a Mac | A window over the game that also works over full-screen games. Shift+Tab needs the Input Monitoring permission; Ludoxide explains it on first start |
 | While it's open the game gets no mouse, keyboard or controller input (window messages on any of its windows, including the pointer input Unity 6 uses, raw input, XInput, a PlayStation controller the game reads itself) and can't hide or lock the cursor; it gets `GameOverlayActivated_t` | Done. Other DirectInput and Windows.Gaming.Input controllers still reach the game |
 | Open and close with a controller: the Guide (Xbox) or PS button, like Steam; B or Circle also closes it | Done for XInput controllers, DualShock 4 and DualSense. Windows' Game Bar may open on the Guide button too unless it's turned off for controllers |
 | Use it with a controller: the D-pad goes from button to button, the left stick moves the pointer, A or Cross clicks, the right stick scrolls | Done in games that draw the overlay inside. There's no on-screen keyboard |
-| Power window: close the game, exit Ludoxide (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done (Windows and macOS) |
+| Power window: close the game, exit Ludoxide (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done |
 | Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
 | Pin windows over the game with adjustable opacity | Done |
 | Games with anti-cheat | They start through the official client, so they get Steam's own overlay |
@@ -243,14 +236,13 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| Settings: account, friends (with voice: microphone, speakers, push-to-talk), security, notifications, interface, appearance, store, library, downloads, storage, cloud, compatibility (Steam Play, on a Mac), in game, accessibility, plugins | Done |
+| Settings: account, friends (with voice: microphone, speakers, push-to-talk), security, notifications, interface, appearance, store, library, downloads, storage, cloud, in game, accessibility, plugins | Done |
 | Themes: full skins with their own colors, fonts, images, icons, control styles and layout. Built in: **Ludoxide** (the default, after [Juxtopposed's Steam Redesign](https://www.figma.com/community/file/1302616100790619521/steam-redesign)) and **Classic** (the look before it). Your own themes load from a folder ([docs/themes.md](themes.md)) | Done. People upgrading are asked once whether to try the new look. There's no theme store yet |
 | Accent color, UI scale | Done |
 | English, Russian, Simplified Chinese, Spanish, Brazilian Portuguese, German and French, picked from the system language | Done |
-| Installer, uninstaller, background updates checked with SHA-256 | Done. One download at a time; it continues after a restart or a dropped connection, and old installers are deleted. On a Mac: a disk image, and the app replaces itself on update |
+| Updates | A new release is announced, with what's new and a link to its page |
 | Copy, cut and paste in every text field, with a right-click menu | Done |
 | Plugins in sandboxed [Rhai](https://rhai.rs) scripts with permissions ([docs/plugin-api.md](plugin-api.md)) | Done: pages with inputs, switches, tables and images; buttons on game pages; items in friends' menus; notifications; your profile, friends, chat messages (read and send) and status; launching games; library details (playtime, size, Deck rating, art) and install events; achievements; downloads, which plugins can pause, resume, cancel and reorder; wishlist, store pages, prices and search; inventories, Market prices and what an inventory or a trade is worth; trade offers (plugins can decline or cancel them and open a trade or an offer's review, but only you can accept or send); timers; saved data; web requests to the hosts a plugin lists (https only, never to your own network); clipboard; charts, tabs, choices, sliders, cards and grids on their page. Pages that say they work with a controller are in Big Picture too |
-| macOS | Done (macOS 11 or later). Builds aren't signed with an Apple developer ID, so macOS asks for the Keychain password and Input Monitoring again after each update |
 | Linux | Not yet |
 
 ## Big Picture
@@ -258,7 +250,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture`. Includes right-stick smooth scrolling, click-and-drag scrolling, and Guide/Xbox mouse chords (`Guide + Right Stick` cursor, `Guide + RB` right-click, `Guide + Start` Alt+Tab/Cmd+Tab). A DualShock 4 or DualSense works on Windows even when Windows lists no controller |
-| Menu & power options | Done: Exit Big Picture, Settings, **Power** submenu (Sleep, Restart, Shut down on Windows and macOS), Close menu, and Quit Ludoxide |
+| Menu & power options | Done: Exit Big Picture, Settings, **Power** submenu (Sleep, Restart, Shut down), Close menu, and Quit Ludoxide |
 | Home: continue playing, recently played, what's new | Done |
 | Library: cover grid with Installed and All games | Done |
 | Game page: Play, Install, Update, Pause and Resume, launch option picker (when 2+ options match this OS), play time, size, achievements | Done |
@@ -266,5 +258,5 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | Downloads: progress, pause, resume, cancel, queue | Done |
 | Friends and chat | Done: **Search friends** (on-screen keyboard or a real one), a page per friend (join their game, invite to yours, profile), group chats with their rooms, and a full-screen chat for a controller, keyboard or mouse. Pick a message to reply with a quote, react, copy it, show a spoiler, load a picture or video from another site, open a picture large (Back closes it), play a video, open a link (its whole address shown first), open it in the browser or copy it, join a game or report it. Emoticons, stickers, chat effects, link cards and slash commands work, and you can send a screenshot or your trade link, or paste a picture with Ctrl+V or drop one on the window (shown before it's sent). Store, Workshop, community and profile links open inside Big Picture (their pages are read with up and down; their buttons need a mouse). Trade offers, voice rooms, inviting people and managing a group stay in the normal window |
 | Plugins | Done: a Plugins tab with the plugin pages made for Big Picture, every widget drawn for a controller (a slider moves with left and right, a text field opens the on-screen keyboard), and plugin buttons on game and friend pages |
-| Screensaver: a bouncing logo, or a slideshow of your recent games and screenshots | Done in Big Picture: which one, after how long, and which logo are in its settings. The logo can be pictures of your own, up to 30: another one comes at every edge (choosing them needs a mouse). The sun beside your name shows it right away. The slideshow leaves out hidden games, spoiler screenshots and what your content settings hide from the store. On Windows it also shows over a game launched from Big Picture that gets no keyboard, mouse or controller input (Xbox and PlayStation controllers), which a paused game would otherwise keep on screen: drawn inside games that draw the in-game overlay, so in exclusive full screen too; for the others, anti-cheat games among them, a window on top that never takes the focus, so only over windowed and borderless games. The game's sound is off while it shows (a setting keeps it on). Other controllers aren't seen there, so playing with one may bring it up; a setting turns it off over games |
-| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on, Steam Cloud); notifications; controller (swap A and B, repeat speed, stick sensitivity); in-game overlay and FPS counter; theme; status, account picker, close to tray and sign out; on a Mac, Steam Play (on for all Windows games, the default tool). The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |
+| Screensaver: a bouncing logo, or a slideshow of your recent games and screenshots | Done in Big Picture: which one, after how long, and which logo are in its settings. The logo can be pictures of your own, up to 30: another one comes at every edge (choosing them needs a mouse). The sun beside your name shows it right away. The slideshow leaves out hidden games, spoiler screenshots and what your content settings hide from the store. |
+| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on, Steam Cloud); notifications; controller (swap A and B, repeat speed, stick sensitivity); in-game overlay and FPS counter; theme; status, account picker, close to tray and sign out. The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |
