@@ -316,7 +316,7 @@ impl SteamApp {
     pub fn new(cc: &eframe::CreationContext<'_>, link: Option<String>) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::install_fonts(&cc.egui_ctx);
-        cc.egui_ctx.add_plugin(OtherWindowsScrollSpeed);
+        cc.egui_ctx.add_plugin(OtherWindowsInput);
         // `--embed-windows` (with `--offscreen`): other windows (a game's
         // Properties…) draw inside the main one, so a preview can capture them.
         if offscreen() && std::env::args().any(|a| a == "--embed-windows") {
@@ -1392,9 +1392,8 @@ impl eframe::App for SteamApp {
         if let Some(c) = &mut self.button_check {
             c.input(raw_input);
         }
-        self.preview_input(ctx, raw_input);
         let speed = self.prefs.scroll_speed.clamp(0.5, 3.0);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsScrollSpeed::ID), speed));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsInput::ID), speed));
         scale_wheel(raw_input, speed);
         self.bigpicture.feed_wheel(raw_input);
     }
@@ -1678,16 +1677,16 @@ enum WindowMode {
     Main,
 }
 
+/// A wheel notch goes this much further than egui's own step, which feels
+/// slow on long pages. Touchpads keep following the fingers.
+const NOTCH: f32 = 1.25;
+
 fn scale_wheel(raw_input: &mut egui::RawInput, speed: f32) {
-    if (speed - 1.0).abs() <= f32::EPSILON {
-        return;
-    }
     for event in &mut raw_input.events {
-        if let egui::Event::MouseWheel { delta, modifiers, .. } = event {
+        if let egui::Event::MouseWheel { unit, delta, modifiers, .. } = event {
             // Ctrl/Cmd + wheel zooms; leave its speed alone.
             if !modifiers.command && !modifiers.ctrl {
-                delta.x *= speed;
-                delta.y *= speed;
+                *delta *= if *unit == egui::MouseWheelUnit::Point { speed } else { speed * NOTCH };
             }
         }
     }
@@ -1695,19 +1694,20 @@ fn scale_wheel(raw_input: &mut egui::RawInput, speed: f32) {
 
 /// eframe skips `raw_input_hook` for immediate viewports; egui's plugins
 /// see every viewport's input.
-struct OtherWindowsScrollSpeed;
+struct OtherWindowsInput;
 
-impl OtherWindowsScrollSpeed {
+impl OtherWindowsInput {
     const ID: &str = "scroll_speed";
 }
 
-impl egui::Plugin for OtherWindowsScrollSpeed {
+impl egui::Plugin for OtherWindowsInput {
     fn debug_name(&self) -> &'static str {
         Self::ID
     }
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         if input.viewport_id != egui::ViewportId::ROOT {
+            crate::chrome::release_after_wm_drag(ctx, input);
             let speed = ctx.data(|d| d.get_temp(egui::Id::unique(Self::ID))).unwrap_or(1.0);
             scale_wheel(input, speed);
         }
@@ -1716,7 +1716,7 @@ impl egui::Plugin for OtherWindowsScrollSpeed {
 
 #[cfg(test)]
 mod scroll_speed_tests {
-    use super::OtherWindowsScrollSpeed;
+    use super::{NOTCH, OtherWindowsInput};
     use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Plugin, RawInput, TouchPhase, ViewportId, vec2};
 
     fn wheel(viewport_id: ViewportId, modifiers: Modifiers) -> RawInput {
@@ -1734,18 +1734,29 @@ mod scroll_speed_tests {
         }
     }
 
+    /// Without it, moving the window once made every later drag do nothing.
+    #[test]
+    fn other_windows_release_the_pointer_after_a_drag() {
+        let ctx = egui::Context::default();
+        let friends = ViewportId::from_hash_of("friends-window");
+        crate::chrome::note_wm_drag(&ctx, friends, egui::Pos2::ZERO);
+        let mut input = RawInput { viewport_id: friends, ..Default::default() };
+        OtherWindowsInput.input_hook(&ctx, &mut input);
+        assert!(matches!(input.events[..], [Event::PointerButton { pressed: false, .. }]));
+    }
+
     /// One wheel notch in `viewport_id` with the speed set to 2.5x.
     fn scrolled(viewport_id: ViewportId, modifiers: Modifiers) -> f32 {
         let ctx = egui::Context::default();
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsScrollSpeed::ID), 2.5_f32));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsInput::ID), 2.5_f32));
         let mut input = wheel(viewport_id, modifiers);
-        OtherWindowsScrollSpeed.input_hook(&ctx, &mut input);
+        OtherWindowsInput.input_hook(&ctx, &mut input);
         dy(&input)
     }
 
     #[test]
     fn friends_window_scrolls_at_the_set_speed() {
-        assert_eq!(scrolled(ViewportId::from_hash_of("friends-window"), Modifiers::NONE), 2.5);
+        assert_eq!(scrolled(ViewportId::from_hash_of("friends-window"), Modifiers::NONE), 2.5 * NOTCH);
     }
 
     #[test]
