@@ -172,10 +172,16 @@ impl Store {
         w::image_or_skeleton(ui, t, r, &d.header, t.corner_small());
         ui.add(egui::Label::new(w::body_m(t, &d.short_description, t.text)).wrap().selectable(true));
         let info = self.browse_info(id);
-        let label_w = t.dense(105.0);
-        // Labels in a column, values after them.
+        // Labels in a column as wide as the longest one in this language, with
+        // the values after them.
+        let label_font = t.typography.body_m.font();
+        let labels = [t!("Past month"), t!("All time"), t!("Playing now"), t!("Release date"), t!("Developer"), t!("Publisher"), t!("Reviews")];
+        let longest = labels.iter().map(|l| ui.painter().layout_no_wrap(l.to_string(), label_font.clone(), t.text_dim).size().x).fold(0.0, f32::max);
+        let label_w = longest.ceil().max(t.dense(105.0)).min(width * 0.5);
         let row = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui)| {
             ui.horizontal_top(|ui| {
+                // Values start on the label's line, not centered in a button's height.
+                ui.spacing_mut().interact_size.y = t.typography.body_m.size + 3.0;
                 let (r, _) = ui.allocate_exact_size(vec2(label_w, t.typography.body_m.size + 3.0), Sense::hover());
                 ui.painter().text(r.left_center(), Align2::LEFT_CENTER, label, t.typography.body_m.font(), t.text_dim);
                 add(ui);
@@ -214,7 +220,7 @@ impl Store {
             });
         }
         row(ui, t!("Release date"), &mut |ui| {
-            ui.label(w::body_m(t, &d.release_date, t.text));
+            ui.add(egui::Label::new(w::body_m(t, &d.release_date, t.text)).wrap());
         });
         for (label, kind, names) in [(t!("Developer"), "developer", &d.developers), (t!("Publisher"), "publisher", &d.publishers)] {
             if names.is_empty() {

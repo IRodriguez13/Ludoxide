@@ -1302,16 +1302,18 @@ pub fn dropdown(ui: &mut Ui, t: &Theme, label: &str, min_width: f32) -> Response
 pub fn review_bar(ui: &mut Ui, t: &Theme, positive: u8, width: f32) -> Response {
     let positive = positive.min(100);
     let fs = t.typography.body_s.size;
-    let (rect, resp) = ui.allocate_exact_size(vec2(width.max(60.0), fs + 11.0), Sense::hover());
+    let fid = t.typography.body_s.font();
+    let thumb_w = fs + 3.0;
+    let gu = ui.painter().layout_no_wrap(format!("{positive}%"), fid.clone(), t.accent);
+    let gd = ui.painter().layout_no_wrap(format!("{}%", 100 - positive), fid.clone(), t.danger);
+    let gu_w = gu.size().x;
+    // Never narrower than its two percentages and thumbs.
+    let least = gu_w + gd.size().x + 2.0 * (thumb_w + 3.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width.max(least), fs + 11.0), Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let fid = t.typography.body_s.font();
-        let gu = p.layout_no_wrap(format!("{positive}%"), fid.clone(), t.accent);
-        let gd = p.layout_no_wrap(format!("{}%", 100 - positive), fid.clone(), t.danger);
-        let gu_w = gu.size().x;
         p.galley(rect.left_top(), gu, t.accent);
         p.text(pos2(rect.left() + gu_w + 3.0, rect.top()), Align2::LEFT_TOP, crate::icons::THUMBS_UP, fid.clone(), t.accent.gamma_multiply(0.4));
-        let thumb_w = fs + 3.0;
         p.text(pos2(rect.right(), rect.top()), Align2::RIGHT_TOP, crate::icons::THUMBS_DOWN, fid, t.danger.gamma_multiply(0.4));
         p.galley(pos2(rect.right() - thumb_w - gd.size().x, rect.top()), gd, t.danger);
         let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 4.0), rect.right_bottom());
