@@ -44,10 +44,10 @@ Controles con problemas en Linux, encontrados leyendo el código:
 | Icono y menú de la bandeja | **Hecho en X11**, por D-Bus y sin GTK; sin bandeja, la X cierra de verdad | Wayland no deja ocultar ventanas: ahí no hay icono todavía |
 | Tráileres | Sin decodificador | Fase 5; hasta entonces, abrir en el navegador |
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
-| Ratón con mando, clic derecho y Alt+Tab en Big Picture | Funciones vacías | `uinput` o portal; si no hay permiso, ocultar |
+| Ratón con mando, clic derecho y Alt+Tab en Big Picture | **Hecho en X11** (XTest), probado sin mando real | En Wayland solo llega a las ventanas de XWayland: `uinput` o portal |
 | Overlay sobre el juego | No sabe qué ventana está delante | EWMH en X11; en Wayland, según el compositor |
 | Buscar actualizaciones | Espera un instalador de Windows | Fase 6 |
-| Progreso en la barra de tareas | Sin implementación | API LauncherEntry por D-Bus |
+| Progreso en la barra de tareas | **Hecho en X11** para el panel de Cinnamon | API LauncherEntry por D-Bus, para KDE y otros |
 
 Además:
 

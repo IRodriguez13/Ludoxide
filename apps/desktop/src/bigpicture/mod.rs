@@ -12,7 +12,6 @@ mod focus;
 mod idle;
 pub(crate) mod input;
 mod menu;
-mod mouse;
 mod paint;
 mod plugins;
 pub(crate) mod screens;

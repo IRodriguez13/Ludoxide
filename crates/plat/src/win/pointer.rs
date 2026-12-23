@@ -1,10 +1,7 @@
-//! OS-level pointer and shortcut helpers for controller chords (`#221`):
-//! Guide/Xbox + Right Stick moves the cursor, Guide + RB right-clicks, and
-//! Guide + Start switches windows (Alt+Tab / Cmd+Tab).
+//! The pointer and window switching, with synthetic input.
 
 /// Move the mouse cursor by `(dx, dy)` pixels relative to its current position.
-#[cfg(windows)]
-pub fn move_by(dx: i32, dy: i32) {
+pub fn move_pointer(dx: i32, dy: i32) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput};
     if dx == 0 && dy == 0 {
         return;
@@ -21,7 +18,6 @@ pub fn move_by(dx: i32, dy: i32) {
 }
 
 /// Click the right mouse button at the current cursor position.
-#[cfg(windows)]
 pub fn right_click() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput};
     let inputs = [
@@ -34,8 +30,7 @@ pub fn right_click() {
 }
 
 /// Switch to the next window (`Alt+Tab`).
-#[cfg(windows)]
-pub fn alt_tab() {
+pub fn next_window() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_MENU, VK_TAB};
     let key = |vk: u16, flags: u32| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -51,36 +46,3 @@ pub fn alt_tab() {
         SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
     }
 }
-
-#[cfg(target_os = "macos")]
-pub fn move_by(dx: i32, dy: i32) {
-    if dx == 0 && dy == 0 {
-        return;
-    }
-    let script = format!(
-        "do shell script \"python3 -c 'import Quartz; e=Quartz.CGEventCreate(None); p=Quartz.CGEventGetLocation(e); m=Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (p.x+({dx}), p.y+({dy})), 0); Quartz.CGEventPost(Quartz.kCGHIDEventTap, m)'\""
-    );
-    let _ = std::process::Command::new("osascript").args(["-e", &script]).spawn();
-}
-
-#[cfg(target_os = "macos")]
-pub fn right_click() {
-    let script = "do shell script \"python3 -c 'import Quartz; e=Quartz.CGEventCreate(None); p=Quartz.CGEventGetLocation(e); d=Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventRightMouseDown, p, Quartz.kCGMouseButtonRight); u=Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventRightMouseUp, p, Quartz.kCGMouseButtonRight); Quartz.CGEventPost(Quartz.kCGHIDEventTap, d); Quartz.CGEventPost(Quartz.kCGHIDEventTap, u)'\"";
-    let _ = std::process::Command::new("osascript").args(["-e", script]).spawn();
-}
-
-#[cfg(target_os = "macos")]
-pub fn alt_tab() {
-    let _ = std::process::Command::new("osascript")
-        .args(["-e", "tell application \"System Events\" to key code 48 using command down"])
-        .spawn();
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn move_by(_dx: i32, _dy: i32) {}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn right_click() {}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn alt_tab() {}

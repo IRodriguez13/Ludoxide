@@ -43,6 +43,7 @@ sha2 = "0.10"
 reqwest.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+raw-window-handle = "0.6"
 
 # macOS: receiving steam:// links (Apple Events), already in the build through winit.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -53,7 +54,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 # Gaming_Input: to notice a controller being plugged in; Shell + Com: download
 # progress on the taskbar button.
 windows = { version = "0.62", features = ["Gaming_Input", "Foundation_Collections", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
-raw-window-handle = "0.6"
 # PlayStation controllers when Windows.Gaming.Input has none.
 sonypad.workspace = true
 

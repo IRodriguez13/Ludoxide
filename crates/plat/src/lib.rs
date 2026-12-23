@@ -73,6 +73,31 @@ pub fn power(what: Power) {
     imp::power(what)
 }
 
+/// Move the pointer by this many pixels: a controller's stick does, in Big
+/// Picture. Like the two below, it does nothing where the system won't let an
+/// app press things for the user.
+pub fn move_pointer(dx: i32, dy: i32) {
+    imp::move_pointer(dx, dy)
+}
+
+/// Click the right button where the pointer is.
+pub fn right_click() {
+    imp::right_click()
+}
+
+/// Go to the next window (Alt+Tab, Cmd+Tab).
+pub fn next_window() {
+    imp::next_window()
+}
+
+/// Show a download's progress (percent) on an X11 window's place in the
+/// taskbar, or take it away. Windows' and macOS' are still in the app
+/// (`taskbar.rs`).
+#[cfg(target_os = "linux")]
+pub fn window_progress(window: u32, percent: Option<u8>) {
+    imp::window_progress(window, percent)
+}
+
 /// Set the process up; call first thing in `main`.
 pub fn init() {
     imp::init()

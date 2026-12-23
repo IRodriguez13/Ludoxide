@@ -4,10 +4,13 @@ use std::path::{Path, PathBuf};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
+#[path = "win/pointer.rs"]
+mod pointer;
 #[path = "win/steamclient.rs"]
 mod steamclient;
 #[path = "win/system.rs"]
 mod system;
+pub use pointer::*;
 pub use steamclient::*;
 pub use system::*;
 

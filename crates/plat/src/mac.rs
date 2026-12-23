@@ -6,7 +6,10 @@ use std::process::Command;
 
 #[path = "mac/ipctool.rs"]
 mod ipctool;
+#[path = "mac/pointer.rs"]
+mod pointer;
 pub use crate::unix::*;
+pub use pointer::*;
 
 /// Our bundle id (see xtask's Info.plist).
 const BUNDLE_ID: &str = "io.github.madonchik123.steaminrust";

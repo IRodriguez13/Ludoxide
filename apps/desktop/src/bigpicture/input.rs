@@ -340,11 +340,11 @@ fn read_triton(mut pad: sonypad::triton::Pad, tx: &mpsc::Sender<PadEvent>, ctx: 
                     }
                     gilrs::Button::RightTrigger if guide_held => {
                         guide_chord = true;
-                        super::mouse::right_click();
+                        plat::right_click();
                     }
                     gilrs::Button::Start if guide_held => {
                         guide_chord = true;
-                        super::mouse::alt_tab();
+                        plat::next_window();
                     }
                     other => {
                         if let Some(p) = button_press(*other, SWAP_AB.load(Ordering::Relaxed))
@@ -380,7 +380,7 @@ fn read_triton(mut pad: sonypad::triton::Pad, tx: &mpsc::Sender<PadEvent>, ctx: 
                     let dx = (right_stick.0 * 14.0).round() as i32;
                     let dy = (-right_stick.1 * 14.0).round() as i32;
                     if dx != 0 || dy != 0 {
-                        super::mouse::move_by(dx, dy);
+                        plat::move_pointer(dx, dy);
                         guide_chord = true;
                     }
                 }
@@ -499,12 +499,12 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
                     }
                     Button::RightTrigger if guide_held => {
                         guide_chord = true;
-                        super::mouse::right_click();
+                        plat::right_click();
                         None
                     }
                     Button::Start if guide_held => {
                         guide_chord = true;
-                        super::mouse::alt_tab();
+                        plat::next_window();
                         None
                     }
                     other => button_press(other, SWAP_AB.load(Ordering::Relaxed)),
@@ -573,7 +573,7 @@ fn read_connected(mut gilrs: gilrs::Gilrs, tx: &mpsc::Sender<PadEvent>, ctx: &eg
             guide_chord = true;
             let dx = (rx * 14.0).round() as i32;
             let dy = (-ry * 14.0).round() as i32;
-            super::mouse::move_by(dx, dy);
+            plat::move_pointer(dx, dy);
         } else if !guide_held && ry.abs() > 0.2 && FRONT.load(Ordering::Relaxed) {
             if !send(PadEvent::Scroll(-ry * 26.0)) {
                 return false;

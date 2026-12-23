@@ -2,8 +2,13 @@ use crate::{Font, Power, Shortcut};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, PropMode};
+use x11rb::protocol::xtest::ConnectionExt as _;
+use x11rb::wrapper::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
 
 pub use crate::unix::*;
 
@@ -107,6 +112,76 @@ pub fn power(what: Power) {
             tracing::warn!("neither systemctl nor loginctl could {action} the PC");
         }
     });
+}
+
+/// The X server and what's needed to press things on it; `None` without one.
+/// On Wayland that's XWayland, which only reaches the windows inside it.
+struct X {
+    conn: RustConnection,
+    root: u32,
+    /// The keycodes of Alt and Tab.
+    keys: Option<(u8, u8)>,
+}
+
+fn x() -> Option<&'static X> {
+    static X11: OnceLock<Option<X>> = OnceLock::new();
+    X11.get_or_init(|| {
+        let open = || -> Result<X, Box<dyn std::error::Error>> {
+            let (conn, screen) = x11rb::connect(None)?;
+            conn.xtest_get_version(2, 2)?.reply()?;
+            let setup = conn.setup();
+            let (root, first, last) = (setup.roots[screen].root, setup.min_keycode, setup.max_keycode);
+            let keys = conn.get_keyboard_mapping(first, last - first + 1)?.reply()?;
+            let code = |sym: u32| keys.keysyms.chunks(keys.keysyms_per_keycode.max(1) as usize).position(|k| k.contains(&sym)).map(|i| first + i as u8);
+            const ALT_L: u32 = 0xffe9;
+            const TAB: u32 = 0xff09;
+            let keys = code(ALT_L).zip(code(TAB));
+            Ok(X { conn, root, keys })
+        };
+        open().inspect_err(|e| tracing::warn!("no pointer from a controller, nor taskbar progress: {e}")).ok()
+    })
+    .as_ref()
+}
+
+fn fake(events: &[(u8, u8)]) {
+    let Some(x) = x() else { return };
+    for (kind, detail) in events {
+        let _ = x.conn.xtest_fake_input(*kind, *detail, 0, x.root, 0, 0, 0);
+    }
+    let _ = x.conn.flush();
+}
+
+pub fn move_pointer(dx: i32, dy: i32) {
+    let Some(x) = x() else { return };
+    let step = |v: i32| v.clamp(i16::MIN.into(), i16::MAX.into()) as i16;
+    // Detail 1: relative to where it is.
+    let _ = x.conn.xtest_fake_input(MOTION_NOTIFY_EVENT, 1, 0, x.root, step(dx), step(dy), 0);
+    let _ = x.conn.flush();
+}
+
+pub fn right_click() {
+    fake(&[(BUTTON_PRESS_EVENT, 3), (BUTTON_RELEASE_EVENT, 3)]);
+}
+
+pub fn next_window() {
+    let Some((alt, tab)) = x().and_then(|x| x.keys) else { return };
+    fake(&[(KEY_PRESS_EVENT, alt), (KEY_PRESS_EVENT, tab), (KEY_RELEASE_EVENT, tab), (KEY_RELEASE_EVENT, alt)]);
+}
+
+/// XApp's hint, which Cinnamon's panel reads: 1 to 100, or none.
+pub fn window_progress(window: u32, percent: Option<u8>) {
+    let Some(x) = x() else { return };
+    let set = || -> Result<(), Box<dyn std::error::Error>> {
+        let hint = x.conn.intern_atom(false, b"_NET_WM_XAPP_PROGRESS")?.reply()?.atom;
+        match percent {
+            Some(p) => x.conn.change_property32(PropMode::REPLACE, window, hint, AtomEnum::CARDINAL, &[p.clamp(1, 100).into()])?,
+            None => x.conn.delete_property(window, hint)?,
+        };
+        Ok(x.conn.flush()?)
+    };
+    if let Err(e) = set() {
+        tracing::debug!("taskbar progress: {e}");
+    }
 }
 
 /// Memory goes back to the system sooner. By default glibc keeps a separate

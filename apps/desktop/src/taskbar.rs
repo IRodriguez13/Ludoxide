@@ -1,5 +1,6 @@
 //! The running download's progress on the taskbar button (Windows) or a
-//! percentage on the Dock icon (macOS), like Steam.
+//! percentage on the Dock icon (macOS), like Steam. On Linux it's the
+//! window's own progress, which Cinnamon's panel shows.
 
 /// What the taskbar shows: nothing, or progress (0..1) and whether it's paused.
 pub type Shown = Option<(f32, bool)>;
@@ -106,7 +107,15 @@ impl Taskbar {
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    fn apply(&mut self, _frame: &eframe::Frame, _key: Option<(u16, bool)>) -> bool {
+    fn apply(&mut self, frame: &eframe::Frame, key: Option<(u16, bool)>) -> bool {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let window = match frame.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Xlib(h)) => h.window as u32,
+            Ok(RawWindowHandle::Xcb(h)) => h.window.get(),
+            // Wayland has no such thing for a window.
+            _ => return true,
+        };
+        plat::window_progress(window, key.map(|(permille, _)| (permille / 10) as u8));
         true
     }
 }
