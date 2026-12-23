@@ -8,6 +8,9 @@ alwaysApply: true
 - Work goes on `dev` or a branch from it; `master` is released.
 - Commit and push only with the maintainer's OK, after showing the files and the
   diff summary.
+- One commit, one change: it builds and passes the tests on its own.
+- Each large feature is made in its own `git worktree` and branch, and joins
+  `dev` once its tests pass there.
 - `type(scope): summary` in English (titles become the changelog, see
   `CONTRIBUTING.md`), signed off with `git commit -s`. No co-author lines for
   tools or agents.
