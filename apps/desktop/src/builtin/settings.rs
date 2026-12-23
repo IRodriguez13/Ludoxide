@@ -1090,7 +1090,9 @@ fn language(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
 fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler: &mut Option<bool>) {
     let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Interface"), |ui| {
-        switch_row(ui, t, t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), &mut f.close_to_tray);
+        if plat::TRAY {
+            switch_row(ui, t, t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), &mut f.close_to_tray);
+        }
         if cfg!(windows) {
             switch_row(ui, t, t!("Close Steam after the game"), t!("Games with anti-cheat run through the official Steam client. If SteamInRust started it for the game, it closes again a few seconds after the game does."), &mut f.close_steam);
         }

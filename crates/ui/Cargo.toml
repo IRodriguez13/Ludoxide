@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+plat.workspace = true
 egui = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["rc"] }
 i18n.workspace = true

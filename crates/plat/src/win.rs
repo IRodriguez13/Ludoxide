@@ -1,16 +1,22 @@
-//! Putting the PC to sleep, restarting it and shutting it down, from the
-//! overlay's Power window and Big Picture's menu (Windows and macOS).
+use crate::{Font, Power};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Power {
-    Sleep,
-    Restart,
-    ShutDown,
+pub const DRAG_STRIP: f32 = 0.0;
+pub const TRAY: bool = true;
+pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+
+pub fn fallback_fonts() -> Vec<Font> {
+    let Some(windows) = std::env::var_os("WINDIR") else {
+        return Vec::new();
+    };
+    let dir = std::path::PathBuf::from(windows).join("Fonts");
+    // Bold Chinese, for headings and buttons, is a separate file.
+    [("msyh.ttc", false), ("YuGothM.ttc", false), ("malgun.ttf", false), ("Nirmala.ttc", false), ("tahoma.ttf", false), ("seguisym.ttf", false), ("msyhbd.ttc", true)]
+        .iter()
+        .map(|&(f, bold)| Font { path: dir.join(f), face: 0, bold })
+        .collect()
 }
 
-/// Do it, like the OS power menu would: programs get to save and may object.
-#[cfg(windows)]
-pub fn run(what: Power) {
+pub fn power(what: Power) {
     use std::os::windows::process::CommandExt;
     let flag = match what {
         // Comes back once the PC wakes up, so not on the UI's thread.
@@ -35,19 +41,3 @@ pub fn run(what: Power) {
         tracing::warn!("couldn't start shutdown.exe: {e}");
     }
 }
-
-#[cfg(target_os = "macos")]
-pub fn run(what: Power) {
-    let action = match what {
-        Power::Sleep => "sleep",
-        Power::Restart => "restart",
-        Power::ShutDown => "shut down",
-    };
-    let script = format!("tell application \"System Events\" to {action}");
-    if let Err(e) = std::process::Command::new("osascript").args(["-e", &script]).spawn() {
-        tracing::warn!("couldn't run macOS power action ({action}): {e}");
-    }
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn run(_: Power) {}

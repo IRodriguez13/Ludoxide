@@ -74,12 +74,15 @@ fn tray_picture(logo: ui::brand::Logo) -> Option<tray_icon::Icon> {
 impl Tray {
     pub fn new(ctx: &egui::Context, logo: ui::brand::Logo) -> Self {
         let (tx, rx) = mpsc::channel();
-        let icon = TrayIconBuilder::new()
-            .with_tooltip("SteamInRust")
-            .with_icon(tray_picture(logo).expect("valid icon"))
-            .build()
-            .map_err(|e| tracing::warn!("tray icon unavailable: {e}"))
-            .ok();
+        let build = || {
+            TrayIconBuilder::new()
+                .with_tooltip("SteamInRust")
+                .with_icon(tray_picture(logo).expect("valid icon"))
+                .build()
+                .map_err(|e| tracing::warn!("tray icon unavailable: {e}"))
+                .ok()
+        };
+        let icon = plat::TRAY.then(build).flatten();
         let (events_tx, repaint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
             let cmd = match e {
@@ -99,6 +102,9 @@ impl Tray {
 
     /// Show another version of the logo (picked in Settings → Appearance).
     pub fn set_icon(&self, logo: ui::brand::Logo) {
+        if !plat::TRAY {
+            return;
+        }
         let (Some(tray), Some(icon)) = (&self._icon, tray_picture(logo)) else {
             tracing::warn!("tray icon not updated: no tray icon");
             return;
@@ -140,6 +146,9 @@ impl Tray {
 
 /// Keep the menu window alive (hidden when closed) and feed it fresh data.
 pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
+    if !plat::TRAY {
+        return;
+    }
     let open = app.tray.menu.lock().unwrap().open;
     let recent = if open && app.state.phase == client::state::Phase::LoggedIn { crate::bigpicture::screens::with_library(app, &mut Vec::new(), |lib, cx| lib.recent_installed(cx, RECENT)) } else { None };
     app.tray.menu.lock().unwrap().data = MenuData { recent: recent.unwrap_or_default(), ..snapshot(app) };

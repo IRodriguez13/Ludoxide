@@ -288,7 +288,7 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
         7 => {
             let me = f.app.state.me().map(|m| m.state).unwrap_or(PersonaState::Online);
             let armed = f.now < bp.settings.confirm_until;
-            vec![
+            let mut rows = vec![
                 Row::Info { label: t!("Profile name").to_string(), value: f.app.state.persona_name.clone() },
                 choice(t!("Status"), "", i18n::tr_dyn(me.label()), act(move |_, f, _| super::chat::send(f, Command::SetPersonaState(next_in(&STATUSES, me))))),
                 toggle(t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), flags.ask_account, flag(|x| &mut x.ask_account)),
@@ -308,7 +308,11 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                         }
                     }),
                 },
-            ]
+            ];
+            if !plat::TRAY {
+                rows.remove(3); // Close to tray
+            }
+            rows
         }
         _ => {
             let lang = i18n::language();

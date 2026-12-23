@@ -1380,23 +1380,6 @@ const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf
 const INTER_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
 const PHOSPHOR: &[u8] = include_bytes!("../assets/Phosphor.ttf");
 
-/// The operating system's fonts for Chinese, Japanese, Korean, Hindi, Thai,
-/// Arabic and symbols (whichever exist), in fallback order.
-fn system_font_files() -> Vec<std::path::PathBuf> {
-    use std::path::PathBuf;
-    if cfg!(target_os = "macos") {
-        let dir = PathBuf::from("/System/Library/Fonts");
-        ["Hiragino Sans GB.ttc", "ヒラギノ角ゴシック W3.ttc", "AppleSDGothicNeo.ttc", "Kohinoor.ttc", "ThonburiUI.ttc", "SFArabic.ttf", "Apple Symbols.ttf"]
-            .iter()
-            .map(|f| dir.join(f))
-            .collect()
-    } else if let Some(dir) = std::env::var_os("WINDIR").map(|w| PathBuf::from(w).join("Fonts")) {
-        ["msyh.ttc", "YuGothM.ttc", "malgun.ttf", "Nirmala.ttc", "tahoma.ttf", "seguisym.ttf"].iter().map(|f| dir.join(f)).collect()
-    } else {
-        Vec::new()
-    }
-}
-
 /// A system font file, mapped into memory instead of copied: only the parts
 /// actually drawn get loaded, and they count as shared file cache rather than
 /// the app's own memory (the CJK fonts are 70+ MB together).
@@ -1413,21 +1396,23 @@ pub fn install_fonts(ctx: &egui::Context) {
     install_fonts_for(ctx, None);
 }
 
+/// A system font mapped into memory.
+struct SystemFont {
+    name: String,
+    bytes: &'static [u8],
+    face: u32,
+    bold: bool,
+}
+
 /// The system fonts, mapped once for the whole run.
-fn system_fonts() -> &'static [(String, &'static [u8])] {
-    static FONTS: std::sync::OnceLock<Vec<(String, &'static [u8])>> = std::sync::OnceLock::new();
+fn system_fonts() -> &'static [SystemFont] {
+    static FONTS: std::sync::OnceLock<Vec<SystemFont>> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
-        let mut out = Vec::new();
-        for path in system_font_files() {
-            if let Some(bytes) = map_font(&path) {
-                out.push((format!("system-{}", path.file_name().unwrap_or_default().to_string_lossy()), bytes));
-            }
-        }
-        // Bold Chinese for headings and buttons (Windows ships it separately).
-        if let Some(bytes) = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts").join("msyhbd.ttc")).and_then(|p| map_font(&p)) {
-            out.push(("system-msyhbd".into(), bytes));
-        }
-        out
+        let mapped = |f: plat::Font| {
+            let name = format!("system-{}-{}", f.path.file_name()?.to_string_lossy(), f.face);
+            Some(SystemFont { name, bytes: map_font(&f.path)?, face: f.face, bold: f.bold })
+        };
+        plat::fallback_fonts().into_iter().filter_map(mapped).collect()
     })
 }
 
@@ -1439,7 +1424,7 @@ pub fn install_fonts_for(ctx: &egui::Context, theme: Option<&Theme>) {
     let from_theme = |p: &Option<String>| -> Option<Arc<[u8]>> { theme.and_then(|t| t.assets.get(p.as_deref()?)) };
     let mut add = |name: &str, own: Option<Arc<[u8]>>, builtin: &'static [u8]| {
         let data = match own {
-            Some(b) => egui::FontData::from_owned(b.to_vec()),
+            Some(b) => egui::FontData::from_blob(Arc::new(b), 0),
             None => egui::FontData::from_static(builtin),
         };
         fonts.font_data.insert(name.into(), Arc::new(data));
@@ -1452,18 +1437,18 @@ pub fn install_fonts_for(ctx: &egui::Context, theme: Option<&Theme>) {
     add("phosphor", None, PHOSPHOR);
     let icon_font = theme.and_then(|t| from_theme(&t.icons.font));
     if let Some(b) = icon_font.clone() {
-        fonts.font_data.insert("theme-icons".into(), Arc::new(egui::FontData::from_owned(b.to_vec())));
+        fonts.font_data.insert("theme-icons".into(), Arc::new(egui::FontData::from_blob(Arc::new(b), 0)));
     }
     // System fonts for scripts Inter doesn't cover, so game names in Chinese,
     // Japanese, Korean, Thai, Arabic, Hindi… show instead of empty boxes.
     let mut system: Vec<String> = Vec::new();
     let mut bold_cjk = None;
-    for (name, bytes) in system_fonts() {
-        fonts.font_data.insert(name.clone(), Arc::new(egui::FontData::from_static(bytes)));
-        if name == "system-msyhbd" {
-            bold_cjk = Some(name.clone());
+    for f in system_fonts() {
+        fonts.font_data.insert(f.name.clone(), Arc::new(egui::FontData { index: f.face, ..egui::FontData::from_static(f.bytes) }));
+        if f.bold {
+            bold_cjk = Some(f.name.clone());
         } else {
-            system.push(name.clone());
+            system.push(f.name.clone());
         }
     }
     // egui's bundled fonts stay as fallbacks for emoji and rare scripts.

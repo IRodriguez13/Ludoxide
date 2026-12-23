@@ -256,13 +256,44 @@ pub fn traffic_light_space(ui: &mut Ui) {
     }
 }
 
+/// The button-free strip to grab the window by, when we draw the frame.
+pub fn drag_strip() -> f32 {
+    if system_frame() { 0.0 } else { plat::DRAG_STRIP }
+}
+
+fn wm_drag_id(viewport: egui::ViewportId) -> Id {
+    Id::unique(("wm-drag", viewport))
+}
+
+/// Where the window manager keeps the pointer during a move or resize, the
+/// button's release never reaches us and egui would think it's still held (the
+/// next drag would then do nothing). Release it ourselves.
+pub fn release_after_wm_drag(ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    let id = wm_drag_id(raw_input.viewport_id);
+    if let Some(pos) = ctx.data_mut(|d| d.remove_temp::<egui::Pos2>(id)) {
+        raw_input.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    }
+}
+
+/// Hand the pointer to the window manager to move or resize the window.
+fn start_wm_drag(ctx: &egui::Context, command: ViewportCommand) {
+    ctx.send_viewport_cmd(command);
+    if plat::WINDOW_DRAG_KEEPS_POINTER {
+        let pos = ctx.input(|i| i.pointer.latest_pos()).unwrap_or_default();
+        // Read before `data_mut`: it holds the context's lock.
+        let id = wm_drag_id(ctx.viewport_id());
+        ctx.data_mut(|d| d.insert_temp(id, pos));
+        ctx.request_repaint();
+    }
+}
+
 /// Make `rect` move the window when dragged (double-click maximizes).
 /// Call it before adding widgets on top, so they still get their clicks.
 pub fn drag_area(ui: &mut Ui, rect: Rect, can_maximize: bool) {
     // One id per drag area (a window can have several, e.g. Friends & Chat).
     let resp = ui.interact(rect, Id::unique(("window-drag", rect.min.x as i32, rect.min.y as i32)), Sense::click_and_drag());
     if resp.drag_started_by(egui::PointerButton::Primary) {
-        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+        start_wm_drag(ui.ctx(), ViewportCommand::StartDrag);
     }
     if can_maximize && resp.double_clicked() {
         toggle_maximized(ui.ctx());
@@ -347,7 +378,7 @@ pub fn resize_handles(ctx: &egui::Context) {
                     ui.ctx().set_cursor_icon(cursor);
                 }
                 if resp.drag_started() {
-                    ui.ctx().send_viewport_cmd(ViewportCommand::BeginResize(dir));
+                    start_wm_drag(ui.ctx(), ViewportCommand::BeginResize(dir));
                 }
             });
     }
@@ -389,7 +420,41 @@ pub fn resize_edges(ui: &mut Ui) {
             ctx.set_cursor_icon(cursor);
         }
         if resp.drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
+            start_wm_drag(&ctx, ViewportCommand::BeginResize(dir));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, pos2};
+
+    /// One frame with a window-wide drag area; did it ask to move the window?
+    fn frame(ctx: &egui::Context, events: Vec<Event>) -> bool {
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 60.0));
+        let mut input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        release_after_wm_drag(ctx, &mut input);
+        let mut out = ctx.run_ui(input, |ui| drag_area(ui, screen, true));
+        out.textures_delta.clear(); // nothing draws them here
+        out.viewport_output.values().any(|v| v.commands.contains(&ViewportCommand::StartDrag))
+    }
+
+    /// The window manager keeps the button's release to itself, so the second
+    /// drag only works if we let go of the button ourselves.
+    #[test]
+    fn window_can_be_dragged_again() {
+        let ctx = egui::Context::default();
+        let press = |x: f32| vec![Event::PointerMoved(pos2(x, 30.0)), Event::PointerButton { pos: pos2(x, 30.0), button: PointerButton::Primary, pressed: true, modifiers: Default::default() }];
+        for (i, x) in [50.0, 200.0].into_iter().enumerate() {
+            frame(&ctx, vec![Event::PointerMoved(pos2(x, 30.0))]);
+            frame(&ctx, press(x));
+            let started = (1..=5).any(|step| frame(&ctx, vec![Event::PointerMoved(pos2(x + step as f32 * 10.0, 30.0))]));
+            assert!(started, "drag {} didn't start", i + 1);
+            if !plat::WINDOW_DRAG_KEEPS_POINTER {
+                let up = Event::PointerButton { pos: pos2(x, 30.0), button: PointerButton::Primary, pressed: false, modifiers: Default::default() };
+                frame(&ctx, vec![up]);
+            }
         }
     }
 }

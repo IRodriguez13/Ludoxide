@@ -934,8 +934,7 @@ impl SteamApp {
             return;
         }
         if std::mem::take(&mut self.launch_only) && !self.hidden {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.hidden = true;
+            self.to_background(ctx);
         }
         for raw in std::mem::take(&mut self.pending_links) {
             let nav = |page: &str, arg: Option<String>| Action::Navigate { page: page.into(), arg };
@@ -972,6 +971,17 @@ impl SteamApp {
                 Some(Link::Page(p)) => actions.push(nav(p, None)),
                 Some(Link::Show) | None => {}
             }
+        }
+    }
+
+    /// Get the main window out of the way: into the tray, or minimized where
+    /// there's no tray to bring it back from.
+    fn to_background(&mut self, ctx: &egui::Context) {
+        if plat::TRAY {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
     }
 
@@ -1104,7 +1114,7 @@ impl SteamApp {
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 exit = ui::widgets::button(ui, &t, Some(ui::icons::POWER), i18n::tr("Exit anyway"), ui::widgets::Kind::Danger, ui::widgets::Size::Md).clicked();
-                tray = ui::widgets::button(ui, &t, None, i18n::tr("Keep downloading in the tray"), ui::widgets::Kind::Secondary, ui::widgets::Size::Md).clicked();
+                tray = plat::TRAY && ui::widgets::button(ui, &t, None, i18n::tr("Keep downloading in the tray"), ui::widgets::Kind::Secondary, ui::widgets::Size::Md).clicked();
                 cancel = ui::widgets::button(ui, &t, None, i18n::tr("Cancel"), ui::widgets::Kind::Ghost, ui::widgets::Size::Md).clicked();
             });
         });
@@ -1114,8 +1124,7 @@ impl SteamApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if tray {
             self.confirm_exit = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.hidden = true;
+            self.to_background(ctx);
         } else if cancel {
             self.confirm_exit = false;
         }
@@ -1369,6 +1378,7 @@ impl eframe::App for SteamApp {
     /// focused, `--type-submit` adds Ctrl+Enter).
     /// `--drag=x1,y1,x2,y2` drags.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        crate::chrome::release_after_wm_drag(ctx, raw_input);
         if raw_input.viewport_id != egui::ViewportId::ROOT {
             return;
         }
@@ -1462,10 +1472,9 @@ impl eframe::App for SteamApp {
 
         // Closing the window hides it in the tray (like Steam) unless "Exit" was chosen.
         let signed_in_now = self.state.phase == Phase::LoggedIn;
-        if ctx.input(|i| i.viewport().close_requested()) && self.prefs.close_to_tray && signed_in_now && !self.exiting {
+        if ctx.input(|i| i.viewport().close_requested()) && plat::TRAY && self.prefs.close_to_tray && signed_in_now && !self.exiting {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.hidden = true;
+            self.to_background(&ctx);
         } else if ctx.input(|i| i.viewport().close_requested()) && !self.exiting && self.downloading() {
             // Closing for real while something downloads: ask first.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

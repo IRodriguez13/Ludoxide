@@ -166,15 +166,15 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
         (true, _, Some(_)) => m.confirm_quit = false,
         (_, true, Some(0)) => {
             m.closing = Some(now);
-            crate::power::run(crate::power::Power::Sleep);
+            plat::power(plat::Power::Sleep);
         }
         (_, true, Some(1)) => {
             m.closing = Some(now);
-            crate::power::run(crate::power::Power::Restart);
+            plat::power(plat::Power::Restart);
         }
         (_, true, Some(2)) => {
             m.closing = Some(now);
-            crate::power::run(crate::power::Power::ShutDown);
+            plat::power(plat::Power::ShutDown);
         }
         (_, true, Some(_)) => m.power_menu = false,
         (_, _, Some(0)) => {

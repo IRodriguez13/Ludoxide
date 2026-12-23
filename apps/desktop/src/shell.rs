@@ -21,7 +21,7 @@ pub fn show(app: &mut SteamApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let lay = t.layout.clone();
 
     egui::Panel::top("topbar")
-        .exact_size(lay.top_bar_height)
+        .exact_size(lay.top_bar_height + crate::chrome::drag_strip())
         .resizable(false)
         .frame(egui::Frame::new())
         .show(ui, |ui| {
@@ -248,9 +248,10 @@ fn current_section(app: &SteamApp) -> String {
 /// the window buttons. The right side is laid out first so the sections
 /// always get what's left, spacing out as the window widens.
 fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>) {
-    let full = ui.max_rect();
+    let mut full = ui.max_rect();
     // Empty parts of the bar move the window (we draw our own title bar).
     crate::chrome::drag_area(ui, full, true);
+    full.min.y += crate::chrome::drag_strip();
     let wide = full.width() >= 1400.0;
 
     let mut right = ui.new_child(egui::UiBuilder::new().max_rect(full).layout(Layout::right_to_left(Align::Center)));

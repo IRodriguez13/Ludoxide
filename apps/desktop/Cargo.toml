@@ -10,6 +10,7 @@ name = "steam-rs"
 path = "src/main.rs"
 
 [dependencies]
+plat.workspace = true
 client.workspace = true
 extensions.workspace = true
 plugins.workspace = true

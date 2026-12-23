@@ -14,7 +14,7 @@
 use ui::widgets::EditMenu;
 use i18n::t;
 use crate::app::SteamApp;
-use crate::power::Power;
+use plat::Power;
 use client::Command;
 use egui::{Align, Align2, Color32, CornerRadius, Key, Layout, Margin, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use extensions::Action;
@@ -1438,7 +1438,7 @@ fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
                     }
                 }
                 Leave::App => app.exit_with_game(),
-                Leave::Pc(what) => crate::power::run(what),
+                Leave::Pc(what) => plat::power(what),
             }
         }
     });
