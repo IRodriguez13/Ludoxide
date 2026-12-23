@@ -46,13 +46,15 @@ qrcode = { version = "0.14", default-features = false }
 global-hotkey = "0.9"
 toml = "1"
 sys-locale = "0.3"
-tray-icon = "0.26"
+# ksni: the tray over D-Bus on Linux, without GTK and its event loop.
+tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 
 # UI
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "persistence", "clipboard", "x11", "wayland"] }
 egui = "0.37"
 egui_extras = { version = "0.37", default-features = false, features = ["image", "gif", "webp", "svg"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fast_image_resize = { version = "5", features = ["image"] }
 
 # Async + network
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

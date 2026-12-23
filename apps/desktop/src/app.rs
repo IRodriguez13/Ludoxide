@@ -897,10 +897,7 @@ impl SteamApp {
                 }
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
                 match was {
-                    WindowWas::Tray => {
-                        self.hidden = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                    }
+                    WindowWas::Tray => self.to_background(ctx),
                     WindowWas::Minimized => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
                     WindowWas::Shown => {}
                 }
@@ -977,7 +974,7 @@ impl SteamApp {
     /// Get the main window out of the way: into the tray, or minimized where
     /// there's no tray to bring it back from.
     fn to_background(&mut self, ctx: &egui::Context) {
-        if plat::TRAY {
+        if plat::tray() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
         } else {
@@ -1114,7 +1111,7 @@ impl SteamApp {
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 exit = ui::widgets::button(ui, &t, Some(ui::icons::POWER), i18n::tr("Exit anyway"), ui::widgets::Kind::Danger, ui::widgets::Size::Md).clicked();
-                tray = plat::TRAY && ui::widgets::button(ui, &t, None, i18n::tr("Keep downloading in the tray"), ui::widgets::Kind::Secondary, ui::widgets::Size::Md).clicked();
+                tray = plat::tray() && ui::widgets::button(ui, &t, None, i18n::tr("Keep downloading in the tray"), ui::widgets::Kind::Secondary, ui::widgets::Size::Md).clicked();
                 cancel = ui::widgets::button(ui, &t, None, i18n::tr("Cancel"), ui::widgets::Kind::Ghost, ui::widgets::Size::Md).clicked();
             });
         });
@@ -1472,7 +1469,7 @@ impl eframe::App for SteamApp {
 
         // Closing the window hides it in the tray (like Steam) unless "Exit" was chosen.
         let signed_in_now = self.state.phase == Phase::LoggedIn;
-        if ctx.input(|i| i.viewport().close_requested()) && plat::TRAY && self.prefs.close_to_tray && signed_in_now && !self.exiting {
+        if ctx.input(|i| i.viewport().close_requested()) && self.prefs.close_to_tray && signed_in_now && !self.exiting && plat::tray() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.to_background(&ctx);
         } else if ctx.input(|i| i.viewport().close_requested()) && !self.exiting && self.downloading() {

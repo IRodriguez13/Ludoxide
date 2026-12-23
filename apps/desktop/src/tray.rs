@@ -5,17 +5,23 @@
 //! instantly; it repaints on its own (it doesn't wait for the main window),
 //! and it sizes itself to its contents so every item, Exit included, shows
 //! at any UI zoom.
+//!
+//! Where the system draws tray menus itself (`plat::TRAY_MENU_IS_OURS` is
+//! false), it gets the same items as a plain list instead.
 
 use crate::app::SteamApp;
 use crate::builtin::library::RecentGame;
 use egui::{Align2, CornerRadius, Pos2, Sense, Stroke, Ui, ViewportBuilder, ViewportId, pos2, vec2};
 use i18n::t;
 use model::{Persona, PersonaState};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use ui::{Theme, icons, widgets as w};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TrayCmd {
     Show,
     /// Right-click at this screen position (physical pixels).
@@ -63,6 +69,20 @@ pub struct Tray {
     menu: Arc<Mutex<MenuState>>,
     /// The menu window exists (created on first use, then kept hidden).
     created: bool,
+    /// The list the system draws the menu from, and when it was last checked.
+    items: Vec<Item>,
+    checked: Option<Instant>,
+    /// What each of its items does, by id.
+    commands: Arc<Mutex<HashMap<String, TrayCmd>>>,
+}
+
+/// A line of the menu the system draws.
+#[derive(Debug, Clone, PartialEq)]
+enum Item {
+    Line,
+    Do(String, TrayCmd),
+    /// One of a few choices, and whether it's the current one.
+    Pick(String, TrayCmd, bool),
 }
 
 /// `logo` drawn at the size the tray shows it at, so it isn't blurry.
@@ -82,7 +102,7 @@ impl Tray {
                 .map_err(|e| tracing::warn!("tray icon unavailable: {e}"))
                 .ok()
         };
-        let icon = plat::TRAY.then(build).flatten();
+        let icon = plat::can_hide_windows().then(build).flatten();
         let (events_tx, repaint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
             let cmd = match e {
@@ -96,13 +116,23 @@ impl Tray {
                 repaint.request_repaint();
             }
         }));
+        let commands: Arc<Mutex<HashMap<String, TrayCmd>>> = Default::default();
+        if !plat::TRAY_MENU_IS_OURS {
+            let (events_tx, repaint, commands) = (tx.clone(), ctx.clone(), commands.clone());
+            MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+                if let Some(cmd) = commands.lock().unwrap().get(&e.id.0) {
+                    let _ = events_tx.send(*cmd);
+                    repaint.request_repaint();
+                }
+            }));
+        }
         let menu = MenuState { height: 400.0, ..Default::default() };
-        Self { _icon: icon, rx, tx: Arc::new(Mutex::new(tx)), menu: Arc::new(Mutex::new(menu)), created: false }
+        Self { _icon: icon, rx, tx: Arc::new(Mutex::new(tx)), menu: Arc::new(Mutex::new(menu)), created: false, items: Vec::new(), checked: None, commands }
     }
 
     /// Show another version of the logo (picked in Settings → Appearance).
     pub fn set_icon(&self, logo: ui::brand::Logo) {
-        if !plat::TRAY {
+        if !plat::can_hide_windows() {
             return;
         }
         let (Some(tray), Some(icon)) = (&self._icon, tray_picture(logo)) else {
@@ -123,6 +153,37 @@ impl Tray {
         m.had_focus = false;
     }
 
+    /// Give the system the menu to draw, if it changed.
+    fn set_items(&mut self, items: Vec<Item>) {
+        let Some(icon) = &self._icon else { return };
+        if items == self.items {
+            return;
+        }
+        let menu = Menu::new();
+        let mut commands = HashMap::new();
+        for item in &items {
+            let entry: Box<dyn IsMenuItem> = match item {
+                Item::Line => Box::new(PredefinedMenuItem::separator()),
+                Item::Do(label, cmd) | Item::Pick(label, cmd, _) => {
+                    let id = format!("{cmd:?}");
+                    commands.insert(id.clone(), *cmd);
+                    // A single & would mark a keyboard shortcut.
+                    let label = label.replace('&', "&&");
+                    match item {
+                        Item::Pick(_, _, on) => Box::new(CheckMenuItem::with_id(id, label, true, *on, None)),
+                        _ => Box::new(MenuItem::with_id(id, label, true, None)),
+                    }
+                }
+            };
+            if let Err(e) = menu.append(entry.as_ref()) {
+                tracing::warn!("tray menu: {e}");
+            }
+        }
+        *self.commands.lock().unwrap() = commands;
+        icon.set_menu(Some(Box::new(menu)));
+        self.items = items;
+    }
+
     pub fn poll(&mut self, ctx: &egui::Context) -> Vec<TrayCmd> {
         let mut out = Vec::new();
         for cmd in self.rx.try_iter() {
@@ -137,6 +198,13 @@ impl Tray {
                     m.had_focus = false;
                     ctx.request_repaint_of(ViewportId::from_hash_of(MENU_ID));
                 }
+                TrayCmd::Status(_) => {
+                    // The system's menu ticked it by itself; show what it
+                    // really is again, whether or not the change works.
+                    self.items.clear();
+                    self.checked = None;
+                    out.push(cmd);
+                }
                 other => out.push(other),
             }
         }
@@ -146,12 +214,21 @@ impl Tray {
 
 /// Keep the menu window alive (hidden when closed) and feed it fresh data.
 pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
-    if !plat::TRAY {
+    if !plat::can_hide_windows() {
+        return;
+    }
+    if !plat::TRAY_MENU_IS_OURS {
+        // The system may open it at any time, so it's kept up to date.
+        if app.tray.checked.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            app.tray.checked = Some(Instant::now());
+            let data = MenuData { recent: recent_games(app), ..snapshot(app) };
+            app.tray.set_items(items(&data));
+        }
         return;
     }
     let open = app.tray.menu.lock().unwrap().open;
-    let recent = if open && app.state.phase == client::state::Phase::LoggedIn { crate::bigpicture::screens::with_library(app, &mut Vec::new(), |lib, cx| lib.recent_installed(cx, RECENT)) } else { None };
-    app.tray.menu.lock().unwrap().data = MenuData { recent: recent.unwrap_or_default(), ..snapshot(app) };
+    let recent = if open { recent_games(app) } else { Vec::new() };
+    app.tray.menu.lock().unwrap().data = MenuData { recent, ..snapshot(app) };
     // Created hidden right away, so even the first right-click is instant.
     app.tray.created = true;
     let (pos, size) = {
@@ -220,6 +297,57 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
     });
 }
 
+fn recent_games(app: &mut SteamApp) -> Vec<RecentGame> {
+    if app.state.phase != client::state::Phase::LoggedIn {
+        return Vec::new();
+    }
+    crate::bigpicture::screens::with_library(app, &mut Vec::new(), |lib, cx| lib.recent_installed(cx, RECENT)).unwrap_or_default()
+}
+
+const STATUSES: [PersonaState; 4] = [PersonaState::Online, PersonaState::Away, PersonaState::Busy, PersonaState::Invisible];
+
+fn pages() -> [(&'static str, &'static str, TrayCmd); 7] {
+    [
+        (icons::STORE, t!("Store"), TrayCmd::Page("store")),
+        (icons::BOOKS, t!("Library"), TrayCmd::Page("library")),
+        (icons::CHATS, t!("Community"), TrayCmd::Page("community")),
+        (icons::USERS, t!("Friends"), TrayCmd::Friends),
+        (icons::USER_CIRCLE, t!("Profile"), TrayCmd::Page("profile")),
+        (icons::DOWNLOAD, t!("Downloads"), TrayCmd::Page("downloads")),
+        (icons::GEAR, t!("Settings"), TrayCmd::Page("settings")),
+    ]
+}
+
+/// What to add to a page's name: friends online, the download's progress.
+fn extra(d: &MenuData, cmd: TrayCmd) -> Option<String> {
+    match cmd {
+        TrayCmd::Friends => (d.online > 0).then(|| t!("{n} online", n = d.online)),
+        TrayCmd::Page("downloads") => d.download.clone(),
+        _ => None,
+    }
+}
+
+/// The menu as a plain list. Starts with the app itself: some desktops open
+/// the menu on a left click too, so that can't be the only way to show it.
+fn items(d: &MenuData) -> Vec<Item> {
+    let mut out = vec![Item::Do("SteamInRust".into(), TrayCmd::Show), Item::Line];
+    if d.signed_in {
+        out.extend(STATUSES.map(|s| Item::Pick(i18n::tr_dyn(s.label()).to_string(), TrayCmd::Status(s), d.me.state == s)));
+        out.push(Item::Line);
+    }
+    if !d.recent.is_empty() {
+        out.extend(d.recent.iter().map(|g| Item::Do(g.name.clone(), TrayCmd::Play(g.app_id))));
+        out.push(Item::Line);
+    }
+    out.extend(pages().map(|(_, label, cmd)| {
+        let label = extra(d, cmd).map_or(label.to_string(), |x| format!("{label} ({x})"));
+        Item::Do(label, cmd)
+    }));
+    out.push(Item::Line);
+    out.push(Item::Do(t!("Exit SteamInRust").to_string(), TrayCmd::Exit));
+    out
+}
+
 fn snapshot(app: &SteamApp) -> MenuData {
     let me = app.state.persona(app.state.steam_id);
     MenuData {
@@ -259,12 +387,12 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
         ui.add_space(t.spacing.sm);
         // Statuses in a 2×2 grid, in the theme's chip style.
         let chip = &t.components.chip;
-        let states = [(PersonaState::Online, t.online), (PersonaState::Away, t.away), (PersonaState::Busy, t.danger), (PersonaState::Invisible, t.text_faint)];
-        for pair in states.chunks(2) {
+        let colors = [t.online, t.away, t.danger, t.text_faint];
+        for pair in STATUSES.iter().zip(&colors).collect::<Vec<_>>().chunks(2) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = t.spacing.xs;
                 let cell = ((ui.available_width() - t.spacing.xs) / 2.0).floor();
-                for (s, color) in pair {
+                for &(s, color) in pair {
                     let on = d.me.state == *s;
                     let (r, resp) = ui.allocate_exact_size(vec2(cell, t.height_of(chip, 28.0).min(30.0)), Sense::click());
                     let look = t.look(chip, w::interact(ui, &resp, on));
@@ -298,23 +426,9 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
     if !d.recent.is_empty() {
         separator(ui, t);
     }
-    let items: [(&str, &str, TrayCmd); 7] = [
-        (icons::STORE, t!("Store"), TrayCmd::Page("store")),
-        (icons::BOOKS, t!("Library"), TrayCmd::Page("library")),
-        (icons::CHATS, t!("Community"), TrayCmd::Page("community")),
-        (icons::USERS, t!("Friends"), TrayCmd::Friends),
-        (icons::USER_CIRCLE, t!("Profile"), TrayCmd::Page("profile")),
-        (icons::DOWNLOAD, t!("Downloads"), TrayCmd::Page("downloads")),
-        (icons::GEAR, t!("Settings"), TrayCmd::Page("settings")),
-    ];
-    for (icon, label, cmd) in items {
-        let extra = match cmd {
-            TrayCmd::Friends => (d.online > 0).then(|| t!("{n} online", n = d.online)),
-            TrayCmd::Page("downloads") => d.download.clone(),
-            _ => None,
-        };
+    for (icon, label, cmd) in pages() {
         let resp = w::menu_item(ui, t, icon, label);
-        if let Some(extra) = extra {
+        if let Some(extra) = extra(d, cmd) {
             let look = t.look(item, ui::theme::Interact::default());
             ui.painter().text(pos2(resp.rect.right() - item_pad, resp.rect.center().y), Align2::RIGHT_CENTER, extra, t.font_of(&t.components.chip), look.icon);
         }
@@ -332,4 +446,32 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
 fn separator(ui: &mut Ui, t: &Theme) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.spacing.sm * 2.0 + 1.0), Sense::hover());
     ui.painter().hline(r.x_range().shrink(6.0), r.center().y, Stroke::new(1.0, t.border));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_menu_has_everything_once() {
+        let mut d = MenuData { online: 3, download: Some("42%".into()), ..Default::default() };
+        let picks = |items: &[Item]| items.iter().filter(|i| matches!(i, Item::Pick(..))).count();
+        assert_eq!(picks(&items(&d)), 0, "no status to pick before signing in");
+        d.signed_in = true;
+        d.me.state = PersonaState::Away;
+        d.recent = vec![RecentGame { app_id: 10, name: "Rock & Roll".into(), icon: None }];
+        let list = items(&d);
+        assert_eq!(list.first(), Some(&Item::Do("SteamInRust".into(), TrayCmd::Show)));
+        assert!(matches!(list.last(), Some(Item::Do(_, TrayCmd::Exit))));
+        assert!(list.contains(&Item::Do("Rock & Roll".into(), TrayCmd::Play(10))));
+        let on: Vec<_> = list.iter().filter_map(|i| if let Item::Pick(_, cmd, true) = i { Some(*cmd) } else { None }).collect();
+        assert_eq!(on, [TrayCmd::Status(PersonaState::Away)]);
+        assert!(list.iter().any(|i| matches!(i, Item::Do(l, TrayCmd::Page("downloads")) if l.ends_with("(42%)"))));
+        // Items are told apart by their command, so none may repeat.
+        let mut ids: Vec<_> = list.iter().filter_map(|i| if let Item::Do(_, c) | Item::Pick(_, c, _) = i { Some(format!("{c:?}")) } else { None }).collect();
+        let all = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), all);
+    }
 }

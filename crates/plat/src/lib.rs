@@ -22,8 +22,20 @@ pub const DRAG_STRIP: f32 = imp::DRAG_STRIP;
 /// window, so the app never hears the button's release?
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = imp::WINDOW_DRAG_KEEPS_POINTER;
 
-/// Is there a working tray icon to bring a hidden window back from?
-pub const TRAY: bool = imp::TRAY;
+/// Who draws the tray icon's menu: we do, where clicks on the icon are
+/// reported; otherwise the system does, from a list of items.
+pub const TRAY_MENU_IS_OURS: bool = imp::TRAY_MENU_IS_OURS;
+
+/// Can windows be hidden and shown again? A tray icon is only useful then.
+pub fn can_hide_windows() -> bool {
+    imp::can_hide_windows()
+}
+
+/// Is there a tray to bring a hidden window back from? Changes while running
+/// where the tray is a program of its own.
+pub fn tray() -> bool {
+    can_hide_windows() && imp::tray()
+}
 
 /// A font installed on the system.
 #[derive(Debug, Clone, PartialEq)]

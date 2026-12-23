@@ -309,7 +309,7 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                     }),
                 },
             ];
-            if !plat::TRAY {
+            if !plat::tray() {
                 rows.remove(3); // Close to tray
             }
             rows

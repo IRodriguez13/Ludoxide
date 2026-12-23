@@ -41,7 +41,7 @@ Controles con problemas en Linux, encontrados leyendo el código:
 
 | Control | Hoy en Linux | Trabajo |
 | --- | --- | --- |
-| Icono y menú de la bandeja | Desactivados: `tray-icon` no informa de clics | StatusNotifierItem por D-Bus; sin él, minimizar |
+| Icono y menú de la bandeja | **Hecho en X11**, por D-Bus y sin GTK; sin bandeja, la X cierra de verdad | Wayland no deja ocultar ventanas: ahí no hay icono todavía |
 | Tráileres | Sin decodificador | Fase 5; hasta entonces, abrir en el navegador |
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
 | Ratón con mando, clic derecho y Alt+Tab en Big Picture | Funciones vacías | `uinput` o portal; si no hay permiso, ocultar |
@@ -76,6 +76,8 @@ otras zonas anónimas).
 4. **Imágenes.** Decodificar directamente al tamaño dibujado, evitar la doble
    copia de `image_cache.rs` y no leer disco en los hilos de tokio. Ajustar el
    límite de 160 MB de texturas a la pantalla.
+   Reducir costaba más que leer: con SIMD, 29 imágenes de Steam pasan de 114 a
+   42 ms. turbojpeg no mejora eso (46 ms a escala).
 5. **Límites** para lo que crece sin fin en `State`: inventarios, historiales,
    comentarios y mensajes.
 6. Medir con una cuenta real y una biblioteca grande: la demo solo tiene 10 juegos.
@@ -155,7 +157,7 @@ El C propio, si hace falta, va detrás de `plat`.
 | pack-unpack | Plantillas de PKGBUILD, Debian y publicación (fase 6) |
 | powergov | Opcional: perfil de energía mientras se juega, si el servicio está activo |
 | NTDL | Lectura de datos de la GPU, útil para el diagnóstico |
-| bitgrain | No por ahora: decodifica su formato `.bg`, y Steam sirve JPEG y PNG |
+| bitgrain | No: no lee JPEG, y con las miniaturas ya convertidas tarda más (49 ms) que JPEG con el reductor SIMD (42 ms), a menor calidad (27 dB) |
 
 Son GPL o LGPL, salvo `powergov` y `RunGameScriptLinux`, que no declaran
 licencia, y este repositorio es MIT: para copiar código, su autor tiene que

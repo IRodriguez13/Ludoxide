@@ -2,12 +2,39 @@ use crate::{Font, Power, Shortcut};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Taller than the resize edge (5 px) that covers its top.
 pub const DRAG_STRIP: f32 = 14.0;
-/// tray-icon reports no clicks here, and needs a GTK loop we don't run.
-pub const TRAY: bool = false;
+/// Desktops draw it from the items sent over D-Bus.
+pub const TRAY_MENU_IS_OURS: bool = false;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
+
+/// Wayland has no way to, so winit ignores it there. Same test as winit's for
+/// which of the two it uses.
+pub fn can_hide_windows() -> bool {
+    !["WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()))
+}
+
+/// Not every desktop shows tray icons (GNOME needs an extension). Asked again
+/// at most once a second, as screens call this every frame.
+pub fn tray() -> bool {
+    static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, shown)) = *last
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return shown;
+    }
+    let shown = Command::new("dbus-send")
+        .args(["--session", "--print-reply=literal", "--reply-timeout=500", "--dest=org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher"])
+        .args(["org.freedesktop.DBus.Properties.Get", "string:org.kde.StatusNotifierWatcher", "string:IsStatusNotifierHostRegistered"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("boolean true"));
+    *last = Some((Instant::now(), shown));
+    shown
+}
 
 /// Distributions name and place fonts differently: ask fontconfig which one
 /// it uses for each script. Without `fc-match` there are no extra fonts.

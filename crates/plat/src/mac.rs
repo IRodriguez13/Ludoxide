@@ -10,8 +10,16 @@ const BUNDLE_ID: &str = "io.github.madonchik123.steaminrust";
 const STEAM_ID: &str = "com.valvesoftware.steam";
 
 pub const DRAG_STRIP: f32 = 0.0;
-pub const TRAY: bool = true;
+pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+
+pub fn can_hide_windows() -> bool {
+    true
+}
+
+pub fn tray() -> bool {
+    true
+}
 
 pub fn fallback_fonts() -> Vec<Font> {
     let dir = std::path::Path::new("/System/Library/Fonts");

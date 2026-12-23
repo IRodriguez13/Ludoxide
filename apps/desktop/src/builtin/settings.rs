@@ -1090,7 +1090,7 @@ fn language(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
 fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler: &mut Option<bool>) {
     let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Interface"), |ui| {
-        if plat::TRAY {
+        if plat::tray() {
             switch_row(ui, t, t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), &mut f.close_to_tray);
         }
         if cfg!(windows) {
