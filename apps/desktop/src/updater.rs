@@ -265,6 +265,8 @@ pub fn check(ctx: egui::Context, manual: bool) {
             return;
         }
         g.status = Status::Checking;
+        // Say so right away: the answer can take seconds.
+        g.open |= manual;
     }
     std::thread::spawn(move || {
         let result = block_on(latest());

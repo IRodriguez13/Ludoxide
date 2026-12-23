@@ -247,6 +247,7 @@ impl Inventory {
                             self.economy.boosters_asked = false;
                             self.economy.steam_items_asked = false;
                         }
+                        ctx.toast(t!("Updating…"));
                     }
                 });
             });
