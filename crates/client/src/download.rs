@@ -47,20 +47,31 @@ pub(crate) fn take_next(queue: &mut std::collections::VecDeque<InstallRequest>, 
     queue.remove(at)
 }
 
-/// The system whose version an install gets: what's installed already
-/// (the app manifest's `platform_override_source`, for a Windows version
-/// that Steam runs through Proton), else this system's.
-pub fn target_os(req: &InstallRequest) -> String {
-    let path = req.library.join("steamapps").join(format!("appmanifest_{}.acf", req.app_id));
-    let doc = std::fs::read_to_string(path).ok().and_then(|t| vdf::parse(&t).ok());
-    if let Some(doc) = &doc {
-        let installed = doc.path(&["AppState", "InstalledDepots"]).is_some_and(|d| d.iter().next().is_some());
-        if installed {
-            let source = doc.path(&["AppState", "UserConfig"]).and_then(|u| u.str("platform_override_source")).map(|s| s.trim().to_lowercase());
-            return source.filter(|s| !s.is_empty()).unwrap_or_else(|| model::THIS_OS.to_string());
-        }
+/// The system whose version of `app` is installed in `steamapps`; none if
+/// it isn't there. The app manifest's `platform_override_source` says it when
+/// a native version exists too. Steam writes nothing for a game that only has
+/// a Windows version: then its depots or its systems tell.
+pub fn installed_os(steamapps: &Path, app: &OwnedApp) -> Option<String> {
+    let text = std::fs::read_to_string(steamapps.join(format!("appmanifest_{}.acf", app.app_id))).ok()?;
+    let doc = vdf::parse(&text).ok()?;
+    let depots: HashSet<u32> = doc.path(&["AppState", "InstalledDepots"])?.iter().filter_map(|(id, _)| id.parse().ok()).collect();
+    if depots.is_empty() {
+        return None;
     }
-    model::THIS_OS.to_string()
+    let source = doc.path(&["AppState", "UserConfig"]).and_then(|u| u.str("platform_override_source")).map(|s| s.trim().to_lowercase());
+    if let Some(os) = source.filter(|s| !s.is_empty()) {
+        return Some(os);
+    }
+    let only_for: Vec<&str> = app.depots.iter().filter(|d| depots.contains(&d.id) && !d.os.trim().is_empty()).map(|d| d.os.as_str()).collect();
+    let native = if only_for.is_empty() { app.runs_on_this_os() } else { only_for.iter().any(|os| model::os_matches(os, model::THIS_OS)) };
+    let windows = if only_for.is_empty() { app.runs_on("windows") } else { only_for.iter().any(|os| model::os_matches(os, "windows")) };
+    Some(if !native && windows { "windows" } else { model::THIS_OS }.to_string())
+}
+
+/// The system whose version an install gets: what's installed already, else
+/// this system's.
+pub fn target_os(req: &InstallRequest, app: &OwnedApp) -> String {
+    installed_os(&req.library.join("steamapps"), app).unwrap_or_else(|| model::THIS_OS.to_string())
 }
 
 /// Choose the depots a 64-bit install for `os` needs. `installed` = the
@@ -304,7 +315,7 @@ pub async fn run(
     }
     let old = installed_manifests(&req);
     let on_disk: HashSet<u32> = old.iter().map(|(d, _)| *d).collect();
-    let os = target_os(&req);
+    let os = target_os(&req, &app);
     let depots = pick_depots_for(&os, &app, &owned, &req, &on_disk);
     if depots.is_empty() {
         return Err(format!("{} has no downloadable content for {}", app.name, os_name(&os)));
@@ -768,8 +779,9 @@ fn write_app_manifest(req: &InstallRequest, app: &OwnedApp, install_dir: &str, d
     if req.branch != "public" {
         user = user.with("BetaKey", &req.branch);
     }
-    // Another system's version, which runs with Proton: recorded like Steam does.
-    if os != model::THIS_OS {
+    // Another system's version, which runs with Proton: recorded like Steam
+    // does, only when there's a native one too.
+    if os != model::THIS_OS && app.runs_on_this_os() {
         user = user.with("platform_override_source", os).with("platform_override_dest", model::THIS_OS);
     }
     let mut state = vdf::Obj::default()
@@ -967,15 +979,26 @@ mod cancel_tests {
         let _ = std::fs::remove_dir_all(&lib);
         std::fs::create_dir_all(lib.join("steamapps")).unwrap();
         let req = InstallRequest { app_id: 5, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
+        let app = OwnedApp { app_id: 5, ..Default::default() };
         // A new install: this system's.
-        assert_eq!(target_os(&req), model::THIS_OS);
+        assert_eq!(target_os(&req, &app), model::THIS_OS);
         // Installed natively: an update stays native.
         let acf = lib.join("steamapps").join("appmanifest_5.acf");
         std::fs::write(&acf, "\"AppState\" { \"InstalledDepots\" { \"6\" { \"manifest\" \"1\" } } }").unwrap();
-        assert_eq!(target_os(&req), model::THIS_OS);
+        assert_eq!(target_os(&req, &app), model::THIS_OS);
         // Installed as the Windows version: updates keep it.
         std::fs::write(&acf, "\"AppState\" { \"InstalledDepots\" { \"6\" { \"manifest\" \"1\" } } \"UserConfig\" { \"platform_override_source\" \"windows\" } }").unwrap();
-        assert_eq!(target_os(&req), "windows");
+        assert_eq!(target_os(&req, &app), "windows");
+        // Steam leaves no mark on a game that only has a Windows version.
+        std::fs::write(&acf, "\"AppState\" { \"InstalledDepots\" { \"6\" { \"manifest\" \"1\" } } }").unwrap();
+        let elsewhere = OwnedApp { os_list: "windows".into(), ..app.clone() };
+        assert_eq!(target_os(&req, &elsewhere), "windows");
+        // Both versions exist: the installed depot says which one this is.
+        let depot = |os: &str| model::DepotInfo { id: 6, os: os.into(), ..Default::default() };
+        let both = |os: &str| OwnedApp { os_list: "windows,macos,linux".into(), depots: vec![depot(os)], ..app.clone() };
+        assert_eq!(target_os(&req, &both("windows")), "windows");
+        assert_eq!(target_os(&req, &both(model::THIS_OS)), model::THIS_OS);
+        assert_eq!(target_os(&req, &both("")), model::THIS_OS);
         let _ = std::fs::remove_dir_all(&lib);
     }
 
