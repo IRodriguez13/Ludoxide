@@ -800,7 +800,7 @@ fn window(app: &mut SteamApp, ctx: &egui::Context) {
         Status::Checking | Status::UpToDate | Status::Failed(_) => {
             // The answer to "Check for updates…".
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("update-check")).show(ctx, |ui| {
+            ui::widgets::modal(&t, egui::Id::unique("update-check")).show(ctx, |ui| {
                 ui.set_width(360.0);
                 ui.horizontal(|ui| {
                     w::app_icon(ui, 28.0);
@@ -832,7 +832,7 @@ fn window(app: &mut SteamApp, ctx: &egui::Context) {
         }
     };
     let mut close = false;
-    egui::Modal::new(egui::Id::unique("update-window")).show(ctx, |ui| {
+    ui::widgets::modal(&t, egui::Id::unique("update-window")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.horizontal(|ui| {
             w::app_icon(ui, 34.0);

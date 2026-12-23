@@ -775,7 +775,7 @@ impl Library {
     fn naming_dialog(&mut self, ui: &mut Ui, t: &Theme) {
         let Some((index, name, _)) = &mut self.naming else { return };
         let mut done = None;
-        egui::Modal::new(egui::Id::unique("collection-name")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("collection-name")).show(ui.ctx(), |ui| {
             ui.set_width(360.0);
             ui.label(w::heading_s(t, if index.is_some() { t!("Rename collection") } else { t!("New collection") }, t.text));
             ui.add_space(8.0);
@@ -827,7 +827,7 @@ impl Library {
         let dir = ctx.local.games.iter().find(|g| g.app_id == app).map(|g| g.install_dir.clone());
         let names: Vec<String> = hold.report.conflicts.iter().map(|c| c.name.clone()).collect();
         let mut choice = None;
-        egui::Modal::new(egui::Id::unique(("cloud-conflict", app))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("cloud-conflict", app))).show(ui.ctx(), |ui| {
             ui.set_width(560.0);
             ui.horizontal(|ui| {
                 ui.label(w::text(icons::CLOUD_CHECK, t.typography.heading_l.size, t.away));
@@ -907,6 +907,8 @@ impl Library {
                     self.news_card(ui, t, ctx, *id, *index, e, card, now);
                 }
             });
+            // Room for the scroll bar, which floats over the bottom edge.
+            ui.add_space(t.spacing.md);
         });
         ui.add_space(t.spacing.xl * 1.5);
     }
@@ -1314,7 +1316,7 @@ impl Library {
         let Some(g) = &mut self.adding else { return };
         let mut close = false;
         let mut add = false;
-        egui::Modal::new(egui::Id::unique("add-game")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("add-game")).show(ui.ctx(), |ui| {
             ui.set_width(500.0);
             ui.label(w::heading_s(t, t!("Add a non-Steam game"), t.text));
             ui.add_space(8.0);
@@ -1609,7 +1611,7 @@ impl Library {
         let mut go = false;
         let mut close = false;
         let mut found: Option<std::path::PathBuf> = None;
-        egui::Modal::new(egui::Id::unique(("install", id))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("install", id))).show(ui.ctx(), |ui| {
             ui.set_width(520.0);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(150.0, 70.0), Sense::hover());
@@ -1940,7 +1942,7 @@ impl Library {
             return;
         }
         let running = ctx.state.playing == Some(id) || local::relocate::is_moving(id);
-        egui::Modal::new(egui::Id::unique(("uninstall", id))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("uninstall", id))).show(ui.ctx(), |ui| {
             ui.set_width(460.0);
             ui.label(w::text(icons::TRASH, t.typography.heading_l.size, t.danger));
             ui.label(w::heading_s(t, t!("Uninstall {name}?", name = name), t.text));

@@ -153,7 +153,7 @@ impl Profile {
     fn craft_dialog(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, url: &str) {
         let Some(app) = self.craft_confirm else { return };
         let mut close = false;
-        egui::Modal::new(egui::Id::unique("craft-badge")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("craft-badge")).show(ui.ctx(), |ui| {
             ui.set_width(380.0);
             ui.label(w::heading_s(t, t!("Craft this badge?"), t.text));
             ui.add_space(4.0);

@@ -1329,7 +1329,7 @@ fn confirm(ui: &mut Ui, t: &Theme, d: &FrameData, go: &mut Vec<Go>) {
     let key = confirm_id(d.id);
     let Some(what) = ui.ctx().data(|m| m.get_temp::<Confirm>(key)) else { return };
     let mut close = false;
-    egui::Modal::new(key.with("modal")).show(ui.ctx(), |ui| {
+    ui::widgets::modal(t, key.with("modal")).show(ui.ctx(), |ui| {
         ui.set_width(t.dense(400.0));
         let (title, body, label, cmd) = match what {
             Confirm::Remove => (t!("Remove {name} from your friends?", name = d.name.as_str()), String::new(), t!("Remove friend"), Command::RemoveFriend { steam_id: d.id }),

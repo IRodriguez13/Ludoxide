@@ -432,7 +432,7 @@ fn report_dialog(ui: &mut Ui, t: &Theme, env: &Env, to: ChatTarget, mem: &mut Ch
     let Some(r) = mem.report.as_mut() else { return };
     let mut close = false;
     let width = (ui.ctx().content_rect().width() - 64.0).clamp(240.0, 420.0);
-    egui::Modal::new(egui::Id::unique(("report-message", r.time, r.ordinal))).show(ui.ctx(), |ui| {
+    ui::widgets::modal(t, egui::Id::unique(("report-message", r.time, r.ordinal))).show(ui.ctx(), |ui| {
         ui.set_width(width);
         ui.label(w::heading_s(t, t!("Report this message"), t.text));
         ui.add(egui::Label::new(w::body_s(t, t!("Steam's moderators will see the message and who sent it. They won't be told who reported it."), t.text_dim)).wrap());

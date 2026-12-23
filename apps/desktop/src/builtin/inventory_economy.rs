@@ -250,7 +250,7 @@ impl Inventory {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
         }
         let mut close = false;
-        egui::Modal::new(egui::Id::unique("economy-dialog")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("economy-dialog")).show(ui.ctx(), |ui| {
             ui.set_width(t.dense(440.0));
             let e = &mut self.economy;
             close = match &mut dialog {

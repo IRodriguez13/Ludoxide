@@ -344,7 +344,7 @@ pub(crate) fn confirm(ui: &mut Ui, t: &Theme, out: &mut Outgoing) -> Option<Answ
     let screen = ui.ctx().content_rect();
     let mut answer = None;
     let tex = out.texture(ui.ctx());
-    let modal = egui::Modal::new(egui::Id::unique("chat-send-picture")).show(ui.ctx(), |ui| {
+    let modal = ui::widgets::modal(t, egui::Id::unique("chat-send-picture")).show(ui.ctx(), |ui| {
         let max = vec2((screen.width() - 96.0).clamp(200.0, 560.0), (screen.height() - 220.0).clamp(120.0, 420.0));
         ui.set_width(max.x);
         ui.label(w::heading_s(t, t!("Send this picture?"), t.text));

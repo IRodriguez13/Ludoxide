@@ -333,7 +333,7 @@ fn leave_dialog(hv: &mut HubView, ui: &Ui, t: &Theme, io: &mut Io, g: &hub::Grou
         return;
     }
     let (mut leave, mut cancel) = (false, false);
-    egui::Modal::new(egui::Id::unique(("leave-steam-group", g.id))).show(ui.ctx(), |ui| {
+    ui::widgets::modal(t, egui::Id::unique(("leave-steam-group", g.id))).show(ui.ctx(), |ui| {
         ui.set_width((ui.ctx().content_rect().width() - 64.0).clamp(240.0, 420.0));
         ui.add(egui::Label::new(w::heading_s(t, t!("Leave {name}?", name = g.name), t.text)).wrap());
         let why = if g.join == JoinKind::InviteOnly {

@@ -792,7 +792,7 @@ impl Screenshots {
         };
         let mut close = false;
         let mut go = false;
-        egui::Modal::new(egui::Id::unique("shots-confirm")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("shots-confirm")).show(ui.ctx(), |ui| {
             ui.set_width(t.dense(440.0));
             ui.label(w::heading_s(t, title, t.text));
             ui.add_space(t.spacing.xs);

@@ -249,6 +249,12 @@ pub fn component_frame(t: &Theme, c: &Component) -> Frame {
     f
 }
 
+/// A dialog over the app, in the theme's menu style. egui's own would also
+/// take the menu's edge, too thin for text.
+pub fn modal(t: &Theme, id: egui::Id) -> egui::Modal {
+    egui::Modal::new(id).frame(component_frame(t, &t.components.menu).inner_margin(Margin::same(t.spacing.xl.round() as i8)))
+}
+
 /// Paint the theme's background for an area of the app (`"store"`,
 /// `"library"`, `"community"`, `"profile"`, anything else for plain pages).
 pub fn paint_background(ui: &Ui, t: &Theme, rect: Rect, area: &str) {

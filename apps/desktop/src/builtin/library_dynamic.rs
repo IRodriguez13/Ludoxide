@@ -385,7 +385,7 @@ impl Library {
         let width = (screen.width() - 80.0).clamp(360.0, 860.0);
         let list_h = (screen.height() - 330.0).max(160.0);
         let mut done = None;
-        egui::Modal::new(egui::Id::unique("dynamic-collection")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("dynamic-collection")).show(ui.ctx(), |ui| {
             ui.set_width(width);
             ui.label(w::heading_s(t, if ed.id.is_some() { t!("Edit dynamic collection") } else { t!("New dynamic collection") }, t.text));
             ui.add_space(t.spacing.xs);

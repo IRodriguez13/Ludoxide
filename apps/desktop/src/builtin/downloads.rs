@@ -49,6 +49,9 @@ pub struct Downloads {
     probing: bool,
     region_sent: bool,
     settings: DownloadSettings,
+    /// Width of the widest row button, so what's left of them lines up, and
+    /// the widest so far in this frame.
+    buttons_w: (f32, f32),
     /// Last limits sent to the engine.
     sent: Option<(u64, u32)>,
     /// Last hours for automatic updates sent to the engine.
@@ -96,6 +99,7 @@ impl Downloads {
             probing: false,
             region_sent: false,
             settings: Default::default(),
+            buttons_w: (0.0, 0.0),
             sent: None,
             sent_hours: None,
             auto_paused: Vec::new(),
@@ -181,6 +185,11 @@ impl Extension for Downloads {
                 for row in &rows {
                     self.row(ui, &t, ctx, row, &queued);
                     ui.add_space(t.spacing.lg - 2.0 - ui.spacing().item_spacing.y);
+                }
+                let widest = std::mem::take(&mut self.buttons_w.1);
+                if (widest - self.buttons_w.0).abs() > 0.5 {
+                    self.buttons_w.0 = widest;
+                    ui.ctx().request_repaint();
                 }
                 ui.add_space(t.spacing.xl);
 
@@ -404,7 +413,7 @@ impl Downloads {
         };
         let handle = Rect::from_center_size(pos2(col.center().x, col.top() + 23.0 + 12.0), Vec2::splat(24.0));
         if queue_pos.is_some() {
-            let mut hu = ui.new_child(UiBuilder::new().max_rect(handle).layout(Layout::left_to_right(Align::Center)));
+            let mut hu = ui.new_child(UiBuilder::new().max_rect(handle).layout(Layout::centered_and_justified(egui::Direction::TopDown)));
             hu.dnd_drag_source(egui::Id::unique(("dl-drag", id)), id, |ui| {
                 ui.label(w::text(icons::LIST, t.typography.heading_s.size, t.text_dim));
             })
@@ -441,7 +450,8 @@ impl Downloads {
         let btn = Rect::from_min_max(pos2(x - 151.0, inner.center().y - btn_h / 2.0), pos2(x, inner.center().y + btn_h / 2.0));
         let mut bu = ui.new_child(UiBuilder::new().max_rect(btn).layout(Layout::right_to_left(Align::Center)));
         self.row_button(&mut bu, t, ctx, row);
-        x = bu.min_rect().left().min(btn.left()) - t.spacing.xl - 6.0;
+        self.buttons_w.1 = self.buttons_w.1.max(bu.min_rect().width());
+        x = btn.right() - self.buttons_w.0.max(btn.width()) - t.spacing.xl - 6.0;
         // Cancel (or take it out of the queue), next to the button.
         if matches!(row.kind, Kind::Active(_) | Kind::Queued { .. }) {
             let cx = Rect::from_center_size(pos2(x + 6.0, inner.center().y), Vec2::splat(t.height_of(&t.components.icon_button, 36.0)));

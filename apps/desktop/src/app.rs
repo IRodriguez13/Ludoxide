@@ -1102,7 +1102,7 @@ impl SteamApp {
             .and_then(|id| self.state.app_name(id).map(String::from))
             .unwrap_or_default();
         let (mut exit, mut tray, mut cancel) = (false, false, false);
-        egui::Modal::new(egui::Id::unique("confirm-exit")).show(ctx, |ui| {
+        ui::widgets::modal(&t, egui::Id::unique("confirm-exit")).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(ui::widgets::text_bold(i18n::tr("A download is in progress"), 18.0, t.text));
             ui.add_space(6.0);

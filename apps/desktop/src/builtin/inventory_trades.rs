@@ -391,7 +391,7 @@ impl Inventory {
             _ => None,
         };
         let mut close = false;
-        egui::Modal::new(egui::Id::unique("trade-confirm")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("trade-confirm")).show(ui.ctx(), |ui| {
             ui.set_width(400.0);
             let (title, body, label, kind) = match action {
                 TradeAction::Accept => {
@@ -522,7 +522,7 @@ impl Inventory {
         });
         if b.review {
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("trade-review")).show(ui.ctx(), |ui| {
+            ui::widgets::modal(t, egui::Id::unique("trade-review")).show(ui.ctx(), |ui| {
                 ui.set_width(420.0);
                 ui.label(w::text_bold(t!("Send this offer to {name}?", name = name), 18.0, t.text));
                 ui.add_space(4.0);

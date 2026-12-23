@@ -191,7 +191,7 @@ impl Friends {
         let Some(group) = self.leave_confirm else { return };
         let name = ctx.state.chat_groups.as_ref().and_then(|r| r.as_ref().ok()).and_then(|l| l.iter().find(|g| g.id == group)).map(|g| group_name(ctx.state, g)).unwrap_or_default();
         let mut done = false;
-        egui::Modal::new(egui::Id::unique(("leave-group", group))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("leave-group", group))).show(ui.ctx(), |ui| {
             ui.set_width((ui.ctx().content_rect().width() - 64.0).clamp(240.0, 400.0));
             ui.add(egui::Label::new(w::heading_s(t, t!("Leave {name}?", name = name), t.text)).wrap());
             ui.add(egui::Label::new(w::body_s(t, t!("You'll stop getting its messages. Someone in it can invite you back. (Steam has no way to delete a group chat; it ends when everyone has left.)"), t.text_dim)).wrap());

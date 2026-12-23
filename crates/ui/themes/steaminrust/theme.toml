@@ -103,7 +103,7 @@ text = { size = 15, weight = "bold" }
 normal = { fill = "accent_2", text = "text_on(accent_2)" }
 hover = { fill = "accent" }
 pressed = { fill = "darken(accent, 0.14)" }
-disabled = { fill = "accent_2@0.45", text = "text_on(accent_2)@0.55" }
+disabled = { fill = "accent_2@0.45", text = "text@0.55" }
 
 [components.button_secondary]
 height = 40
@@ -140,7 +140,7 @@ text = { size = 15, weight = "bold" }
 normal = { fill = "play", text = "text_on(play)" }
 hover = { fill = "lighten(play, 0.1)" }
 pressed = { fill = "darken(play, 0.14)" }
-disabled = { fill = "play@0.45", text = "text_on(play)@0.55" }
+disabled = { fill = "play@0.45", text = "text@0.55" }
 
 [components.button_install]
 height = 40
@@ -149,7 +149,7 @@ text = { size = 15, weight = "bold" }
 normal = { fill = "accent", text = "text_on(accent)" }
 hover = { fill = "lighten(accent, 0.1)", text = "#F3F3F3" }
 pressed = { fill = "darken(accent, 0.14)" }
-disabled = { fill = "accent@0.45", text = "text_on(accent)@0.55" }
+disabled = { fill = "accent@0.45", text = "text@0.55" }
 
 [components.button_pause]
 height = 40
@@ -177,7 +177,7 @@ text = "button_large"
 normal = { fill = "accent_2", text = "text_on(accent_2)" }
 hover = { fill = "accent" }
 pressed = { fill = "darken(accent, 0.14)" }
-disabled = { fill = "accent_2@0.45", text = "text_on(accent_2)@0.55" }
+disabled = { fill = "accent_2@0.45", text = "text@0.55" }
 
 [components.icon_button]
 height = 36

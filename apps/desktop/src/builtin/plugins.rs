@@ -1240,7 +1240,7 @@ impl Plugins {
         let (name, perms, hosts) = (p.manifest.name.clone(), p.manifest.permissions.clone(), p.manifest.hosts.clone());
         let network = perms.contains(&Permission::Network);
         let mut decision = None;
-        egui::Modal::new(egui::Id::unique(("plugin-consent", &id))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("plugin-consent", &id))).show(ui.ctx(), |ui| {
             ui.set_width(440.0);
             ui.label(w::text(icons::SHIELD, 30.0, t.accent));
             ui.label(w::text_bold(t!("Enable {name}?", name = name), 20.0, t.text));

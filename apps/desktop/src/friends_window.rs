@@ -305,7 +305,7 @@ fn new_group_dialog(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
     let Some(mut ng) = app.friends_window.new_group.take() else { return };
     let mut keep = true;
     let width = (ctx.content_rect().width() - 64.0).clamp(240.0, 400.0);
-    egui::Modal::new(egui::Id::unique("new-group-chat")).show(ctx, |ui| {
+    ui::widgets::modal(t, egui::Id::unique("new-group-chat")).show(ctx, |ui| {
         ui.set_width(width);
         ui.label(w::heading_s(t, t!("New group chat"), t.text));
         ui.add_space(t.spacing.sm);

@@ -355,7 +355,7 @@ impl Store {
         let balance = wl.balance.as_ref().and_then(|b| b.as_ref().ok()).copied();
         let mut act = Act::None;
         let rt = self.rt.clone();
-        let modal = egui::Modal::new(egui::Id::unique("points-item")).show(ui.ctx(), |ui| {
+        let modal = ui::widgets::modal(t, egui::Id::unique("points-item")).show(ui.ctx(), |ui| {
             ui.set_width(width);
             let layout = if wide { Layout::left_to_right(Align::Min) } else { Layout::top_down(Align::Min) };
             ui.with_layout(layout, |ui| {

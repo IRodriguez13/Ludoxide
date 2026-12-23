@@ -288,7 +288,7 @@ impl Inventory {
         let rules = ctx.state.fee_rules;
         let mut close = false;
         let mut send = None;
-        egui::Modal::new(egui::Id::unique("sell-item")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("sell-item")).show(ui.ctx(), |ui| {
             ui.set_width(420.0);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
@@ -365,7 +365,7 @@ impl Inventory {
         }
         let mut close = false;
         let friends = ctx.state.friend_list();
-        egui::Modal::new(egui::Id::unique("gift-item")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("gift-item")).show(ui.ctx(), |ui| {
             ui.set_width(380.0);
             ui.label(w::text_bold(t!("Gift to a friend"), 18.0, t.text));
             ui.add(egui::Label::new(w::text(t!("Pick a friend. You'll see a trade offer with this item in it before anything is sent."), 12.5, t.text_dim)).wrap());

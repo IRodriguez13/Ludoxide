@@ -1114,7 +1114,7 @@ impl Store {
         let screen = ui.ctx().content_rect();
         let width = (screen.width() - 2.0 * t.dense(48.0)).clamp(320.0, t.dense(720.0));
         let list_h = (screen.height() - t.dense(300.0)).clamp(120.0, t.dense(420.0));
-        egui::Modal::new(egui::Id::unique("cart-popup")).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique("cart-popup")).show(ui.ctx(), |ui| {
             ui.set_width(width);
             ui.horizontal(|ui| {
                 ui.label(w::heading_m(t, t!("Added to your cart!"), t.text));
@@ -1189,7 +1189,7 @@ impl Store {
         let Some(g) = &mut self.gift else { return };
         let mut close = false;
         let mut send = None;
-        egui::Modal::new(egui::Id::unique(("gift", g.package))).show(ui.ctx(), |ui| {
+        ui::widgets::modal(t, egui::Id::unique(("gift", g.package))).show(ui.ctx(), |ui| {
             ui.set_width(440.0);
             ui.label(w::text_bold(t!("Buy {name} as a gift", name = g.name), 19.0, t.text));
             ui.label(w::text(t!("Pick a friend. The gift goes into your cart and is delivered after checkout."), 13.0, t.text_dim));
