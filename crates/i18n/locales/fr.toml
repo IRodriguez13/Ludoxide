@@ -924,7 +924,7 @@
 "Steam took action on content you reported" = "Steam a pris des mesures concernant le contenu que vous avez signalé"
 
 # --- Sign-in, overlay, window ---
-"Not affiliated with Valve." = "Sans lien avec Valve."
+"Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account." = "Client non officiel, sans lien avec Valve. L'utiliser peut enfreindre l'accord de Steam, qui pourrait restreindre votre compte."
 "Signing in as {name}" = "Connexion en tant que {name}"
 "Who's playing?" = "Qui joue ?"
 "Choose an account to sign in." = "Choisissez un compte pour vous connecter."

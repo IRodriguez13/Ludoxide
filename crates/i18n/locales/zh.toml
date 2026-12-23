@@ -924,7 +924,7 @@
 "Steam took action on content you reported" = "Steam 已对你举报的内容采取措施"
 
 # --- Sign-in, overlay, window ---
-"Not affiliated with Valve." = "与 Valve 无关。"
+"Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account." = "非官方客户端，与 Valve 无关。使用它可能违反 Steam 协议，Steam 可能会限制您的账户。"
 "Signing in as {name}" = "正在以 {name} 登录"
 "Who's playing?" = "谁在玩？"
 "Choose an account to sign in." = "选择一个账户登录。"

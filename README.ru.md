@@ -1,8 +1,4 @@
 <p align="center">
-  <img src="docs/media/ru/banner.png" alt="SteamInRust" width="100%">
-</p>
-
-<p align="center">
   <a href="#скачать"><b>Скачать</b></a> ·
   <a href="#скриншоты"><b>Скриншоты</b></a> ·
   <a href="#производительность"><b>Бенчмарки</b></a> ·
@@ -19,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/ru/store.png" alt="Страница магазина в SteamInRust" width="100%">
+  <img src="docs/media/downloads.png" alt="Загрузки" width="100%">
 </p>
 
 # SteamInRust
@@ -30,7 +26,7 @@
 - **Один процесс, минимум памяти** — ~130 МБ с открытым окном против ~1 ГБ у Steam в трее.
 - **Полный клиент** — Магазин, Библиотека, Загрузки, Steam Cloud, Друзья и чат, Группы, Инвентарь, Торговая площадка, Сообщество, Профили, Скриншоты, Трансляции и Поддержка.
 - **Режим Big Picture** — интерфейс для ТВ и геймпада: прокрутка правым стиком и мышью (click + drag), меню питания и скринсейвер.
-- **Безопасный античит** — игры с VAC, EAC и BattlEye запускаются через официальный клиент Steam.
+- **Игры запускает Steam** — в Linux любая игра, включая Proton и игры с античитом, запускается через официальный клиент Steam. Он должен быть установлен.
 - **Темы и плагины** — свои скины ([docs/themes.md](docs/themes.md)) и плагины на Rhai в песочнице ([docs/plugin-api.md](docs/plugin-api.md)).
 - **Отчёты об ошибках** — кнопка **Сообщить** в тостах ошибок, окне сбоя запуска и после падения собирает очищенные логи (включая `steamclient.log`) для создания issue на GitHub.
 - **7 языков** — русский, английский, упрощённый китайский, испанский, бразильский португальский, немецкий и французский.
@@ -48,33 +44,17 @@
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/media/ru/library.png" alt="Библиотека">
+      <img src="docs/media/library.png" alt="Библиотека">
       <p align="center"><sub><b>Библиотека</b> — недавние игры, коллекции, динамические фильтры</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/media/ru/community.png" alt="Сообщество">
-      <p align="center"><sub><b>Сообщество</b> — лента друзей, скриншоты, обзоры</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/media/ru/profile.png" alt="Профили">
-      <p align="center"><sub><b>Профили</b> — фоны, значки, витрины</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/media/ru/inventory.png" alt="Инвентарь">
-      <p align="center"><sub><b>Инвентарь</b> — цены Торговой площадки и история</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2">
-      <img src="docs/media/en/bigpicture.gif" alt="Big Picture">
-      <p align="center"><sub><b>Big Picture</b> — режим для ТВ и геймпада</sub></p>
+      <img src="docs/media/settings.png" alt="Настройки">
+      <p align="center"><sub><b>Настройки</b> — всё в одном месте, с поиском</sub></p>
     </td>
   </tr>
 </table>
 
-<sub>Снято в режиме <code>--demo</code> в стандартной теме SteamInRust (по мотивам <a href="https://www.figma.com/community/file/1302616100790619521/steam-redesign">Steam Redesign</a> от Juxtopposed).</sub>
+<sub>Снято в режиме <code>--demo</code> без сети, поэтому обложек игр нет. Стандартная тема создана на основе <a href="https://www.figma.com/community/file/1302616100790619521/steam-redesign">Steam Redesign</a> от Juxtopposed, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями.</sub>
 
 ---
 
@@ -140,8 +120,7 @@ make release   # оптимизированная сборка: target/release/s
 
 ### Чего пока нет в Linux
 
-- **Игры** — нативные игры и Proton ещё не готовы: пока играйте через официальный клиент Steam.
-- **Звук и видео** — трейлеры и трансляции не воспроизводятся, в голосовом чате нет звука.
+- **Голосовой чат** — пока без звука.
 - **Wayland** — поддержка собрана, но не проверена; проверяется X11.
 
 Подробный план: [docs/plan-linux.md](docs/plan-linux.md) (на испанском).
@@ -177,4 +156,4 @@ make release   # оптимизированная сборка: target/release/s
 
 Собранное приложение включает библиотеки под Apache-2.0, поэтому целиком оно распространяется по GPL версии 3.
 
-SteamInRust — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation.
+SteamInRust — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation. Steam — товарный знак Valve Corporation. [Соглашение подписчика](https://store.steampowered.com/subscriber_agreement/) не разрешает сторонним программам использовать протокол Steam без согласия Valve, и за это аккаунт могут ограничить: используйте на свой страх и риск.

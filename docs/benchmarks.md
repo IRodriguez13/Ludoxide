@@ -263,34 +263,6 @@ captions. They're kept out of git in `media/`:
 | `steaminrust-vs-steam-idle-{en,ru}.mp4` | Both clients idling on the library with live RAM, CPU and process counters from that take, then the middle results and install size |
 | `steaminrust-tour-{en,ru}.mp4` | SteamInRust's store, a trailer, the library, the Shift+Tab overlay, inventory and market, listings, chat and profile, in `--demo` mode with sample data |
 
-[`docs/media/en/startup-race.gif`](media/en/startup-race.gif) and
-[`docs/media/ru/startup-race.gif`](media/ru/startup-race.gif), the race in the
-README, were recorded in this run (19 November), with the redesign.
-
 Each client was recorded on its own, never both at once. In the race video the
 two launches are lined up using a marker the harness shows at the moment of
 launch. A recorded take is a single run, so its time can differ from the middle result.
-In the README's race, the SteamInRust take took 4.8 s and Steam's 16.2 s,
-against middle results of 9.6 s and 19.1 s; the end card shows the middle
-results.
-
-Privacy: the account name, avatar, wallet balance and profile tab are blurred in
-both clients, and so is the whole frame until each client's main window is up,
-because both sign-in screens show the account name. The feature tour uses
-`--demo` mode, so no real account data appears in it.
-
-## Reproduce
-
-The scripts live in the repo's history: check out
-[`tools/bench/` at commit 29d9fa1](https://github.com/madonchik123/SteamInRust/tree/29d9fa1/tools/bench), build the app with
-`cargo build --release -p steam-rs`, and run `bash tools/bench/full.sh`. It runs
-the start-up rounds (`python -I run_all.py 3` for 3 rounds), the click tests and
-the recordings, and needs Python 3. `python -I tools/bench/analyze.py` then
-prints the table. Since that commit the harness got a few small additions:
-entries for SteamInRust builds side by side (each matched by its own exe path,
-with the order of clients rotating every round), the first-window time in the
-table (it was already recorded as `first_pixels_s`), and the redesign's click
-spots in `nav.py` (Store `(162, 24)`, Library `(521, 24)`, first game
-`(110, 120)`, Home `(60, 74)`, Friends `(694, 24)` in the 1280×800 window).
-Steam has to sign in without the account picker, and the mouse and screen must
-be left alone while it runs (about 40 minutes for 3 rounds).

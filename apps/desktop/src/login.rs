@@ -95,7 +95,7 @@ pub fn show(app: &mut SteamApp, ui: &mut Ui) {
             _ => form_and_qr(app, &mut c, &t, &phase),
         }
         if !splash {
-            ui.painter().text(pos2(full.center().x, full.bottom() - 16.0), Align2::CENTER_CENTER, t!("Not affiliated with Valve."), w::font(11.0), t.text_faint);
+            ui.painter().text(pos2(full.center().x, full.bottom() - 16.0), Align2::CENTER_CENTER, t!("Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account."), w::font(11.0), t.text_dim);
         }
     });
 }

@@ -1,8 +1,4 @@
 <p align="center">
-  <img src="docs/media/en/banner.png" alt="SteamInRust" width="100%">
-</p>
-
-<p align="center">
   <a href="#download"><b>Download</b></a> ·
   <a href="#screenshots"><b>Screenshots</b></a> ·
   <a href="#performance"><b>Benchmarks</b></a> ·
@@ -19,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/en/store.png" alt="SteamInRust store page" width="100%">
+  <img src="docs/media/downloads.png" alt="Downloads" width="100%">
 </p>
 
 # SteamInRust
@@ -30,7 +26,7 @@ A native, unofficial Steam desktop client written in Rust with [egui](https://gi
 - **Single process, low footprint** — ~130 MB with its window open, vs ~1 GB for Steam in the tray.
 - **Full desktop client** — Store, Library, Downloads, Cloud saves, Friends & Chat, Groups, Inventory, Market, Community, Profiles, Screenshots, Broadcasts, and Support.
 - **Big Picture mode** — Controller-driven TV UI with right-stick & drag scrolling, power menu, and screensaver.
-- **Anti-cheat safe** — Games using VAC, EAC, or BattlEye launch through the official Steam client.
+- **Games run in Steam** — On Linux every game starts through the official Steam client, Proton and anti-cheat included. It has to be installed.
 - **Extensible** — Custom themes ([docs/themes.md](docs/themes.md)) and sandboxed Rhai plugins ([docs/plugin-api.md](docs/plugin-api.md)).
 - **Built-in bug reports** — Error toasts, failed launches, and crashes capture scrubbed logs (`steamclient.log` included) for one-click GitHub issue drafts.
 - **7 languages** — English, Russian, Simplified Chinese, Spanish, Brazilian Portuguese, German, and French.
@@ -48,33 +44,17 @@ There's no Linux package yet: for now, [build it from source](#build-from-source
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/media/en/library.png" alt="Library">
+      <img src="docs/media/library.png" alt="Library">
       <p align="center"><sub><b>Library</b> — recent games, collections, dynamic filters</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/media/en/community.png" alt="Community">
-      <p align="center"><sub><b>Community</b> — activity feed, screenshots, reviews</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/media/en/profile.png" alt="Profiles">
-      <p align="center"><sub><b>Profiles</b> — animated backgrounds, badges, showcases</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/media/en/inventory.png" alt="Inventory">
-      <p align="center"><sub><b>Inventory</b> — live Market prices and order history</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2">
-      <img src="docs/media/en/bigpicture.gif" alt="Big Picture">
-      <p align="center"><sub><b>Big Picture</b> — controller-first TV interface</sub></p>
+      <img src="docs/media/settings.png" alt="Settings">
+      <p align="center"><sub><b>Settings</b> — everything in one searchable place</sub></p>
     </td>
   </tr>
 </table>
 
-<sub>Captured with <code>--demo</code> sample data in the default SteamInRust theme (based on <a href="https://www.figma.com/community/file/1302616100790619521/steam-redesign">Steam Redesign</a> by Juxtopposed).</sub>
+<sub>Captured in <code>--demo</code> mode without a network, so no game art is shown. The default theme is adapted from <a href="https://www.figma.com/community/file/1302616100790619521/steam-redesign">Steam Redesign</a> by Juxtopposed, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, with changes.</sub>
 
 ---
 
@@ -104,7 +84,8 @@ Repeat it with `make measure`. Full methodology and history: [docs/benchmarks.md
 - Credentials are stored in your desktop's keyring (**Secret Service**: GNOME Keyring, KWallet).
 - Connects directly to Steam's official servers—no third-party backend or telemetry.
 - Bug reports stay local until you review and click **Open GitHub issue**; SteamIDs, tokens, and home paths are scrubbed automatically.
-- Anti-cheat games (VAC, EAC, BattlEye) always launch through the official Steam client.
+- Games launch through the official Steam client, so their anti-cheat and DRM are never touched.
+- **It's unofficial**: Steam's [Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) doesn't allow other programs to speak its protocol without permission, and Valve can restrict accounts that break it. Use it at your own risk.
 
 ---
 
@@ -146,7 +127,6 @@ make release   # optimized build: target/release/steam-rs
 
 ### What's missing on Linux
 
-- **Games** — Native games and Proton aren't ready: play through the official Steam client meanwhile.
 - **Voice chat** — It has no sound yet.
 - **Wayland** — Built in, but untested; X11 is what's tested.
 
@@ -184,4 +164,4 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 
 The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
 
-SteamInRust is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation.
+SteamInRust is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation. Steam is a trademark of Valve Corporation.
