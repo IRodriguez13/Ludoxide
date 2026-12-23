@@ -1124,6 +1124,10 @@ impl Theme {
             _ => self.raised,
         };
         v.override_text_color = Some(self.text);
+        if self.dark {
+            // egui's own curve fattens the edges of light text into steps.
+            v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(0.7);
+        }
         v.panel_fill = self.bg;
         v.window_fill = menu_fill;
         v.window_stroke = Stroke::new(menu.border, menu_look.border);
@@ -1427,9 +1431,13 @@ pub fn install_fonts_for(ctx: &egui::Context, theme: Option<&Theme>) {
             Some(b) => egui::FontData::from_blob(Arc::new(b), 0),
             None => egui::FontData::from_static(builtin),
         };
-        // Hinting snaps letters to whole pixels, which at these sizes makes
-        // Inter's shapes and spacing uneven. Icons keep it, for crisp lines.
-        let tweak = egui::FontTweak { hinting: (name != "phosphor").then_some(false), ..Default::default() };
+        // Letters are fitted to the pixel grid up and down only, so their
+        // tops and baselines are crisp while Inter's shapes and spacing stay
+        // even. Icons are fitted both ways, for crisp lines.
+        let mut tweak = egui::FontTweak::default();
+        if name != "phosphor" {
+            tweak.hinting_target = egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting { light: true, ..Default::default() });
+        }
         let data = egui::FontData { tweak, ..data };
         fonts.font_data.insert(name.into(), Arc::new(data));
     };
