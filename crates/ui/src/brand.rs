@@ -1,4 +1,4 @@
-//! The Ludoxide logo (a piston between two hex nuts on an octagon), from
+//! The Ludoxide logo (an L on a rounded square), from
 //! the SVGs in `crates/ui/assets/logos`. Where each version is used:
 //!
 //! - [`Logo::Purple`]: the app icon (window, taskbar, installer, About);
@@ -16,17 +16,18 @@ use std::fmt;
 /// the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Logo {
-    /// Solid violet octagon with a white piston: the app icon.
+    /// Night blue with a white L: the app icon. (`Purple` is the name it was
+    /// first saved under.)
     Purple,
-    /// Violet fading to black from the top: the tray icon by default.
+    /// Blue fading to black from the top: the tray icon by default.
     #[default]
     Classic,
     Black,
-    /// Violet outline.
+    /// Sky blue outline.
     Outline,
     OutlineWhite,
     OutlineBlack,
-    /// Violet octagon with the piston cut out (see-through).
+    /// Sky blue with the L cut out (see-through).
     Cutout,
     CutoutWhite,
     CutoutBlack,
@@ -67,7 +68,7 @@ impl Logo {
     /// English name (callers translate it with `i18n::tr_dyn`).
     pub fn name(self) -> &'static str {
         match self {
-            Logo::Purple => "Purple",
+            Logo::Purple => "Blue",
             Logo::Classic => "Classic",
             Logo::Black => "Black",
             Logo::Outline => "Outline",
@@ -138,7 +139,7 @@ pub fn logo_rgba(size: u32) -> Vec<u8> {
 /// The Mac app icon at `size` × `size`: `logo` on a dark rounded tile with
 /// the margin every Mac icon has (Apple's grid: an 824-point tile in a
 /// 1024 canvas, corners about 22% of its side), so it sits in the Dock and
-/// Finder like other apps instead of a bare octagon edge to edge.
+/// Finder like other apps instead of a bare square edge to edge.
 pub fn mac_tile(logo: Logo, size: u32) -> Vec<u8> {
     use resvg::{tiny_skia, usvg};
     let blank = || vec![0; (size * size * 4) as usize];
@@ -254,7 +255,7 @@ mod tests {
             for size in [16, 32, 256] {
                 let px = logo.rgba(size);
                 assert_eq!(px.len(), (size * size * 4) as usize, "{logo:?}");
-                // Corners are see-through (the mark is an octagon)...
+                // Corners are see-through (the mark is a rounded square)...
                 assert_eq!(alpha(&px, size, 0, 0), 0, "{logo:?}");
                 // ...and something is drawn.
                 let drawn = px.chunks(4).filter(|p| p[3] > 200).count();
@@ -265,7 +266,7 @@ mod tests {
 
     #[test]
     fn app_icon_is_solid() {
-        // A filled octagon: opaque a quarter of the way in.
+        // A filled square: opaque a quarter of the way in.
         let size = 64;
         let px = super::icon_rgba(size);
         assert_eq!(alpha(&px, size, size / 4, size / 2), 255);

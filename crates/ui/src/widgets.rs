@@ -1745,7 +1745,7 @@ pub fn logo(ui: &mut Ui, t: &Theme, size: f32) -> Response {
     logo_as(ui, if t.dark { Logo::CutoutWhite } else { Logo::CutoutBlack }, size)
 }
 
-/// The app icon (the violet logo), for where the app introduces itself
+/// The app icon (the blue logo), for where the app introduces itself
 /// (sign-in, About, updates).
 pub fn app_icon(ui: &mut Ui, size: f32) -> Response {
     logo_as(ui, crate::brand::Logo::Purple, size)

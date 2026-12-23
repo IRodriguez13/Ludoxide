@@ -397,7 +397,7 @@ fn pictures(ui: &mut Ui, screen: Rect, own: &[TextureHandle], time: f64, fade: f
 fn logo(ui: &mut Ui, screen: Rect, which: Logo, time: f64, fade: f32) {
     let (rect, turns) = bouncing(screen, Vec2::splat(screen.height() / 1080.0 * SIDE), time);
     // The white ones take a new color at every edge: the golden angle keeps
-    // each one far from the last. The violet ones keep theirs.
+    // each one far from the last. The blue ones keep theirs.
     let tint = if matches!(which, Logo::CutoutWhite | Logo::OutlineWhite) {
         let hue = (0.75 + turns as f32 * 0.618_034).fract();
         Color32::from(egui::ecolor::Hsva::new(hue, 0.65, 1.0, 1.0))
