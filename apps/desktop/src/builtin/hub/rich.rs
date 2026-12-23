@@ -5,6 +5,7 @@
 //! Plain inline text styling follows `ui::widgets::markup`; this adds the
 //! block parts (pictures, quotes) and links, which a single label can't do.
 
+use model::text::{decode_entities, percent_decode};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, CornerRadius, Sense, Stroke, Ui, vec2};
 use ui::{Theme, icons, widgets as w};
@@ -85,7 +86,7 @@ impl Parser {
         if s.is_empty() {
             return;
         }
-        let mut s = decode(s);
+        let mut s = decode_entities(s);
         if self.html {
             // HTML ignores source line breaks; `<br>` makes them.
             s = s.replace(['\r', '\n', '\t'], " ");
@@ -215,7 +216,7 @@ impl Parser {
 
 /// Undo Steam's link filter (`/linkfilter/?u=…`) so links show their target.
 pub fn unwrap_link(url: &str) -> String {
-    let url = decode(url.trim());
+    let url = decode_entities(url.trim());
     for key in ["linkfilter/?u=", "linkfilter/?url="] {
         if let Some(i) = url.find(key) {
             let target = &url[i + key.len()..];
@@ -223,28 +224,6 @@ pub fn unwrap_link(url: &str) -> String {
         }
     }
     url
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn decode(s: &str) -> String {
-    client::hub::decode(s)
 }
 
 /// An HTML attribute's value.
@@ -425,7 +404,7 @@ fn handle_bbcode(p: &mut Parser, name: &str, tag: &str, closing: bool, after: &s
         }
         "code" => {
             let (code, used) = raw("[/code]");
-            p.push_block(Block::Code(decode(code.trim_matches('\n'))));
+            p.push_block(Block::Code(decode_entities(code.trim_matches('\n'))));
             return Some(used);
         }
         "noparse" => {
@@ -567,7 +546,7 @@ fn handle_html(p: &mut Parser, name: &str, tag: &str, closing: bool, after: &str
                 // Code keeps its own lines.
                 let end = after.to_ascii_lowercase().find("</div>").unwrap_or(after.len());
                 let code = after[..end].replace("<br>", "\n").replace("<br/>", "\n");
-                p.push_block(Block::Code(client::hub::decode(&strip(&code))));
+                p.push_block(Block::Code(decode_entities(&strip(&code))));
                 return (end + 6).min(after.len());
             }
             if class.contains("YouTubeVideo") || class.contains("youtube") {

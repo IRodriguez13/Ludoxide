@@ -1,5 +1,6 @@
 //! Profile comments and badges from steamcommunity.com (no API for these).
 
+use model::text::{between, decode_entities};
 use crate::market::Web;
 use model::SteamId;
 use serde_json::Value;
@@ -35,12 +36,6 @@ fn page(v: &Value) -> Result<model::Comments, String> {
     Ok(model::Comments { items: parse_comments(html), total })
 }
 
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let a = s.find(start)? + start.len();
-    let b = s[a..].find(end)? + a;
-    Some(&s[a..b])
-}
-
 pub fn parse_comments(html: &str) -> Vec<model::Comment> {
     html.split("class=\"commentthread_comment ")
         .skip(1)
@@ -60,13 +55,9 @@ pub fn parse_comments(html: &str) -> Vec<model::Comment> {
             let time = between(block, "data-timestamp=\"", "\"").and_then(|t| t.parse().ok()).unwrap_or(0);
             let text_start = block.find("class=\"commentthread_comment_text\"")?;
             let text = between(&block[text_start..], ">", "</div>").unwrap_or_default().trim().to_string();
-            Some(model::Comment { id, author: account + BASE_ID, name: unescape(&name), avatar, time, html: text })
+            Some(model::Comment { id, author: account + BASE_ID, name: decode_entities(&name), avatar, time, html: text })
         })
         .collect()
-}
-
-fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
 
 /// Leave a comment. Needs the signed-in web session.
@@ -112,24 +103,14 @@ pub async fn badges(web: Option<&Web>, steam_id: SteamId) -> Result<model::Badge
     Ok(parse_badges(&body))
 }
 
-fn clean(s: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            _ if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    unescape(&out).replace("&nbsp;", " ").split_whitespace().collect::<Vec<_>>().join(" ")
+fn plain(html: &str) -> String {
+    model::text::one_line(html, "")
 }
 
 pub fn parse_badges(body: &str) -> model::Badges {
     let level = between(body, "friendPlayerLevelNum\">", "<").and_then(|l| l.trim().parse().ok()).unwrap_or(0);
-    let xp = between(body, "profile_xp_block_xp\">", "<").map(clean).unwrap_or_default();
-    let next = between(body, "profile_xp_block_remaining\">", "<").map(clean).unwrap_or_default();
+    let xp = between(body, "profile_xp_block_xp\">", "<").map(plain).unwrap_or_default();
+    let next = between(body, "profile_xp_block_remaining\">", "<").map(plain).unwrap_or_default();
     let progress = between(body, "profile_xp_block_remaining_bar_progress\" style=\"width: ", "%").and_then(|p| p.trim().parse::<f32>().ok()).unwrap_or(0.0) / 100.0;
     let items = body
         .split("class=\"badge_row ")
@@ -138,14 +119,14 @@ pub fn parse_badges(body: &str) -> model::Badges {
             let url = between(row, "badge_row_overlay\" href=\"", "\"").unwrap_or_default().to_string();
             let icon = between(row, "data-delayed-image=\"", "\"").or_else(|| between(row, "class=\"badge_info_image\">", "</div>").and_then(|b| between(b, "src=\"", "\""))).map(String::from).filter(|u| !u.contains("trans.gif"));
             let info = between(row, "class=\"badge_info_description\">", "<div style=\"clear")?;
-            let title = between(info, "class=\"badge_info_title\">", "</div>").map(clean).unwrap_or_default();
-            let unlocked = between(info, "class=\"badge_info_unlocked\">", "</div>").map(clean).unwrap_or_default();
+            let title = between(info, "class=\"badge_info_title\">", "</div>").map(plain).unwrap_or_default();
+            let unlocked = between(info, "class=\"badge_info_unlocked\">", "</div>").map(plain).unwrap_or_default();
             let unlocked_at = unlock_time(&unlocked, this_year()).unwrap_or(0);
-            let playtime = between(row, "class=\"badge_title_stats_playtime\">", "</div>").map(clean).unwrap_or_default();
+            let playtime = between(row, "class=\"badge_title_stats_playtime\">", "</div>").map(plain).unwrap_or_default();
             let drops = drops_text(row);
             // The line between title and unlock date: level / XP.
             let after_title = info.split("badge_info_title").nth(1).unwrap_or_default();
-            let detail = between(after_title, "<div>", "</div>").map(clean).unwrap_or_default();
+            let detail = between(after_title, "<div>", "</div>").map(plain).unwrap_or_default();
             (!title.is_empty()).then_some(model::Badge { title, icon, detail, unlocked, unlocked_at, url, playtime, drops })
         })
         .collect();
@@ -165,18 +146,18 @@ pub async fn badge(web: Option<&Web>, url: &str) -> Result<model::BadgeDetail, S
 }
 
 pub fn parse_badge(body: &str) -> model::BadgeDetail {
-    let title = between(body, "class=\"badge_title\">", "</div>").map(clean).unwrap_or_default();
+    let title = between(body, "class=\"badge_title\">", "</div>").map(plain).unwrap_or_default();
     let info = between(body, "class=\"badge_info_description\">", "<div style=\"clear").unwrap_or_default();
-    let item_title = between(info, "class=\"badge_info_title\">", "</div>").map(clean).unwrap_or_default();
-    let unlocked = between(info, "class=\"badge_info_unlocked\">", "</div>").map(clean).unwrap_or_default();
+    let item_title = between(info, "class=\"badge_info_title\">", "</div>").map(plain).unwrap_or_default();
+    let unlocked = between(info, "class=\"badge_info_unlocked\">", "</div>").map(plain).unwrap_or_default();
     let after_title = info.split("badge_info_title").nth(1).unwrap_or_default();
     let current = model::Badge {
         title: item_title,
         icon: between(body, "class=\"badge_info_image\">", "</div>").and_then(|b| between(b, "src=\"", "\"")).map(String::from).filter(|u| !u.contains("trans.gif")),
-        detail: between(after_title, "<div>", "</div>").map(clean).unwrap_or_default(),
+        detail: between(after_title, "<div>", "</div>").map(plain).unwrap_or_default(),
         unlocked_at: unlock_time(&unlocked, this_year()).unwrap_or(0),
         unlocked,
-        playtime: between(body, "class=\"badge_title_stats_playtime\">", "</div>").map(clean).unwrap_or_default(),
+        playtime: between(body, "class=\"badge_title_stats_playtime\">", "</div>").map(plain).unwrap_or_default(),
         drops: drops_text(body),
         ..Default::default()
     };
@@ -187,10 +168,10 @@ pub fn parse_badge(body: &str) -> model::BadgeDetail {
             let name_block = between(c, "badge_card_set_title ellipsis\">", "<div style=\"clear").unwrap_or_default();
             let owned = between(name_block, "badge_card_set_text_qty\">", "</div>").map(|q| q.trim_matches(|ch: char| !ch.is_ascii_digit()).parse().unwrap_or(1)).unwrap_or(0);
             let name = match name_block.split_once("</div>") {
-                Some((_, rest)) if owned > 0 => clean(rest),
-                _ => clean(name_block),
+                Some((_, rest)) if owned > 0 => plain(rest),
+                _ => plain(name_block),
             };
-            let position = c.split("badge_card_set_title").nth(1).and_then(|r| r.split("class=\"badge_card_set_text ellipsis\">").nth(1)).and_then(|r| r.split("</div>").next()).map(clean).unwrap_or_default();
+            let position = c.split("badge_card_set_title").nth(1).and_then(|r| r.split("class=\"badge_card_set_text ellipsis\">").nth(1)).and_then(|r| r.split("</div>").next()).map(plain).unwrap_or_default();
             model::BadgeCard { name, image: between(c, "class=\"gamecard\" src=\"", "\"").unwrap_or_default().to_string(), owned, position }
         })
         .collect();
@@ -217,8 +198,8 @@ pub async fn craft_badge(web: &Web, app: model::AppId, foil: bool) -> Result<Str
 fn drops_text(block: &str) -> String {
     let Some(d) = between(block, "class=\"badge_title_stats_drops\">", "</div>") else { return String::new() };
     match between(d, "class=\"progress_info_bold\">", "</span>") {
-        Some(b) => clean(b),
-        None => clean(d),
+        Some(b) => plain(b),
+        None => plain(d),
     }
 }
 
@@ -308,14 +289,14 @@ pub fn parse_reviews(body: &str) -> Vec<model::ProfileReview> {
             let app = between(row, "/recommended/", "/").or_else(|| between(row, "steamcommunity.com/app/", "\""))?;
             let app_id = app.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;
             // `class="content ">`: Steam leaves a space in the class.
-            let text = row.split("class=\"content").nth(1).and_then(|c| c.split_once('>')).and_then(|(_, c)| c.split("</div>").next()).map(clean).unwrap_or_default();
+            let text = row.split("class=\"content").nth(1).and_then(|c| c.split_once('>')).and_then(|(_, c)| c.split("</div>").next()).map(plain).unwrap_or_default();
             // "12 people found this review helpful<br>1 person found it funny", or one line.
-            let helpful = between(row, "class=\"header\">", "</div>").map(|h| clean(h.split("<br").next().unwrap_or(h))).unwrap_or_default();
+            let helpful = between(row, "class=\"header\">", "</div>").map(|h| plain(h.split("<br").next().unwrap_or(h))).unwrap_or_default();
             Some(model::ProfileReview {
                 app_id,
                 voted_up: !row.contains("icon_thumbsDown"),
-                hours: between(row, "class=\"hours\">", "<").map(clean).unwrap_or_default(),
-                posted: between(row, "class=\"posted\">", "<").or_else(|| between(row, "class=\"date_posted\">", "<")).map(clean).unwrap_or_default(),
+                hours: between(row, "class=\"hours\">", "<").map(plain).unwrap_or_default(),
+                posted: between(row, "class=\"posted\">", "<").or_else(|| between(row, "class=\"date_posted\">", "<")).map(plain).unwrap_or_default(),
                 text: text.chars().take(1200).collect(),
                 helpful,
             })
@@ -336,7 +317,7 @@ pub fn parse_groups(xml: &str) -> Vec<model::ProfileGroup> {
     let field = |g: &str, tag: &str| -> String {
         let raw = between(g, &format!("<{tag}>"), &format!("</{tag}>")).unwrap_or_default();
         let raw = raw.trim().trim_start_matches("<![CDATA[").trim_end_matches("]]>");
-        clean(raw)
+        plain(raw)
     };
     xml.split("<group ")
         .skip(1)

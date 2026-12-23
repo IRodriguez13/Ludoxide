@@ -7,6 +7,7 @@
 //! same steamcommunity.com calls as the page, and items and themes use the
 //! Player service over the Steam connection.
 
+use model::text::{decode_entities, one_line};
 use crate::market::Web;
 use model::{ProfileEdit, ProfileItemChoice, ProfilePrivacy};
 use net::Connection;
@@ -28,7 +29,7 @@ fn num(v: &Value, k: &str) -> Option<i64> {
 pub fn data_attr(body: &str, name: &str) -> Option<Value> {
     let start = body.find(&format!("{name}=\""))? + name.len() + 2;
     let end = body[start..].find('"')? + start;
-    let raw = body[start..end].replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&");
+    let raw = decode_entities(&body[start..end]);
     serde_json::from_str(&raw).ok()
 }
 
@@ -152,22 +153,8 @@ pub async fn save_info(web: &Web, e: &ProfileEdit) -> Result<(), String> {
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match num(&v, "success") {
         Some(1) => Ok(()),
-        _ => Err(Some(text(&v, "errmsg")).filter(|m| !m.is_empty()).map(|m| strip_tags(&m)).unwrap_or_else(|| format!("Steam answered {status}"))),
+        _ => Err(Some(text(&v, "errmsg")).filter(|m| !m.is_empty()).map(|m| one_line(&m, "")).unwrap_or_else(|| format!("Steam answered {status}"))),
     }
-}
-
-fn strip_tags(s: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            _ if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Save privacy settings (1 private, 2 friends only, 3 public; comments:

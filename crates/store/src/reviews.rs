@@ -2,6 +2,7 @@
 //! (Steam's store links there too), most helpful or newest, ten a page.
 //! Steam's old `appreviews` JSON now redirects to the store's front page.
 
+use model::text::{between, decode_entities, without_tags};
 use crate::{AppId, Result, StoreClient};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -101,26 +102,10 @@ impl Filter {
     }
 }
 
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let i = s.find(start)? + start.len();
-    let j = s[i..].find(end)?;
-    Some(&s[i..i + j])
-}
-
 /// HTML to plain text: tags dropped, `<br>` as line breaks, entities decoded.
 fn clean(html: &str) -> String {
     let html = html.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n");
-    let mut out = String::new();
-    let mut tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            _ if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    let out = out.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&");
+    let out = decode_entities(&without_tags(&html, ""));
     out.lines().map(str::trim).collect::<Vec<_>>().join("\n").trim().to_string()
 }
 
@@ -169,12 +154,12 @@ fn next_page(body: &str) -> Option<String> {
     let form = &body[start..];
     let form = &form[..form.find("</form>")?];
     let action = between(form, "action=\"", "\"")?;
-    let mut url = reqwest::Url::parse(&action.replace("&amp;", "&")).ok()?;
+    let mut url = reqwest::Url::parse(&decode_entities(action)).ok()?;
     {
         let mut q = url.query_pairs_mut();
         for input in form.split("<input").skip(1) {
             let (Some(name), Some(value)) = (between(input, "name=\"", "\""), between(input, "value=\"", "\"")) else { continue };
-            q.append_pair(name, &value.replace("&amp;", "&"));
+            q.append_pair(name, &decode_entities(value));
         }
     }
     url.query_pairs().any(|(k, _)| k == "userreviewscursor").then(|| url.to_string())

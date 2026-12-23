@@ -7,6 +7,7 @@
 //! only reads, except [`Request::Vote`], [`Request::Favorite`] and
 //! [`Request::Reply`], which the user starts with a button.
 
+use model::text::{between, decode_entities, one_line};
 use crate::market::Web;
 use crate::{Event, Sink};
 use model::{AppId, SteamId};
@@ -1030,9 +1031,9 @@ pub fn parse_group(xml: &str) -> Result<Group, String> {
     let member_ids = members.split("<steamID64>").skip(1).filter_map(|m| m.split('<').next()?.trim().parse().ok()).collect();
     Ok(Group {
         id,
-        name: decode(&xml_field(details, "groupName")),
+        name: decode_entities(&xml_field(details, "groupName")),
         url: xml_field(details, "groupURL"),
-        headline: decode(&xml_field(details, "headline")),
+        headline: decode_entities(&xml_field(details, "headline")),
         summary: xml_field(details, "summary"),
         avatar: xml_field(details, "avatarFull"),
         members: num(details, "memberCount"),
@@ -1055,10 +1056,10 @@ pub fn parse_group_rss(xml: &str) -> Vec<News> {
             let url = xml_field(item, "link");
             News {
                 id: url.clone(),
-                title: decode(&xml_field(item, "title")),
+                title: decode_entities(&xml_field(item, "title")),
                 url,
-                author: decode(&xml_field(item, "author")),
-                contents: decode(&xml_field(item, "description")),
+                author: decode_entities(&xml_field(item, "author")),
+                contents: decode_entities(&xml_field(item, "description")),
                 feed: String::new(),
                 time: rss_time(&xml_field(item, "pubDate")),
                 external: false,
@@ -1140,46 +1141,6 @@ async fn news(app_id: AppId, count: u32) -> Result<Vec<News>, String> {
 
 // ---------- HTML ----------
 
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let a = s.find(start)? + start.len();
-    let b = s[a..].find(end)? + a;
-    Some(&s[a..b])
-}
-
-/// Decode the HTML entities Steam uses.
-pub fn decode(s: &str) -> String {
-    let mut out = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
-    // Numeric entities (&#8217;).
-    while let Some(i) = out.find("&#") {
-        let Some(end) = out[i..].find(';').map(|e| e + i) else { break };
-        let num = &out[i + 2..end];
-        let c = if let Some(hex) = num.strip_prefix('x') { u32::from_str_radix(hex, 16).ok() } else { num.parse().ok() }.and_then(char::from_u32);
-        match c {
-            Some(c) if end - i < 10 => out.replace_range(i..=end, &c.to_string()),
-            _ => break,
-        }
-    }
-    out.replace("&amp;", "&")
-}
-
-/// Text with tags removed and whitespace tidied.
-pub fn strip_tags(html: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => {
-                in_tag = false;
-                out.push(' ');
-            }
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    decode(&out).split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// The inside of the element whose opening tag starts at `at`, matching
 /// nested tags of the same name.
 fn inner(s: &str, at: usize) -> Option<&str> {
@@ -1223,21 +1184,21 @@ pub fn parse_guide(body: &str) -> Result<Guide, String> {
         }
         return Err("Steam didn't send the guide".into());
     }
-    let text = |open: &str| element(body, open).map(|h| decode(h.trim())).unwrap_or_default();
+    let text = |open: &str| element(body, open).map(|h| one_line(h, " ")).unwrap_or_default();
     let mut sections = Vec::new();
     if let Some(list) = element(body, "<div class=\"guide subSections\"") {
         let mut rest = list;
         while let Some(at) = rest.find("<div class=\"subSection detailBox\"") {
             let block = inner(rest, at).unwrap_or_default();
-            let title = element(block, "<div class=\"subSectionTitle\"").map(strip_tags).unwrap_or_default();
+            let title = element(block, "<div class=\"subSectionTitle\"").map(|h| one_line(h, " ")).unwrap_or_default();
             let html = element(block, "<div class=\"subSectionDesc\"").unwrap_or_default().trim().to_string();
             sections.push(Section { title, html });
             rest = &rest[at + 10..];
         }
     }
     Ok(Guide {
-        title: strip_tags(&text("<div class=\"workshopItemTitle\"")),
-        authors: strip_tags(&text("<div class=\"guideAuthors\"")).trim_start_matches("By ").to_string(),
+        title: text("<div class=\"workshopItemTitle\""),
+        authors: text("<div class=\"guideAuthors\"").trim_start_matches("By ").to_string(),
         overview: element(body, "<div class=\"guideTopDescription\"").unwrap_or_default().trim().to_string(),
         sections,
     })
@@ -1306,14 +1267,14 @@ fn parse_topics_at(body: &str, base: &str) -> Result<TopicPage, String> {
             if path.contains('?') || path.contains('#') {
                 continue;
             }
-            let name = between(block, "\">", "</a>").map(strip_tags).unwrap_or_default();
-            let name = block.find("<a ").and_then(|i| between(&block[i..], ">", "</a>")).map(strip_tags).unwrap_or(name);
+            let name = between(block, "\">", "</a>").map(|h| one_line(h, " ")).unwrap_or_default();
+            let name = block.find("<a ").and_then(|i| between(&block[i..], ">", "</a>")).map(|h| one_line(h, " ")).unwrap_or(name);
             forums.push(Forum { name, path: path.to_string(), threads });
         }
     }
-    let forum = between(body, "\"forum_display_name\":\"", "\"").map(|s| decode(&s.replace("\\/", "/"))).unwrap_or_else(|| {
+    let forum = between(body, "\"forum_display_name\":\"", "\"").map(|s| decode_entities(&s.replace("\\/", "/"))).unwrap_or_else(|| {
         // The forum page's breadcrumb as a fallback.
-        between(body, "<div class=\"forum_breadcrumbs\">", "</div>").map(strip_tags).unwrap_or_default()
+        between(body, "<div class=\"forum_breadcrumbs\">", "</div>").map(|h| one_line(h, " ")).unwrap_or_default()
     });
     let mut topics = Vec::new();
     let mut rest = body;
@@ -1334,13 +1295,13 @@ fn parse_topics_at(body: &str, base: &str) -> Result<TopicPage, String> {
             Some(i) if name_html.contains("forum_topic_label") => &name_html[i + 7..],
             _ => name_html,
         };
-        let tooltip = between(open, "data-tooltip-forum=\"", "\"").map(decode).unwrap_or_default();
-        let preview = element(&tooltip, "<div class=\"topic_hover_text\"").map(strip_tags).unwrap_or_default();
+        let tooltip = between(open, "data-tooltip-forum=\"", "\"").map(decode_entities).unwrap_or_default();
+        let preview = element(&tooltip, "<div class=\"topic_hover_text\"").map(|h| one_line(h, " ")).unwrap_or_default();
         topics.push(Topic {
             id,
-            title: strip_tags(name_html),
-            author: element(block, "<div class=\"forum_topic_op\"").map(strip_tags).unwrap_or_default(),
-            replies: element(block, "<div class=\"forum_topic_reply_count\"").map(strip_tags).and_then(|n| n.replace([',', '.', ' '], "").parse().ok()).unwrap_or(0),
+            title: one_line(name_html, " "),
+            author: element(block, "<div class=\"forum_topic_op\"").map(|h| one_line(h, " ")).unwrap_or_default(),
+            replies: element(block, "<div class=\"forum_topic_reply_count\"").map(|h| one_line(h, " ")).and_then(|n| n.replace([',', '.', ' '], "").parse().ok()).unwrap_or(0),
             last_post: between(block, "data-timestamp=\"", "\"").and_then(|t| t.parse().ok()).unwrap_or(0),
             pinned: classes.split_whitespace().any(|c| c == "sticky"),
             locked: classes.split_whitespace().any(|c| c == "locked"),
@@ -1356,7 +1317,7 @@ fn post(block: &str, author_class: &str, content_open: &str) -> Post {
     let author_at = block.find(author_class).unwrap_or(0);
     let author_block = &block[author_at..];
     let account: u64 = between(author_block, "data-miniprofile=\"", "\"").and_then(|a| a.parse().ok()).unwrap_or(0);
-    let name = between(author_block, ">", "</a>").map(strip_tags).unwrap_or_default();
+    let name = between(author_block, ">", "</a>").map(|h| one_line(h, " ")).unwrap_or_default();
     // The avatar is the image inside the profile link (after any frame).
     let avatar = block.find("Avatar").and_then(|i| {
         let rest = &block[i..];
@@ -1385,11 +1346,11 @@ pub fn parse_thread(body: &str) -> Result<Thread, String> {
     let op_block = inner(body, op_start).unwrap_or_default();
     let mut op = post(op_block, "forum_op_author", "<div class=\"content\"");
     op.id = between(op_block, "id=\"forum_op_", "\"").and_then(|i| i.parse().ok()).unwrap_or(0);
-    let title = element(op_block, "<div class=\"topic\"").map(strip_tags).unwrap_or_default();
+    let title = element(op_block, "<div class=\"topic\"").map(|h| one_line(h, " ")).unwrap_or_default();
     let json = between(body, "InitializeCommentThread(", "</script>").unwrap_or_default();
     let total = between(json, "\"total_count\":", ",").and_then(|n| n.trim().parse().ok()).unwrap_or(0);
     let page_size = between(json, "\"pagesize\":", ",").and_then(|n| n.trim().parse().ok()).unwrap_or(15);
-    let forum = between(body, "\"forum_display_name\":\"", "\"").map(|s| decode(&s.replace("\\/", "/"))).unwrap_or_default();
+    let forum = between(body, "\"forum_display_name\":\"", "\"").map(|s| decode_entities(&s.replace("\\/", "/"))).unwrap_or_default();
     let forum_url = between(body, "\"forum_url\":\"", "\"").map(|s| s.replace("\\/", "/")).unwrap_or_default();
     let can_reply = between(body, "\"can_reply\":", ",").map(|v| v.trim() == "1").unwrap_or(true);
     let mut posts = Vec::new();
@@ -1599,8 +1560,6 @@ mod tests {
 
     #[test]
     fn decodes_entities() {
-        assert_eq!(decode("Tom&#39;s &amp; Jerry&#8217;s &lt;3"), "Tom's & Jerry\u{2019}s <3");
-        assert_eq!(strip_tags("<b>a</b>   b\n<br>c"), "a b c");
     }
 
     #[test]

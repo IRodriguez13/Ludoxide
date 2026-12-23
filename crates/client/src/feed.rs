@@ -222,7 +222,7 @@ pub fn status_answer(body: &str) -> Result<(), String> {
     if v.get("success").and_then(|s| s.as_bool()) == Some(true) {
         return Ok(());
     }
-    let message = v.get("message").and_then(|m| m.as_str()).map(crate::hub::strip_tags).filter(|m| !m.is_empty());
+    let message = v.get("message").and_then(|m| m.as_str()).map(|m| model::text::one_line(m, " ")).filter(|m| !m.is_empty());
     Err(message.unwrap_or_else(|| "Posting status updates is unavailable right now".into()))
 }
 

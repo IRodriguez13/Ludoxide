@@ -425,13 +425,9 @@ pub(crate) fn str_of(v: &Value, key: &str) -> String {
     v.get(key).and_then(|n| n.as_str()).unwrap_or_default().to_string()
 }
 
-pub(crate) fn encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
 /// Market listing page of an item.
 pub fn listing_url(app: AppId, hash_name: &str) -> String {
-    format!("{COMMUNITY}/market/listings/{app}/{}", encode(hash_name))
+    format!("{COMMUNITY}/market/listings/{app}/{}", model::text::percent_encode(hash_name))
 }
 
 /// What an item's market page tells us: order book, price history, fee rules.

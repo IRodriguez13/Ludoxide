@@ -1,6 +1,7 @@
 //! Ways to add a friend beyond the friend code, like Steam's "Add a friend"
 //! page: Quick Invite links (`s.team/p/…`) and searching profiles by name.
 
+use model::text::{attr, between, decode_entities};
 use crate::market::Web;
 use model::SteamId;
 use net::Connection;
@@ -119,22 +120,9 @@ pub fn parse_search(html: &str) -> Vec<model::FoundUser> {
             let after_name = info.find("</a>").map(|i| &info[i + 4..]).unwrap_or_default();
             // The Add/Report buttons come after; old names ("Also known as") too.
             let details = text_of(after_name.split("search_result_friend").next().unwrap_or_default().split("search_match_info").next().unwrap_or_default());
-            Some(model::FoundUser { steam_id: STEAMID_BASE + account, name: unescape(name.trim()), avatar, profile, details })
+            Some(model::FoundUser { steam_id: STEAMID_BASE + account, name: decode_entities(name.trim()), avatar, profile, details })
         })
         .collect()
-}
-
-fn attr(s: &str, name: &str) -> Option<String> {
-    let key = format!("{name}=\"");
-    let i = s.find(&key)? + key.len();
-    let j = s[i..].find('"')? + i;
-    Some(unescape(&s[i..j]))
-}
-
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let a = s.find(start)? + start.len();
-    let b = s[a..].find(end)? + a;
-    Some(&s[a..b])
 }
 
 /// Visible text of an HTML fragment, one line per block, blank lines dropped.
@@ -158,11 +146,7 @@ fn text_of(html: &str) -> String {
             _ => out.push(c),
         }
     }
-    unescape(&out).lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
-}
-
-fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+    decode_entities(&out).lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

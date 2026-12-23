@@ -363,7 +363,7 @@ mod tests {
 fn trade_offer_referer(account: u64, counter: Option<u64>, token: Option<&str>) -> String {
     match (counter, token) {
         (Some(c), _) => format!("{COMMUNITY}/tradeoffer/{c}/"),
-        (None, Some(t)) => format!("{COMMUNITY}/tradeoffer/new/?partner={account}&token={}", crate::market::encode(t)),
+        (None, Some(t)) => format!("{COMMUNITY}/tradeoffer/new/?partner={account}&token={}", model::text::percent_encode(t)),
         (None, None) => format!("{COMMUNITY}/tradeoffer/new/?partner={account}"),
     }
 }

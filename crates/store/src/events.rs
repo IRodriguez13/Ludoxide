@@ -1,6 +1,7 @@
 //! Game update posts ("events"), as shown on a game's library page, and
 //! workshop item details. Bodies are Steam BBCode, parsed to layout blocks.
 
+use model::text::attr;
 use crate::html::Block;
 use crate::{Result, StoreClient};
 use model::AppId;
@@ -274,12 +275,6 @@ pub fn parse_bbcode(src: &str) -> Vec<Block> {
     push(&mut runs, &mut buf, bold > 0);
     flush(&mut blocks, &mut runs, in_item);
     blocks
-}
-
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let i = tag.find(&format!("{name}=\""))? + name.len() + 2;
-    let r = &tag[i..];
-    Some(r[..r.find('"')?].to_string())
 }
 
 fn int_or_str<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<u64, D::Error> {

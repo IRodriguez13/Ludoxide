@@ -1,26 +1,10 @@
 //! Steam Support (help.steampowered.com). It has no API, so your requests
 //! and their messages are read from its pages with your signed-in session.
 
-/// Text between `start` and the next `end` after `from`, with tags removed.
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let a = s.find(start)? + start.len();
-    let b = s[a..].find(end)? + a;
-    Some(&s[a..b])
-}
+use model::text::{between, one_line};
 
 pub(crate) fn clean(s: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            _ if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    let out = out.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
-    out.split_whitespace().collect::<Vec<_>>().join(" ").replace('\u{FFFD}', "")
+    one_line(s, "").replace('\u{FFFD}', "")
 }
 
 pub fn parse_tickets(body: &str) -> Vec<model::SupportTicket> {

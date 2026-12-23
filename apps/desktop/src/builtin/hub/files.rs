@@ -317,7 +317,7 @@ pub(super) fn news_cards(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, 
                         w::image_or_skeleton(ui, t, r, u, CornerRadius::same(4));
                         ui.add_space(10.0);
                     }
-                    let plain = hub::strip_tags(&n.contents.replace("[", "<").replace("]", ">"));
+                    let plain = model::text::one_line(&n.contents.replace("[", "<").replace("]", ">"), " ");
                     let short: String = plain.chars().take(320).collect();
                     ui.add(egui::Label::new(w::text(if plain.len() > short.len() { format!("{short}…") } else { short }, 13.0, t.text_dim)).wrap());
                 });

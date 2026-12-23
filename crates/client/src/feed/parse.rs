@@ -2,7 +2,7 @@
 //! the pages' classes and keeps going when a part is missing.
 
 use super::{Feed, Post, PostKind};
-use crate::hub::{decode, strip_tags};
+use model::text::{attr, between, decode_entities, one_line};
 use model::SteamId;
 
 const BASE_ID: u64 = 76561197960265728;
@@ -363,25 +363,6 @@ fn explore_card(card: &str) -> Option<Post> {
 
 // ---------- small HTML helpers ----------
 
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let a = s.find(start)? + start.len();
-    let b = s[a..].find(end)? + a;
-    Some(&s[a..b])
-}
-
-/// An attribute's value (whole names only: `src` doesn't match `data-src`).
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=\"");
-    let mut from = 0;
-    while let Some(i) = tag[from..].find(&needle).map(|i| i + from) {
-        if i == 0 || tag[..i].ends_with(|c: char| c.is_whitespace()) {
-            return between(&tag[i..], &needle, "\"").map(decode);
-        }
-        from = i + needle.len();
-    }
-    None
-}
-
 /// Position of the first element with this class: (start of the `<tag`,
 /// the tag's name, end of its opening tag).
 fn find_class(html: &str, class: &str) -> Option<(usize, String, usize)> {
@@ -452,7 +433,7 @@ fn classes_of(html: &str, class: &str) -> Vec<String> {
 }
 
 fn text(html: &str) -> String {
-    strip_tags(html).trim().to_string()
+    one_line(html, " ").trim().to_string()
 }
 
 /// Text keeping its line breaks.
@@ -461,7 +442,7 @@ fn text_lines(html: &str) -> String {
     for br in ["<br>", "<br/>", "<br />", "</p>", "</div>"] {
         s = s.replace(br, "\n");
     }
-    let mut out = s.split('\n').map(strip_tags).collect::<Vec<_>>().join("\n");
+    let mut out = s.split('\n').map(|h| one_line(h, " ")).collect::<Vec<_>>().join("\n");
     while out.contains("\n\n\n") {
         out = out.replace("\n\n\n", "\n\n");
     }
@@ -494,7 +475,7 @@ fn img_srcs(html: &str) -> Vec<String> {
 }
 
 fn links(html: &str) -> Vec<String> {
-    html.split("href=\"").skip(1).filter_map(|p| p.split('"').next()).filter(|l| l.starts_with("https://")).map(decode).collect()
+    html.split("href=\"").skip(1).filter_map(|p| p.split('"').next()).filter(|l| l.starts_with("https://")).map(decode_entities).collect()
 }
 
 fn links_text(html: &str) -> Vec<String> {

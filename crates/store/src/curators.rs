@@ -2,6 +2,7 @@
 //! as store pages and page fragments, so the few fields used are read from
 //! its markup. Nothing here needs a sign-in.
 
+use model::text::between;
 use crate::{Error, Result, StoreClient, html};
 use model::AppId;
 use serde::Deserialize;
@@ -104,11 +105,6 @@ struct RawTop {
     total_followers: u64,
     total_reviews: u64,
     curator_description: String,
-}
-
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let rest = &s[s.find(start)? + start.len()..];
-    Some(&rest[..rest.find(end)?])
 }
 
 fn digits(s: &str) -> u64 {

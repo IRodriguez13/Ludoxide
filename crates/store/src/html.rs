@@ -1,6 +1,8 @@
 //! Turns the small subset of HTML used in store descriptions into blocks the
 //! UI can lay out natively (headings, paragraphs, bullet points, images).
 
+use model::text::{attr, decode_entities, without_tags};
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Heading(String),
@@ -14,42 +16,13 @@ pub enum Block {
 
 /// Plain text with tags removed and entities decoded.
 pub fn text(s: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    decode(&out)
+    decode_entities(&without_tags(s, ""))
         .chars()
         .filter(|c| !matches!(c, '\u{200B}'..='\u{200F}' | '\u{FEFF}' | '\u{2028}' | '\u{2029}') && !c.is_control() || *c == ' ' || *c == '\n')
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn decode(s: &str) -> String {
-    s.replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
-        .replace("&reg;", "®")
-        .replace("&trade;", "™")
-        .replace("&copy;", "©")
-        .replace("&amp;", "&")
-}
-
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let i = tag.find(&format!("{name}=\""))? + name.len() + 2;
-    let rest = &tag[i..];
-    Some(rest[..rest.find('"')?].to_string())
 }
 
 pub fn valid_http_url(raw: &str) -> Option<String> {
@@ -92,7 +65,7 @@ pub fn parse(html: &str) -> Vec<Block> {
     let mut buf = String::new();
 
     fn push_text(runs: &mut Vec<(String, bool)>, buf: &mut String, bold: bool) {
-        let t = decode(buf);
+        let t = decode_entities(buf);
         buf.clear();
         if t.trim().is_empty() && runs.is_empty() {
             return;
@@ -135,7 +108,7 @@ pub fn parse(html: &str) -> Vec<Block> {
                 }
                 "h1" | "h2" | "h3" | "h4" => {
                     if closing {
-                        let t = decode(&buf).trim().to_string();
+                        let t = decode_entities(&buf).trim().to_string();
                         buf.clear();
                         if !t.is_empty() {
                             blocks.push(Block::Heading(t));
@@ -159,7 +132,7 @@ pub fn parse(html: &str) -> Vec<Block> {
                 "img" => {
                     push_text(&mut runs, &mut buf, bold > 0);
                     flush(&mut blocks, &mut runs, in_li);
-                    if let Some(src) = attr(tag, "src").map(|s| decode(&s)).and_then(|s| valid_http_url(&s)) {
+                    if let Some(src) = attr(tag, "src").and_then(|s| valid_http_url(&s)) {
                         blocks.push(Block::Image(src));
                     }
                 }

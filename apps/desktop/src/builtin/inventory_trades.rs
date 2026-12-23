@@ -2,6 +2,7 @@
 //! declining and cancelling them, and making a new offer (or a counter
 //! offer) by picking items from both inventories.
 
+use model::text::{percent_decode, percent_encode};
 use super::{Inventory, Sort, View, item_tile_plain as item_tile, skeleton_grid, tag_filters, wallet_currency};
 use client::{Command, Event};
 use egui::{Align, Align2, CornerRadius, Layout, Margin, Rect, Sense, Ui, pos2, vec2};
@@ -69,7 +70,7 @@ impl Prefill {
             match kv.split_once('=') {
                 Some(("give", v)) => p.give.extend(items(v)),
                 Some(("get", v)) => p.get.extend(items(v)),
-                Some(("msg", v)) => p.message = decode(v),
+                Some(("msg", v)) => p.message = percent_decode(v),
                 _ => {}
             }
         }
@@ -78,30 +79,8 @@ impl Prefill {
 
     pub fn link(&self) -> String {
         let list = |l: &[(AppId, u64, u64)]| l.iter().map(|(a, c, x)| format!("{a}_{c}_{x}")).collect::<Vec<_>>().join(",");
-        format!("trade:{}?give={}&get={}&msg={}", self.partner, list(&self.give), list(&self.get), encode(&self.message))
+        format!("trade:{}?give={}&get={}&msg={}", self.partner, list(&self.give), list(&self.get), percent_encode(&self.message))
     }
-}
-
-fn encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-fn decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A new offer being put together.

@@ -3,6 +3,7 @@
 //! licenses from the store pages Steam's client shows for them (they have
 //! no service). Everything here only reads.
 
+use model::text::{decode_entities, percent_encode};
 use crate::market::Web;
 use model::{AccountSecurity, Family, FamilyAction, FamilyInvite, FamilyMember, FamilyOutcome, FamilyRole, FamilyStatus, GuardDevice, License, Purchase, PurchasePage, SharedApp, SteamId};
 use net::Connection;
@@ -207,7 +208,7 @@ fn store_page_url(path: &str, query: &str) -> Result<String, String> {
 }
 
 fn history_more_url(language: &str) -> String {
-    format!("{STORE}/account/AjaxLoadMoreHistory/?l={}", crate::market::encode(language))
+    format!("{STORE}/account/AjaxLoadMoreHistory/?l={}", percent_encode(language))
 }
 
 /// The inside of the first `<td>` whose class starts with `class`.
@@ -218,34 +219,6 @@ fn cell<'a>(row: &'a str, class: &str) -> Option<&'a str> {
     Some(&row[open..close])
 }
 
-/// Visible text: tags removed, entities decoded (™, ®, numeric ones too).
-fn text(html: &str) -> String {
-    let s = crate::support::clean(html).replace("&trade;", "™").replace("&reg;", "®").replace("&copy;", "©");
-    if !s.contains("&#") {
-        return s;
-    }
-    let mut out = String::new();
-    let mut rest = s.as_str();
-    while let Some(i) = rest.find("&#") {
-        out.push_str(&rest[..i]);
-        let after = &rest[i + 2..];
-        let end = after.find(';').filter(|e| *e <= 7);
-        let code = end.and_then(|e| if let Some(h) = after[..e].strip_prefix(['x', 'X']) { u32::from_str_radix(h, 16).ok() } else { after[..e].parse().ok() });
-        match (end, code.and_then(char::from_u32)) {
-            (Some(e), Some(c)) => {
-                out.push(c);
-                rest = &after[e + 1..];
-            }
-            _ => {
-                out.push_str("&#");
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 /// The text of each `<div>` inside `html`, in order.
 fn div_texts(html: &str) -> Vec<(bool, String)> {
     html.split("<div")
@@ -253,7 +226,7 @@ fn div_texts(html: &str) -> Vec<(bool, String)> {
         .filter_map(|d| {
             let payment = d.starts_with(" class=\"wth_payment");
             let open = d.find('>')? + 1;
-            let text = text(&d[open..d.find("</div>").unwrap_or(d.len())]);
+            let text = crate::support::clean(&d[open..d.find("</div>").unwrap_or(d.len())]);
             (!text.is_empty()).then_some((payment, text))
         })
         .collect()
@@ -265,12 +238,12 @@ pub fn parse_purchases(html: &str) -> Vec<Purchase> {
         .skip(1)
         .map(|row| {
             let row = &row[..row.find("</tr>").unwrap_or(row.len())];
-            let field = |class: &str| cell(row, class).map(text).unwrap_or_default();
+            let field = |class: &str| cell(row, class).map(crate::support::clean).unwrap_or_default();
             let kind = cell(row, "wht_type").map(div_texts).unwrap_or_default();
             // Items are divs, or plain text (Market, conversions, wallet credit).
             let items = match cell(row, "wht_items") {
                 Some(c) if c.contains("<div") => div_texts(c).into_iter().map(|(_, t)| t).collect(),
-                Some(c) => Some(text(c)).filter(|t| !t.is_empty()).into_iter().collect(),
+                Some(c) => Some(crate::support::clean(c)).filter(|t| !t.is_empty()).into_iter().collect(),
                 None => Vec::new(),
             };
             Purchase {
@@ -299,7 +272,7 @@ fn history_cursor(body: &str) -> Option<String> {
 /// (what Steam's "Load more transactions" button asks for).
 pub async fn purchases(web: &Web, language: &str, cursor: Option<String>) -> Result<PurchasePage, String> {
     let Some(cursor) = cursor else {
-        let query = format!("?l={}", crate::market::encode(language));
+        let query = format!("?l={}", percent_encode(language));
         let body = store_page(web, "/account/history/", &query).await?;
         return Ok(PurchasePage { rows: parse_purchases(&body), more: history_cursor(&body) });
     };
@@ -335,7 +308,7 @@ pub fn parse_licenses(body: &str) -> (Vec<License>, Option<String>) {
             // A "Remove" link (free licenses) sits before the name.
             let package_id = item.split("RemoveFreeLicense(").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.trim().parse().ok());
             let name = item.rsplit("</div>").next().unwrap_or(item);
-            Some(License { date: text(date), name: text(name), method: text(method), package_id })
+            Some(License { date: crate::support::clean(date), name: crate::support::clean(name), method: crate::support::clean(method), package_id })
         })
         .collect();
     let next = body
@@ -343,14 +316,14 @@ pub fn parse_licenses(body: &str) -> (Vec<License>, Option<String>) {
         .nth(1)
         .and_then(|s| s.split('"').next())
         .filter(|h| h.starts_with('?') && !h.contains('#'))
-        .map(|h| h.replace("&amp;", "&"));
+        .map(decode_entities);
     (rows, next)
 }
 
 /// Every license on your account (Steam shows them 100 at a time).
 pub async fn licenses(web: &Web, language: &str) -> Result<Vec<License>, String> {
     let mut all = Vec::new();
-    let lang = crate::market::encode(language);
+    let lang = percent_encode(language);
     let mut query = format!("?l={lang}");
     for _ in 0..50 {
         let body = store_page(web, "/account/licenses/", &query).await?;
@@ -398,7 +371,7 @@ mod tests {
         let market = parse_purchases(r#"<tr class="wallet_table_row "><td class="wht_items "">
             Steam Community Market  </td><td class="wht_type "><div>Market Transaction</div></td></tr>"#);
         assert_eq!(market[0].items, vec!["Steam Community Market"]);
-        assert_eq!(text("NieR&trade; &#8212; &#x41;"), "NieR™ — A");
+        assert_eq!(crate::support::clean("NieR&trade; &#8212; &#x41;"), "NieR™ — A");
         assert_eq!(history_cursor(html).as_deref(), Some(r#"{"wallet_txnid":"764","timestamp_newest":1718964004,"balance":"29178","currency":37}"#));
     }
 

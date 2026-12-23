@@ -2164,23 +2164,7 @@ pub mod chat {
         let app_id = digits.parse().ok()?;
         let args = rest[digits.len()..].strip_prefix("//").unwrap_or("");
         let args = args.split(char::is_whitespace).next().unwrap_or("");
-        // Percent-decoded launch arguments.
-        let mut bytes = Vec::new();
-        let raw = args.as_bytes();
-        let mut i = 0;
-        while i < raw.len() {
-            match (raw[i], raw.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())) {
-                (b'%', Some(b)) => {
-                    bytes.push(b);
-                    i += 3;
-                }
-                (b, _) => {
-                    bytes.push(b);
-                    i += 1;
-                }
-            }
-        }
-        Some(GameInvite { app_id, connect: String::from_utf8_lossy(&bytes).into_owned() })
+        Some(GameInvite { app_id, connect: crate::text::percent_decode(args) })
     }
 
     /// A piece of a chat message, as Steam's chat shows it.
@@ -2838,6 +2822,7 @@ mod steam_id_tests {
 /// Managing group chats (roles, invites, bans, notifications).
 pub mod chat_admin;
 pub mod economy;
+pub mod text;
 
 /// Voice chat: calls, who's in them, and audio settings.
 pub mod voice;

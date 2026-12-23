@@ -5,6 +5,7 @@
 //! after you've confirmed the exact amounts, and nothing retries on its own.
 //! Spending money isn't here: that happens on Steam's website.
 
+use model::text::{decode_entities, one_line};
 use crate::Event;
 use crate::market::{Web, num, str_of};
 use model::economy::*;
@@ -159,7 +160,7 @@ async fn post(web: &Web, url: &str, referer: &str, form: &Form) -> Result<(bool,
 }
 
 fn message(v: &Value) -> Option<String> {
-    ["message", "error", "strError"].iter().map(|k| str_of(v, k)).find(|m| !m.trim().is_empty()).map(|m| crate::hub::decode(&crate::hub::strip_tags(&m)).trim().to_string())
+    ["message", "error", "strError"].iter().map(|k| str_of(v, k)).find(|m| !m.trim().is_empty()).map(|m| one_line(&m, " "))
 }
 
 fn profile(web: &Web) -> String {
@@ -274,7 +275,7 @@ pub fn parse_boosters(body: &str) -> Option<BoosterCatalog> {
             let unavailable = g.get("unavailable").is_some_and(|b| b.as_bool().unwrap_or(false) || b.as_u64() == Some(1));
             Some(BoosterGame {
                 app_id: g.get("appid").and_then(num)? as AppId,
-                name: crate::hub::decode(&str_of(g, "name")),
+                name: decode_entities(&str_of(g, "name")),
                 series: g.get("series").and_then(num).unwrap_or(1) as u32,
                 gems: g.get("price").and_then(num)?,
                 available: !unavailable,
@@ -360,7 +361,7 @@ pub fn parse_gifts(html: &str) -> Vec<PendingGift> {
             let Some(open) = block[at..].find('>') else { continue };
             let start = at + open + 1;
             let end = block[start..].find("</").map_or(block.len(), |e| start + e);
-            let text = crate::hub::decode(&crate::hub::strip_tags(&block[start..end])).split_whitespace().collect::<Vec<_>>().join(" ");
+            let text = one_line(&block[start..end], " ");
             if !text.is_empty() {
                 return text;
             }
@@ -374,7 +375,7 @@ pub fn parse_gifts(html: &str) -> Vec<PendingGift> {
             let Some(open) = block[at..].find('>') else { continue };
             let start = at + open + 1;
             let Some(end) = block[start..].find("</h") else { continue };
-            let text = crate::hub::decode(&crate::hub::strip_tags(&block[start..start + end])).split_whitespace().collect::<Vec<_>>().join(" ");
+            let text = one_line(&block[start..start + end], " ");
             if !text.is_empty() {
                 return text;
             }
@@ -389,7 +390,7 @@ pub fn parse_gifts(html: &str) -> Vec<PendingGift> {
         let id = digits.parse().ok().filter(|id| *id > 76561197960265728)?;
         let start = at + block[at..].find('>')? + 1;
         let end = start + block[start..].find("</a")?;
-        Some((id, crate::hub::decode(&crate::hub::strip_tags(&block[start..end])).trim().to_string()))
+        Some((id, one_line(&block[start..end], " ")))
     }
     // A gift is spread over several elements whose ids start with
     // `pending_gift_<id>` (the gift, its parts, its dialogs): read them

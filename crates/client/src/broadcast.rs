@@ -319,7 +319,7 @@ pub fn parse_page_name(html: &str) -> Option<String> {
     let title = &html[start..start + html[start..].find("</title>")?];
     // The last part is the page's name, in the reader's language.
     let (name, _) = title.strip_prefix("Steam Community :: ")?.rsplit_once(" :: ")?;
-    let name = crate::hub::strip_tags(name);
+    let name = model::text::one_line(name, " ");
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_string())
 }

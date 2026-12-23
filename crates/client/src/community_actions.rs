@@ -7,7 +7,8 @@
 //! by plain functions here, so tests can check them without touching an
 //! account. Whether you're in a group comes from Steam's friends list.
 
-use crate::hub::{decode, group_path, strip_tags};
+use model::text::{decode_entities, one_line};
+use crate::hub::group_path;
 use crate::market::Web;
 use model::{AppId, SteamId};
 
@@ -182,8 +183,8 @@ pub fn parse_new_topic(body: &str) -> Option<NewTopicForm> {
             for option in select.split("<option").skip(1) {
                 let Some((tag, name)) = option.split_once('>') else { continue };
                 let Some(value) = tag.split("value=\"").nth(1).and_then(|s| s.split('"').next()) else { continue };
-                let name = strip_tags(name.split("</option").next().unwrap_or(name));
-                form.subforums.push(Subforum { value: decode(value), name, selected: tag.split_whitespace().any(|w| w == "selected") });
+                let name = one_line(name.split("</option").next().unwrap_or(name), " ");
+                form.subforums.push(Subforum { value: decode_entities(value), name, selected: tag.split_whitespace().any(|w| w == "selected") });
             }
         }
     }
@@ -242,7 +243,7 @@ pub fn topic_answer(body: &str) -> Result<String, String> {
     if let Some(url) = v.get("topic_url").and_then(|u| u.as_str()) {
         return crate::market::validate_steam_url(url, "steamcommunity.com").map(|_| url.to_string()).map_err(|_| "Steam didn't answer. Your discussion wasn't posted.".to_string());
     }
-    if let Some(e) = v.get("error").and_then(|e| e.as_str()).map(strip_tags).filter(|e| !e.is_empty()) {
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()).map(|e| one_line(e, " ")).filter(|e| !e.is_empty()) {
         return Err(e);
     }
     Err(match v.get("success").and_then(|s| s.as_i64()) {
@@ -282,7 +283,7 @@ pub fn join_answer(body: &str) -> Result<(), String> {
     let message = ["<h3>", "class=\"sectionText\">", "<p>"].iter().find_map(|open| {
         let start = area.find(open)? + open.len();
         let end = area[start..].find('<')? + start;
-        Some(decode(area[start..end].trim())).filter(|m| !m.is_empty())
+        Some(decode_entities(area[start..end].trim())).filter(|m| !m.is_empty())
     });
     Err(message.unwrap_or_else(|| "Steam didn't let you join this group".to_string()))
 }
