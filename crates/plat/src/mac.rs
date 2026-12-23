@@ -12,7 +12,7 @@ pub use crate::unix::*;
 pub use pointer::*;
 
 /// Our bundle id (see xtask's Info.plist).
-const BUNDLE_ID: &str = "io.github.madonchik123.steaminrust";
+const BUNDLE_ID: &str = "io.github.irodriguez13.ludoxide";
 /// The official client's, to give links back to.
 const STEAM_ID: &str = "com.valvesoftware.steam";
 
@@ -29,7 +29,7 @@ pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
 }
 
 pub fn missing_steamclient(_is64: bool) -> &'static str {
-    "libsteamclient.dylib not found next to SteamInRust"
+    "libsteamclient.dylib not found next to Ludoxide"
 }
 
 pub fn offer_steamclient(o: &crate::SteamclientOffer) -> Result<(), String> {
@@ -144,16 +144,21 @@ pub fn is_our_handler(handler: &str, _exe: &Path) -> bool {
 /// bare build.
 pub fn claim_links(exe: &Path) -> Result<(), String> {
     if !exe.components().any(|c| c.as_os_str().to_string_lossy().ends_with(".app")) {
-        return Err("Open SteamInRust from its app (SteamInRust.app) to handle steam:// links.".into());
+        return Err("Open Ludoxide from its app (Ludoxide.app) to handle steam:// links.".into());
     }
     set(BUNDLE_ID)
+}
+
+/// Only Linux names the app itself in the handler.
+pub fn adopt_old_links(_exe: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 pub fn release_links(old: Option<&str>, _steam: Option<&Path>) -> Result<(), String> {
     set(old.unwrap_or(STEAM_ID))
 }
 
-/// A small app, like Steam makes, that opens the link with SteamInRust.
+/// A small app, like Steam makes, that opens the link with Ludoxide.
 pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let bundle = dir.join(format!("{}.app", s.file_name));
@@ -167,7 +172,7 @@ pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
     let has_icon = s.icon.is_some_and(|i| std::fs::copy(i, contents.join("Resources").join("icon.icns")).is_ok());
     let xml = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let plist = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>{}</string>\n\t<key>CFBundleExecutable</key>\n\t<string>launcher</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>io.github.madonchik123.steaminrust.game{}</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n{}</dict>\n</plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>{}</string>\n\t<key>CFBundleExecutable</key>\n\t<string>launcher</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>io.github.irodriguez13.ludoxide.game{}</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n{}</dict>\n</plist>\n",
         xml(s.name),
         s.app_id,
         if has_icon { "\t<key>CFBundleIconFile</key>\n\t<string>icon</string>\n" } else { "" }

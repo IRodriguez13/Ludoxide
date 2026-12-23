@@ -280,7 +280,7 @@ impl Runner {
                     let mut link = Link::new();
                     let offer = link.offer();
                     self.link = Some(link);
-                    let req = CWebRtcClientInitiateWebRtcConnectionRequest { sdp: Some(offer), browser_name: Some("SteamInRust".to_string()), browser_version: Some(env!("CARGO_PKG_VERSION").to_string()) };
+                    let req = CWebRtcClientInitiateWebRtcConnectionRequest { sdp: Some(offer), browser_name: Some("Ludoxide".to_string()), browser_version: Some(env!("CARGO_PKG_VERSION").to_string()) };
                     self.ask(g, "WebRTCClient.InitiateWebRTCConnection#1", req, |r: Result<CWebRtcClientInitiateWebRtcConnectionResponse, String>| Reply::Offer(r.map(|a| a.remote_description().to_string())));
                 }
                 Action::StartEngine { answer } => {
@@ -319,7 +319,7 @@ impl Runner {
                         ip_webrtc_client: Some(s.client_ip),
                         port_webrtc_client: Some(s.client_port),
                         ssrc_my_sending_stream: Some(s.ssrc),
-                        user_agent: Some(concat!("SteamInRust/", env!("CARGO_PKG_VERSION")).to_string()),
+                        user_agent: Some(concat!("Ludoxide/", env!("CARGO_PKG_VERSION")).to_string()),
                         has_audio_worklets_support: Some(false),
                         has_webrtc_data_channel: Some(false),
                         accepts_webrtc_video: Some(false),
@@ -447,7 +447,7 @@ async fn run_test(conn: &Connection, mut notices: mpsc::UnboundedReceiver<Sessio
     let mut link = Link::new();
     let request = CWebRtcClientInitiateWebRtcConnectionRequest {
         sdp: Some(link.offer()),
-        browser_name: Some("SteamInRust".to_string()),
+        browser_name: Some("Ludoxide".to_string()),
         browser_version: Some(env!("CARGO_PKG_VERSION").to_string()),
     };
     let asked = Instant::now();

@@ -1,23 +1,23 @@
 //! Steam Play on a Mac: the small "Steam" that runs inside Wine.
 //!
-//! SteamInRust starts `rundll32.exe C:\SteamInRust\steamclient64.dll,SteamInRustLaunch`
+//! Ludoxide starts `rundll32.exe C:\Ludoxide\steamclient64.dll,LudoxideLaunch`
 //! in the game's Wine prefix. Like Proton's `steam.exe`, this stays running
 //! while the game does, because `steam_api` checks that the process named in
 //! `HKCU\Software\Valve\Steam\ActiveProcess\pid` is alive. It writes that key
 //! (its own process id, this DLL as `SteamClientDll64`, the signed-in
-//! account), starts the game from `STEAMINRUST_LAUNCH_*` and waits for it.
-//! The game inherits `STEAMINRUST_IPC` (a `tcp:` localhost address, see
+//! account), starts the game from `LUDOXIDE_LAUNCH_*` and waits for it.
+//! The game inherits `LUDOXIDE_IPC` (a `tcp:` localhost address, see
 //! ipc.rs) and loads this DLL through the registry, like on Windows.
 
 #[cfg(windows)]
 use std::ffi::c_void;
 
-/// What SteamInRust passes (environment variables, so paths with spaces
+/// What Ludoxide passes (environment variables, so paths with spaces
 /// need no quoting through Wine's command line).
-pub const ENV_EXE: &str = "STEAMINRUST_LAUNCH_EXE";
-pub const ENV_DIR: &str = "STEAMINRUST_LAUNCH_DIR";
-pub const ENV_ARGS: &str = "STEAMINRUST_LAUNCH_ARGS";
-pub const ENV_ACCOUNT: &str = "STEAMINRUST_ACCOUNT_ID";
+pub const ENV_EXE: &str = "LUDOXIDE_LAUNCH_EXE";
+pub const ENV_DIR: &str = "LUDOXIDE_LAUNCH_DIR";
+pub const ENV_ARGS: &str = "LUDOXIDE_LAUNCH_ARGS";
+pub const ENV_ACCOUNT: &str = "LUDOXIDE_ACCOUNT_ID";
 
 /// The game's command line: the program in quotes, then its arguments.
 pub fn command_line(exe: &str, args: &str) -> String {
@@ -189,18 +189,18 @@ fn run() -> i32 {
     code as i32
 }
 
-/// `rundll32 steamclient64.dll,SteamInRustLaunch` (Unicode form, which
+/// `rundll32 steamclient64.dll,LudoxideLaunch` (Unicode form, which
 /// rundll32 looks for first).
 #[cfg(windows)]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn SteamInRustLaunchW(_hwnd: *mut c_void, _inst: *mut c_void, _cmd: *const u16, _show: i32) {
+pub unsafe extern "system" fn LudoxideLaunchW(_hwnd: *mut c_void, _inst: *mut c_void, _cmd: *const u16, _show: i32) {
     finish(run());
 }
 
 /// The ANSI form, for a rundll32 that doesn't look for the `W` one.
 #[cfg(windows)]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn SteamInRustLaunch(_hwnd: *mut c_void, _inst: *mut c_void, _cmd: *const u8, _show: i32) {
+pub unsafe extern "system" fn LudoxideLaunch(_hwnd: *mut c_void, _inst: *mut c_void, _cmd: *const u8, _show: i32) {
     finish(run());
 }
 

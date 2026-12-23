@@ -1,4 +1,4 @@
-# What SteamInRust does itself and what it leaves to Steam
+# What Ludoxide does itself and what it leaves to Steam
 
 The rule is in [steam-boundary.mdc](../.cursor/rules/steam-boundary.mdc).
 Steam's website endpoints aren't documented by Valve and can change without
@@ -9,10 +9,10 @@ notice.
 | What | How |
 |---|---|
 | Paying for games, bundles and gifts; adding wallet funds | Opens Steam's website |
-| Buying on the Market and placing buy orders | "Buy on Steam" opens the item's page. SteamInRust never sends your billing address. Steam includes it when asked for your store country; only the country is read |
+| Buying on the Market and placing buy orders | "Buy on Steam" opens the item's page. Ludoxide never sends your billing address. Steam includes it when asked for your store country; only the country is read |
 | Games with VAC, Easy Anti-Cheat or BattlEye | Run through the official client |
 | Every game on Linux | Runs through the official client: there's no `steamclient` of ours for Linux, and there won't be |
-| Hours played | Only what a real game reports. SteamInRust never says a game is running when it isn't |
+| Hours played | Only what a real game reports. Ludoxide never says a game is running when it isn't |
 | Approving trades, listings and sign-ins | Steam Mobile app or email |
 
 ## In the app
@@ -31,7 +31,7 @@ notice.
 
 ## Following a purchase
 
-Paying happens on Steam's page, so SteamInRust can't charge you, twice or at
+Paying happens on Steam's page, so Ludoxide can't charge you, twice or at
 all. It opens the cart and then only listens (`model::checkout`):
 
 | What happens | What the cart says |

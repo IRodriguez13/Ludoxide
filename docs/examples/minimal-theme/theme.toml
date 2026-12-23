@@ -1,12 +1,12 @@
 # A small theme: warm accents on the default theme, a textured background
 # for community pages, rounder buttons, and the friends list on the left.
-# Try it with:  steam-rs --theme-dir docs/examples/minimal-theme --demo --no-local
+# Try it with:  ludoxide --theme-dir docs/examples/minimal-theme --demo --no-local
 # docs/themes.md explains every field.
 
 format = 1
 id = "ember"
 name = "Ember"
-author = "SteamInRust"
+author = "Ludoxide"
 version = "1.0.0"
 
 [tokens]

@@ -33,7 +33,7 @@ pub fn steamclient_files(is64: bool) -> &'static [&'static str] {
 }
 
 pub fn missing_steamclient(is64: bool) -> &'static str {
-    if is64 { "steamclient.dll not found next to SteamInRust" } else { "steamclient32.dll (for 32-bit games) not found next to SteamInRust" }
+    if is64 { "steamclient.dll not found next to Ludoxide" } else { "steamclient32.dll (for 32-bit games) not found next to Ludoxide" }
 }
 
 /// Its registry entry says.
@@ -115,6 +115,11 @@ pub fn claim_links(exe: &Path) -> Result<(), String> {
         && reg(&["add", r"HKCU\Software\Classes\steam", "/v", "URL Protocol", "/d", "", "/f"]).is_some()
         && reg(&["add", KEY, "/ve", "/d", &cmd, "/f"]).is_some();
     if ok { Ok(()) } else { Err("Windows refused the change".into()) }
+}
+
+/// Only Linux names the app itself in the handler.
+pub fn adopt_old_links(_exe: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 pub fn release_links(old: Option<&str>, steam: Option<&Path>) -> Result<(), String> {

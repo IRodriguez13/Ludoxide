@@ -5,7 +5,7 @@ alwaysApply: true
 
 # We don't touch Steam's logic
 
-SteamInRust improves everything in front of Steam's servers (speed, memory,
+Ludoxide improves everything in front of Steam's servers (speed, memory,
 looks). It never replaces, imitates or second-guesses what they decide.
 
 1. **Purchases happen on Steam.** Never pay through a private endpoint or

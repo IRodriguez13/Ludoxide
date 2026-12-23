@@ -231,7 +231,7 @@ pub struct Screenshots {
 
 impl Extension for Screenshots {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "screenshots", name: "Screenshots", author: "SteamInRust", description: "Your screenshots", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "screenshots", name: "Screenshots", author: "Ludoxide", description: "Your screenshots", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {

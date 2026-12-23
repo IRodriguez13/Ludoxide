@@ -1,9 +1,9 @@
-//! macOS: the permissions SteamInRust asks for, explained in one window at
+//! macOS: the permissions Ludoxide asks for, explained in one window at
 //! start-up (until the player has answered once), with a button for each
 //! that brings up the system's own question or its Settings page.
 //!
 //! Today that's Input Monitoring: without it macOS doesn't pass Shift+Tab
-//! to SteamInRust while a game is in front, so the overlay can't open.
+//! to Ludoxide while a game is in front, so the overlay can't open.
 
 use egui::{Align, Layout, RichText};
 use i18n::t;
@@ -71,8 +71,8 @@ pub fn show(ctx: &egui::Context, t: &Theme) {
     egui::Modal::new(egui::Id::unique("macos-permissions")).frame(egui::Frame::new().fill(t.raised).stroke(egui::Stroke::new(1.0, t.border)).corner_radius(t.corner()).inner_margin(24)).show(ctx, |ui| {
         ui.set_width(520.0);
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(w::text_bold(t!("Allow SteamInRust to work with your games"), 19.0, t.text));
-        ui.add(egui::Label::new(w::text(t!("macOS asks before an app can do some things. Here is what SteamInRust needs and why. You can change these later in System Settings → Privacy & Security."), 13.0, t.text_dim)).wrap());
+        ui.label(w::text_bold(t!("Allow Ludoxide to work with your games"), 19.0, t.text));
+        ui.add(egui::Label::new(w::text(t!("macOS asks before an app can do some things. Here is what Ludoxide needs and why. You can change these later in System Settings → Privacy & Security."), 13.0, t.text_dim)).wrap());
         ui.add_space(12.0);
 
         let status = input_monitoring();
@@ -89,11 +89,11 @@ pub fn show(ctx: &egui::Context, t: &Theme) {
                     }
                 });
             });
-            ui.add(egui::Label::new(w::text(t!("So Shift+Tab opens the overlay (friends, chat, achievements) while a game is in front. SteamInRust only listens for that shortcut."), 13.0, t.text_dim)).wrap());
+            ui.add(egui::Label::new(w::text(t!("So Shift+Tab opens the overlay (friends, chat, achievements) while a game is in front. Ludoxide only listens for that shortcut."), 13.0, t.text_dim)).wrap());
             if status != GRANTED {
                 ui.add_space(4.0);
                 if status != UNKNOWN {
-                    ui.add(egui::Label::new(w::text(t!("Already allowed it? macOS forgets it when SteamInRust is updated: switch SteamInRust off and on again in that list."), 12.0, t.text_faint)).wrap());
+                    ui.add(egui::Label::new(w::text(t!("Already allowed it? macOS forgets it when Ludoxide is updated: switch Ludoxide off and on again in that list."), 12.0, t.text_faint)).wrap());
                 }
                 let label = if status == UNKNOWN { t!("Allow…") } else { t!("Open System Settings") };
                 if w::button(ui, t, None, label, w::Kind::Primary, w::Size::Sm).clicked() {
@@ -110,7 +110,7 @@ pub fn show(ctx: &egui::Context, t: &Theme) {
             if s.granted_now && status == GRANTED {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(w::text(t!("Restart SteamInRust so the shortcut starts working."), 13.0, t.text));
+                    ui.label(w::text(t!("Restart Ludoxide so the shortcut starts working."), 13.0, t.text));
                     if w::button(ui, t, None, t!("Restart now"), w::Kind::Secondary, w::Size::Sm).clicked() {
                         restart();
                     }

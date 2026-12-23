@@ -6,12 +6,12 @@
 //! uses C++ interfaces (ISteamUser, ISteamUserStats…) plus a few plain
 //! exports for callbacks (`Steam_BGetCallback`, `Steam_GetAPICallResult`…).
 //!
-//! SteamInRust points that registry value at this DLL for games it starts
-//! (games without anti-cheat only) and gives them `STEAMINRUST_IPC`, the pipe
+//! Ludoxide points that registry value at this DLL for games it starts
+//! (games without anti-cheat only) and gives them `LUDOXIDE_IPC`, the pipe
 //! and token to reach the app. This DLL answers the game from what the app
 //! sends over that pipe.
 //!
-//! Loaded into any other process (no `STEAMINRUST_IPC`, e.g. a game the
+//! Loaded into any other process (no `LUDOXIDE_IPC`, e.g. a game the
 //! official Steam client started while the registry pointed here), it
 //! loads Valve's real steamclient from the Steam folder and forwards every
 //! export to it, so such games (and their anti-cheat) talk to real Steam.
@@ -74,7 +74,7 @@ macro_rules! log {
 }
 
 enum Mode {
-    /// A game SteamInRust started: we answer.
+    /// A game Ludoxide started: we answer.
     Ours,
     /// Anything else: Valve's steamclient (module handle, 0 if missing).
     Forward(usize),
@@ -84,7 +84,7 @@ fn mode() -> &'static Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     MODE.get_or_init(|| {
         if ipc::target().is_some() {
-            log!("steamclient: answering for SteamInRust (app {})", state::env_app_id());
+            log!("steamclient: answering for Ludoxide (app {})", state::env_app_id());
             Mode::Ours
         } else {
             Mode::Forward(win::load_real_steamclient())
@@ -152,7 +152,7 @@ fn create_interface(version: usize, err: usize) -> usize {
             // Draw the Shift+Tab overlay inside the game (see overlay/).
             // Not under Wine (Steam Play on a Mac): its Direct3D hooks
             // aren't safe on Wine's graphics layers.
-            if !win::is_wine() || std::env::var_os("STEAMINRUST_OVERLAY").is_some_and(|v| v == "1") {
+            if !win::is_wine() || std::env::var_os("LUDOXIDE_OVERLAY").is_some_and(|v| v == "1") {
                 overlay::start();
             } else {
                 log!("steamclient: running under Wine, no in-game overlay");

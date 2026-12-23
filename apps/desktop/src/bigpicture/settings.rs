@@ -179,10 +179,10 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
             ];
             // Like Settings → Appearance in the normal window.
             if cfg!(windows) {
-                out.push(toggle(t!("Use the Windows title bar"), t!("If the window looks shifted, with a black stripe at the top and left, or clicks land in the wrong place, turn this on. Takes effect the next time SteamInRust starts."), crate::chrome::windows_frame_saved(), act(|_, _, _| crate::chrome::save_windows_frame(!crate::chrome::windows_frame_saved()))));
+                out.push(toggle(t!("Use the Windows title bar"), t!("If the window looks shifted, with a black stripe at the top and left, or clicks land in the wrong place, turn this on. Takes effect the next time Ludoxide starts."), crate::chrome::windows_frame_saved(), act(|_, _, _| crate::chrome::save_windows_frame(!crate::chrome::windows_frame_saved()))));
             }
             if cfg!(target_os = "macos") {
-                out.push(toggle(t!("Show in the Dock"), t!("Turn off to keep SteamInRust in the menu bar only."), flags.show_in_dock, flag(|x| &mut x.show_in_dock)));
+                out.push(toggle(t!("Show in the Dock"), t!("Turn off to keep Ludoxide in the menu bar only."), flags.show_in_dock, flag(|x| &mut x.show_in_dock)));
             }
             // Steam Play on a Mac: Windows games through CrossOver or Wine.
             if client::compat::SUPPORTED {
@@ -292,7 +292,7 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                 Row::Info { label: t!("Profile name").to_string(), value: f.app.state.persona_name.clone() },
                 choice(t!("Status"), "", i18n::tr_dyn(me.label()), act(move |_, f, _| super::chat::send(f, Command::SetPersonaState(next_in(&STATUSES, me))))),
                 toggle(t!("Ask which account to use"), t!("Show the account picker at startup instead of signing in automatically."), flags.ask_account, flag(|x| &mut x.ask_account)),
-                toggle(t!("Close to tray"), t!("Keep SteamInRust running in the system tray when you close the window."), flags.close_to_tray, flag(|x| &mut x.close_to_tray)),
+                toggle(t!("Close to tray"), t!("Keep Ludoxide running in the system tray when you close the window."), flags.close_to_tray, flag(|x| &mut x.close_to_tray)),
                 Row::Button {
                     icon: icons::SIGN_OUT,
                     label: if armed { t!("Select again to sign out").to_string() } else { t!("Sign out of account").to_string() },
@@ -323,7 +323,7 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                     let at = SIZES.iter().position(|x| (*x - f.app.prefs.bigpicture_scale).abs() < 0.01).unwrap_or(0);
                     f.app.prefs.bigpicture_scale = SIZES[(at + 1) % SIZES.len()];
                 })),
-                toggle(t!("Start SteamInRust in Big Picture"), "", flags.start_big_picture, flag(|f| &mut f.start_big_picture)),
+                toggle(t!("Start Ludoxide in Big Picture"), "", flags.start_big_picture, flag(|f| &mut f.start_big_picture)),
                 choice(t!("Scroll speed"), "", format!("{:.2}x", flags.scroll_speed), act(|_, f, _| {
                     let flags = f.app.shared_flags();
                     let mut l = flags.lock().unwrap();

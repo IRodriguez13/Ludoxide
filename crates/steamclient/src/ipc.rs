@@ -1,4 +1,4 @@
-//! Client side of the pipe to SteamInRust: one connection per request.
+//! Client side of the pipe to Ludoxide: one connection per request.
 
 use crate::protocol::{ENV_IPC, Envelope, Reply, Request};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -6,14 +6,14 @@ use std::time::{Duration, Instant};
 
 const MAX_IPC_REPLY: u64 = 64 << 20;
 
-/// `(pipe path, token)` from the environment SteamInRust gave the game.
+/// `(pipe path, token)` from the environment Ludoxide gave the game.
 pub fn target() -> Option<(String, String)> {
     let v = std::env::var(ENV_IPC).ok()?;
     let (pipe, token) = v.split_once('|')?;
     (!pipe.is_empty() && !token.is_empty()).then(|| (pipe.to_string(), token.to_string()))
 }
 
-/// The pipe (Windows) or socket file (macOS, Linux) SteamInRust listens on.
+/// The pipe (Windows) or socket file (macOS, Linux) Ludoxide listens on.
 #[cfg(windows)]
 fn open(pipe: &str) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).write(true).open(pipe)
@@ -24,7 +24,7 @@ fn open(pipe: &str) -> std::io::Result<std::os::unix::net::UnixStream> {
     std::os::unix::net::UnixStream::connect(pipe)
 }
 
-/// A `tcp:<address>` target: the localhost connection SteamInRust offers
+/// A `tcp:<address>` target: the localhost connection Ludoxide offers
 /// games that run through Wine on a Mac, where its pipe or socket can't be
 /// reached. Only loopback addresses count.
 pub fn tcp_target(pipe: &str) -> Option<std::net::SocketAddr> {
@@ -32,7 +32,7 @@ pub fn tcp_target(pipe: &str) -> Option<std::net::SocketAddr> {
     addr.ip().is_loopback().then_some(addr)
 }
 
-/// Send one request and wait for the answer. `None` if SteamInRust can't be
+/// Send one request and wait for the answer. `None` if Ludoxide can't be
 /// reached (closed, signed out) or answered nonsense.
 pub fn request(req: Request) -> Option<Reply> {
     let (pipe, token) = target()?;

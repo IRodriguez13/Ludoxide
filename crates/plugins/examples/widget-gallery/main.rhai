@@ -1,4 +1,4 @@
-// Widget Gallery: an example SteamInRust plugin.
+// Widget Gallery: an example Ludoxide plugin.
 // Shows every widget, in the normal window and in Big Picture. Copy the
 // pieces you need. See docs/plugin-api.md for what each one takes.
 

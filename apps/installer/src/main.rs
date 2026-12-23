@@ -1,6 +1,6 @@
-//! SteamInRust Setup, laid out like Steam's own installer (a classic Windows
+//! Ludoxide Setup, laid out like Steam's own installer (a classic Windows
 //! setup wizard): Welcome → Language → Install location → Installing (with
-//! "Show details") → Finish ("Run SteamInRust"). The same program uninstalls
+//! "Show details") → Finish ("Run Ludoxide"). The same program uninstalls
 //! (`--uninstall`) and applies updates (`--update --dir <folder>`) in a small
 //! dark window like Steam's "Updating Steam…".
 
@@ -52,10 +52,10 @@ fn main() -> eframe::Result {
     let icon = Arc::new(egui::IconData { rgba: ui::brand::icon_rgba(256), width: 256, height: 256 });
     let viewport = match mode {
         // Steam's updater: a small borderless dark window.
-        Mode::Update => egui::ViewportBuilder::default().with_title("Updating SteamInRust").with_inner_size([420.0, 150.0]).with_resizable(false).with_decorations(false).with_icon(icon),
+        Mode::Update => egui::ViewportBuilder::default().with_title("Updating Ludoxide").with_inner_size([420.0, 150.0]).with_resizable(false).with_decorations(false).with_icon(icon),
         // The wizard: a normal window with the Windows title bar.
         _ => egui::ViewportBuilder::default()
-            .with_title(if mode == Mode::Uninstall { "SteamInRust Uninstall" } else { "SteamInRust Setup" })
+            .with_title(if mode == Mode::Uninstall { "Ludoxide Uninstall" } else { "Ludoxide Setup" })
             .with_inner_size([500.0, 390.0])
             .with_resizable(false)
             .with_maximize_button(false)
@@ -65,7 +65,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions { viewport, centered: true, persist_window: false, ..Default::default() };
     let progress = Arc::new(Mutex::new(Progress::default()));
     eframe::run_native(
-        "SteamInRust Setup",
+        "Ludoxide Setup",
         options,
         Box::new(move |cc| {
             wizard::fonts(&cc.egui_ctx);

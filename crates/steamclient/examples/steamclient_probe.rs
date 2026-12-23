@@ -324,7 +324,7 @@ fn direct(dll: &str, host: bool, peer: u64) -> ! {
 }
 
 /// `--direct <steamclient.dll> --test ugc`: Workshop through our DLL against
-/// a signed-in SteamInRust (the client crate's `steamclient_attach`
+/// a signed-in Ludoxide (the client crate's `steamclient_attach`
 /// example). Read-only on the account: queries, the subscription list, and
 /// one item downloaded into the game's Workshop folder.
 fn ugc_test(dll: &str) -> ! {
@@ -703,7 +703,7 @@ fn input_test(dll: &str) -> ! {
 }
 
 /// `--direct <steamclient.dll> --test cert`: our DLL asks Steam (through a
-/// signed-in SteamInRust) for a networking certificate; see the DLL log.
+/// signed-in Ludoxide) for a networking certificate; see the DLL log.
 fn cert_test(dll: &str) -> ! {
     let w: Vec<u16> = dll.encode_utf16().chain([0]).collect();
     let module = unsafe { LoadLibraryW(w.as_ptr()) };
@@ -786,7 +786,7 @@ fn check(results: &mut Vec<(&'static str, bool)>, what: &'static str, ok: bool, 
 
 /// `--direct <steamclient.dll> --test gameserver [--port N] [--bad-token]`:
 /// hosts a Spacewar (480) server through our DLL for about a minute and
-/// plays a client against it, through a signed-in SteamInRust. Reads the
+/// plays a client against it, through a signed-in Ludoxide. Reads the
 /// player's stats but never writes them. `--player-net` also connects the
 /// player to the server with SteamNetworkingSockets. The server's answer never
 /// reached a test session that wasn't reported as playing the game (maybe why),
@@ -831,7 +831,7 @@ fn gameserver_test(dll: &str, port: u16, bad_token: bool, test_player_net: bool)
     let query_port = port + 1;
     m!(gs, G, "InitGameServer", fn(u32, u16, u16, u32, u32, *const c_char) -> bool, 0, port, query_port, 0, 480, c"1.0.0.0".as_ptr());
     m!(gs, G, "SetProduct", fn(*const c_char) -> (), c"SteamworksExample".as_ptr());
-    m!(gs, G, "SetGameDescription", fn(*const c_char) -> (), c"SteamInRust test".as_ptr());
+    m!(gs, G, "SetGameDescription", fn(*const c_char) -> (), c"Ludoxide test".as_ptr());
     m!(gs, G, "SetModDir", fn(*const c_char) -> (), c"spacewar".as_ptr());
     m!(gs, G, "SetDedicatedServer", fn(bool) -> (), true);
 
@@ -846,7 +846,7 @@ fn gameserver_test(dll: &str, port: u16, bad_token: bool, test_player_net: bool)
     m!(gs, G, "LogOnAnonymous", fn() -> (),);
     m!(gs, G, "SetMaxPlayerCount", fn(i32) -> (), 4);
     m!(gs, G, "SetBotPlayerCount", fn(i32) -> (), 1);
-    m!(gs, G, "SetServerName", fn(*const c_char) -> (), c"SteamInRust test server".as_ptr());
+    m!(gs, G, "SetServerName", fn(*const c_char) -> (), c"Ludoxide test server".as_ptr());
     m!(gs, G, "SetMapName", fn(*const c_char) -> (), c"sirtest".as_ptr());
     m!(gs, G, "SetGameTags", fn(*const c_char) -> (), c"test".as_ptr());
     m!(gs, G, "SetKeyValue", fn(*const c_char, *const c_char) -> (), c"mode".as_ptr(), c"ffa".as_ptr());
@@ -873,7 +873,7 @@ fn gameserver_test(dll: &str, port: u16, bad_token: bool, test_player_net: bool)
     std::thread::sleep(Duration::from_millis(1200));
     let info = a2s(&sock, &to, b"\xFF\xFF\xFF\xFFTSource Engine Query\0").unwrap_or_default();
     let text = String::from_utf8_lossy(&info).into_owned();
-    check(&mut results, "A2S_INFO", info.get(4) == Some(&b'I') && text.contains("SteamInRust test server") && text.contains("sirtest"), format!("{} bytes", info.len()));
+    check(&mut results, "A2S_INFO", info.get(4) == Some(&b'I') && text.contains("Ludoxide test server") && text.contains("sirtest"), format!("{} bytes", info.len()));
     let rules = a2s(&sock, &to, &[0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF]).unwrap_or_default();
     check(&mut results, "A2S_RULES", rules.get(4) == Some(&b'E') && String::from_utf8_lossy(&rules).contains("ffa"), format!("{} bytes", rules.len()));
 
@@ -1229,11 +1229,11 @@ fn gs_api_test() -> ! {
     let gs = api.iface("SteamGameServer", &["v015", "v014", "v013"]);
     assert!(gs != 0, "no ISteamGameServer accessor");
     call!(api, "SteamAPI_ISteamGameServer_SetProduct", fn(usize, *const c_char) -> (), gs, c"SteamworksExample".as_ptr());
-    call!(api, "SteamAPI_ISteamGameServer_SetGameDescription", fn(usize, *const c_char) -> (), gs, c"SteamInRust test".as_ptr());
+    call!(api, "SteamAPI_ISteamGameServer_SetGameDescription", fn(usize, *const c_char) -> (), gs, c"Ludoxide test".as_ptr());
     call!(api, "SteamAPI_ISteamGameServer_SetModDir", fn(usize, *const c_char) -> (), gs, c"spacewar".as_ptr());
     call!(api, "SteamAPI_ISteamGameServer_SetDedicatedServer", fn(usize, bool) -> (), gs, true);
     call!(api, "SteamAPI_ISteamGameServer_SetMaxPlayerCount", fn(usize, i32) -> (), gs, 2);
-    call!(api, "SteamAPI_ISteamGameServer_SetServerName", fn(usize, *const c_char) -> (), gs, c"SteamInRust flat API test".as_ptr());
+    call!(api, "SteamAPI_ISteamGameServer_SetServerName", fn(usize, *const c_char) -> (), gs, c"Ludoxide flat API test".as_ptr());
     call!(api, "SteamAPI_ISteamGameServer_SetMapName", fn(usize, *const c_char) -> (), gs, c"sirtest".as_ptr());
     call!(api, "SteamAPI_ISteamGameServer_LogOnAnonymous", fn(usize) -> (), gs);
     let mut signed = false;
@@ -1254,7 +1254,7 @@ fn gs_api_test() -> ! {
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let info = a2s(&sock, &format!("127.0.0.1:{}", PORT + 1), b"\xFF\xFF\xFF\xFFTSource Engine Query\0").unwrap_or_default();
-    let named = String::from_utf8_lossy(&info).contains("SteamInRust flat API test");
+    let named = String::from_utf8_lossy(&info).contains("Ludoxide flat API test");
     println!("{} A2S_INFO with the name set through the flat API", if named { "PASS" } else { "FAIL" });
     call!(api, "SteamAPI_ISteamGameServer_LogOff", fn(usize) -> (), gs);
     std::thread::sleep(Duration::from_millis(500));
@@ -1265,7 +1265,7 @@ fn gs_api_test() -> ! {
 
 /// Windows: makes this process alone see a stand-in for Steam's registry
 /// values (the rest of the PC, and Steam's real keys, are untouched), so
-/// steam_api finds our DLL the way a game SteamInRust starts does.
+/// steam_api finds our DLL the way a game Ludoxide starts does.
 #[cfg(windows)]
 mod private_registry {
     use std::ffi::c_void;
@@ -1273,7 +1273,7 @@ mod private_registry {
     const KEY_ALL_ACCESS: u32 = 0xF003F;
     const REG_SZ: u32 = 1;
     const REG_DWORD: u32 = 4;
-    const ROOT: &str = "Software\\SteamInRustGameServerTest";
+    const ROOT: &str = "Software\\LudoxideGameServerTest";
 
     #[link(name = "advapi32")]
     unsafe extern "system" {
@@ -1360,7 +1360,7 @@ fn gs_listen_test(dll: &str) -> ! {
     }
     let gs = api.iface("SteamGameServer", &["v015", "v014", "v013"]);
     call!(api, "SteamAPI_ISteamGameServer_SetModDir", fn(usize, *const c_char) -> (), gs, c"spacewar".as_ptr());
-    call!(api, "SteamAPI_ISteamGameServer_SetServerName", fn(usize, *const c_char) -> (), gs, c"SteamInRust listen test".as_ptr());
+    call!(api, "SteamAPI_ISteamGameServer_SetServerName", fn(usize, *const c_char) -> (), gs, c"Ludoxide listen test".as_ptr());
     call!(api, "SteamAPI_ISteamGameServer_LogOnAnonymous", fn(usize) -> (), gs);
     // Everything arriving on each pipe, until `done`.
     let pump = |until: &mut dyn FnMut(i32, i32, &[u8]) -> bool, secs: u64| -> bool {

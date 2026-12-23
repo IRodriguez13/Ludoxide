@@ -2,7 +2,7 @@
 //!
 //! Each function matches the C++ method it stands in for: `this` first, then
 //! the method's arguments; methods returning a class take a hidden return
-//! pointer right after `this`. Data comes from the session SteamInRust sent
+//! pointer right after `this`. Data comes from the session Ludoxide sent
 //! at start-up; slow things (storing stats, other players' stats) run on a
 //! thread and finish as Steam API call results.
 
@@ -217,7 +217,7 @@ extern "C" fn empty_str() -> *const c_char {
 extern "C" fn logged_on(_t: This) -> bool {
     lock().session.as_ref().is_some_and(|s| !s.offline)
 }
-/// A SteamInRust session exists (online or offline).
+/// A Ludoxide session exists (online or offline).
 extern "C" fn has_session(_t: This) -> bool {
     lock().session.is_some()
 }
@@ -549,7 +549,7 @@ extern "C" fn a_installed(_t: This, app: u32) -> bool {
 extern "C" fn a_build_id(_t: This) -> i32 {
     with_session(|s| s.build_id as i32).unwrap_or(0)
 }
-/// FileDetailsResult_t: result, original size, SHA-1, flags. SteamInRust
+/// FileDetailsResult_t: result, original size, SHA-1, flags. Ludoxide
 /// doesn't know Steam's manifest hash, so an existing file is reported with
 /// its size and a zero hash rather than leaving the caller waiting forever.
 extern "C" fn a_file_details(_t: This, name: *const c_char) -> u64 {
@@ -667,7 +667,7 @@ extern "C" fn fr_has_friend(_t: This, id: u64, flags: i32) -> bool {
 extern "C" fn fr_overlay_web(_t: This, url: *const c_char, _mode: i32) {
     crate::win::open_url(&unsafe { text(url) });
 }
-/// Ask SteamInRust to open its overlay on a dialog (without blocking the game).
+/// Ask Ludoxide to open its overlay on a dialog (without blocking the game).
 fn overlay(dialog: String, target: String) {
     crate::log!("overlay: {dialog} {target}");
     std::thread::spawn(move || {
@@ -1120,7 +1120,7 @@ extern "C" fn st_global_stats(_t: This, _days: i32) -> u64 {
 // ---------------------------------------------------- ISteamRemoteStorage
 
 /// `<Steam>/userdata/<account>/<app>/remote`: where Steam keeps a game's
-/// cloud files; SteamInRust syncs this folder before and after playing.
+/// cloud files; Ludoxide syncs this folder before and after playing.
 fn remote_dir() -> Option<PathBuf> {
     user_dir().map(|d| d.join("remote"))
 }
@@ -1139,7 +1139,7 @@ fn write_file(path: &std::path::Path, data: &[u8]) -> bool {
         let _ = std::fs::create_dir_all(dir);
     }
     // Write next to it, then swap in, so a crash never leaves half a save.
-    let tmp = path.with_extension("steaminrust-tmp");
+    let tmp = path.with_extension("ludoxide-tmp");
     std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, path)).is_ok()
 }
 
@@ -1256,7 +1256,7 @@ fn list_remote() -> Vec<(String, i32)> {
             if p.is_dir() {
                 walk(&p, base, out);
             } else if let (Ok(rel), Ok(m)) = (p.strip_prefix(base), e.metadata()) {
-                if p.extension().is_some_and(|x| x == "steaminrust-tmp") {
+                if p.extension().is_some_and(|x| x == "ludoxide-tmp") {
                     continue;
                 }
                 out.push((rel.to_string_lossy().replace('\\', "/"), m.len().min(i32::MAX as u64) as i32));

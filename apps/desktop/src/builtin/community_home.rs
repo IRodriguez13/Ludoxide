@@ -201,7 +201,7 @@ impl CommunityHome {
 
 impl Extension for CommunityHome {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "community_home", name: "Community", author: "SteamInRust", description: "Friends activity, community content and developer news", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "community_home", name: "Community", author: "Ludoxide", description: "Friends activity, community content and developer news", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {

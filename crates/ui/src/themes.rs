@@ -16,7 +16,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 /// The theme new users get.
-pub const DEFAULT_ID: &str = "steaminrust";
+pub const DEFAULT_ID: &str = "ludoxide";
+
+/// Its id before the app was called Ludoxide: saved settings and other
+/// people's themes (`extends`) may still say it.
+const OLD_DEFAULT_ID: &str = "steaminrust";
+
+/// A theme's id today.
+pub fn current_id(id: &str) -> &str {
+    if id == OLD_DEFAULT_ID { DEFAULT_ID } else { id }
+}
 
 /// A built-in package: its id and files (`theme.toml` first).
 struct Builtin {
@@ -25,7 +34,7 @@ struct Builtin {
 }
 
 const BUILTINS: &[Builtin] = &[
-    Builtin { id: "steaminrust", files: &[("theme.toml", include_bytes!("../themes/steaminrust/theme.toml"))] },
+    Builtin { id: "ludoxide", files: &[("theme.toml", include_bytes!("../themes/ludoxide/theme.toml"))] },
     Builtin { id: "classic", files: &[("theme.toml", include_bytes!("../themes/classic/theme.toml"))] },
     Builtin { id: "aurora", files: &[("theme.toml", include_bytes!("../themes/aurora/theme.toml"))] },
     Builtin { id: "blue", files: &[("theme.toml", include_bytes!("../themes/blue/theme.toml"))] },
@@ -44,6 +53,7 @@ fn builtin_text(id: &str) -> Option<&'static str> {
 
 /// A built-in theme's table with everything it extends filled in.
 fn resolved_table(id: &str, depth: usize) -> Result<toml::Table, String> {
+    let id = current_id(id);
     let text = builtin_text(id).ok_or_else(|| format!("no built-in theme {id:?}"))?;
     let own: toml::Table = toml::from_str(text).map_err(|e| format!("built-in theme {id}: {e}"))?;
     if id == DEFAULT_ID {
@@ -78,7 +88,7 @@ fn builtin_assets(id: &str) -> Assets {
     Assets(Some(Arc::new(map)))
 }
 
-/// The default theme ("SteamInRust").
+/// The default theme ("Ludoxide").
 pub fn default_theme() -> Theme {
     static DEFAULT: OnceLock<Theme> = OnceLock::new();
     DEFAULT.get_or_init(|| builtin(DEFAULT_ID).expect("the default theme is built in and valid")).clone()
@@ -403,6 +413,7 @@ pub fn user_themes() -> Vec<Theme> {
 
 /// A theme by id: built in, or from the user's themes folder.
 pub fn find(id: &str) -> Option<Theme> {
+    let id = current_id(id);
     if id.is_empty() {
         return None;
     }
@@ -415,6 +426,13 @@ pub fn find(id: &str) -> Option<Theme> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_theme_answers_to_its_old_id() {
+        assert_eq!(find("steaminrust").unwrap().id, DEFAULT_ID);
+        let t = parse("id = \"mine\"\nname = \"Mine\"\nextends = \"steaminrust\"\n").unwrap();
+        assert_eq!((t.id.as_str(), &t.tokens), ("mine", &default_theme().tokens));
+    }
 
     fn same_look(a: &Theme, b: &Theme) -> bool {
         let mut a = a.clone();

@@ -1,7 +1,7 @@
 //! Starting installed games, in one of three ways:
 //!
-//! - **Our steamclient** ([`LaunchMode::SteamInRust`]): games without
-//!   anti-cheat get SteamInRust's own `steamclient` DLL (crates/steamclient)
+//! - **Our steamclient** ([`LaunchMode::Ludoxide`]): games without
+//!   anti-cheat get Ludoxide's own `steamclient` DLL (crates/steamclient)
 //!   through the registry value Steam itself uses, so their Steam API calls
 //!   (user, achievements, cloud files…) are answered by this app.
 //! - **Official Steam** ([`LaunchMode::OfficialSteam`]): games with
@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaunchMode {
-    /// Steam features come from SteamInRust's own steamclient.
-    SteamInRust,
+    /// Steam features come from Ludoxide's own steamclient.
+    Ludoxide,
     /// Runs through the official Steam client because of its anti-cheat
     /// (named in `anti_cheat`), or because every game does here
     /// ([`EVERY_GAME`]).
@@ -69,7 +69,7 @@ pub fn mode(app: &OwnedApp, install_dir: &Path) -> LaunchMode {
     if steamclient_dll(is64).is_none() {
         return LaunchMode::NoSteam { reason: plat::missing_steamclient(is64).into() };
     }
-    LaunchMode::SteamInRust
+    LaunchMode::Ludoxide
 }
 
 /// How the Windows version (`os`) of a game installed on a Mac starts.
@@ -307,7 +307,7 @@ pub const STEAM_DRM_ON_MAC: &str = "Protected by Steam's DRM, which only the off
 /// `.bind` section: the wrapper, which checks with the official Steam
 /// client before the game itself starts and stops with "Application load
 /// error 3:0000065432" when it can't. Only Valve's client can answer it;
-/// SteamInRust leaves the protection alone and hands these games to Steam.
+/// Ludoxide leaves the protection alone and hands these games to Steam.
 pub fn has_steam_drm(path: &Path) -> bool {
     pe_section_names(path).is_some_and(|names| names.iter().any(|n| n == ".bind"))
 }
@@ -362,7 +362,7 @@ fn pe_is_64bit(path: &Path) -> Option<bool> {
 /// On macOS, one library for Intel (Rosetta) and Apple games.
 pub fn steamclient_dll(is64: bool) -> Option<PathBuf> {
     let fits = |p: &PathBuf| exe_bitness(p) == Some(is64);
-    let var = if is64 { "STEAMINRUST_STEAMCLIENT64" } else { "STEAMINRUST_STEAMCLIENT32" };
+    let var = if is64 { "LUDOXIDE_STEAMCLIENT64" } else { "LUDOXIDE_STEAMCLIENT32" };
     if let Some(p) = std::env::var_os(var).map(PathBuf::from) {
         return Some(p).filter(fits);
     }
@@ -452,15 +452,15 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
     let id = app.app_id.to_string();
     // Always capture steamclient DLL diagnostics unless the user overrode the path.
     // Rotate at 5 MiB so long sessions never grow the file unboundedly.
-    if std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG").is_none() {
-        if let Some(dirs) = directories::ProjectDirs::from("", "", "SteamInRust") {
+    if std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG").is_none() {
+        if let Some(dirs) = directories::ProjectDirs::from("", "", "Ludoxide") {
             let log_dir = dirs.data_local_dir();
             let _ = std::fs::create_dir_all(log_dir);
             let log_path = log_dir.join("steamclient.log");
             if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
                 let _ = std::fs::rename(&log_path, log_dir.join("steamclient.old.log"));
             }
-            cmd.env("STEAMINRUST_STEAMCLIENT_LOG", log_path);
+            cmd.env("LUDOXIDE_STEAMCLIENT_LOG", log_path);
         }
     }
     cmd.env(crate::ipc::protocol::ENV_IPC, ipc_env)
@@ -469,23 +469,23 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
         .env("SteamEnv", "1")
         .env("SteamAppUser", account)
         .env("SteamUser", account);
-    if let Some(log) = std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG") {
+    if let Some(log) = std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG") {
         cmd.env(crate::ipc::protocol::ENV_LOG, log);
     }
     // The overlay's shortcut: the game's steamclient listens for the same keys.
     if let Some(hotkey) = crate::ingame::hotkey() {
-        cmd.env("STEAMINRUST_OVERLAY_HOTKEY", hotkey);
+        cmd.env("LUDOXIDE_OVERLAY_HOTKEY", hotkey);
     }
     // The screenshot key, likewise.
     if let Some(hotkey) = crate::ingame::screenshot_hotkey() {
-        cmd.env("STEAMINRUST_SCREENSHOT_HOTKEY", hotkey);
+        cmd.env("LUDOXIDE_SCREENSHOT_HOTKEY", hotkey);
     }
     cmd.spawn().map_err(|e| format!("could not start {}: {e}", app.name))
 }
 
 /// What a Steam Play launch needs from the session.
 pub struct CompatLaunch<'a> {
-    /// `STEAMINRUST_IPC` for the game (the localhost address and token);
+    /// `LUDOXIDE_IPC` for the game (the localhost address and token);
     /// `None` starts it without Steam features.
     pub ipc_env: Option<String>,
     pub account: &'a str,
@@ -527,20 +527,20 @@ pub fn spawn_compat(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs, how: 
     match (&how.ipc_env, dll) {
         (Some(ipc), Some(dll)) => {
             compat::install_dll(&prefix, &dll)?;
-            tracing::info!("launching {} through {} with SteamInRust's steamclient ({})", app.name, runner.name, exe.display());
+            tracing::info!("launching {} through {} with Ludoxide's steamclient ({})", app.name, runner.name, exe.display());
             cmd.arg("rundll32.exe")
                 .arg(format!("{},{}", compat::DLL_IN_PREFIX, compat::LAUNCH_ENTRY))
-                .env("STEAMINRUST_LAUNCH_EXE", windows_path(&exe))
-                .env("STEAMINRUST_LAUNCH_DIR", windows_path(&cwd))
-                .env("STEAMINRUST_LAUNCH_ARGS", quote_args(&game_args))
-                .env("STEAMINRUST_ACCOUNT_ID", how.account_id.to_string())
+                .env("LUDOXIDE_LAUNCH_EXE", windows_path(&exe))
+                .env("LUDOXIDE_LAUNCH_DIR", windows_path(&cwd))
+                .env("LUDOXIDE_LAUNCH_ARGS", quote_args(&game_args))
+                .env("LUDOXIDE_ACCOUNT_ID", how.account_id.to_string())
                 .env(crate::ipc::protocol::ENV_IPC, ipc)
                 .env("SteamOverlayGameId", app.app_id.to_string())
                 .env("SteamClientLaunch", "1")
                 .env("SteamEnv", "1")
                 .env("SteamAppUser", how.account)
                 .env("SteamUser", how.account);
-            if let Some(log) = std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG") {
+            if let Some(log) = std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG") {
                 cmd.env(crate::ipc::protocol::ENV_LOG, windows_path(Path::new(&log)));
             }
         }
@@ -786,7 +786,7 @@ fn wait_until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
 
 /// Run a game through the official client (started with `-silent` if it
 /// isn't running) and block until the game closes. `started` is called once
-/// Steam reports the game running. `steam_id` is the SteamInRust account:
+/// Steam reports the game running. `steam_id` is the Ludoxide account:
 /// Steam signs in to it by itself when it remembers it. With `offline`,
 /// Steam starts in its own offline mode (if it isn't running already).
 /// Errors are for the player to read.
@@ -868,7 +868,7 @@ fn hand_to_steam(app_id: AppId, args: &LaunchArgs, connect: &[String], started: 
 }
 
 // Games with anti-cheat need the official client for as long as they run, so
-// SteamInRust starts it when it isn't open. Once they've closed, the Steam
+// Ludoxide starts it when it isn't open. Once they've closed, the Steam
 // that was started only for them closes too.
 
 /// How long no game may run before the Steam we started closes: some games
@@ -1047,7 +1047,7 @@ struct LoginChanges {
     /// `config.vdf` `AlwaysShowUserChooser`.
     chooser: Option<(String, String)>,
     /// `loginusers.vdf` `WantsOfflineMode` / `SkipOfflineModeWarning` for a
-    /// game started while SteamInRust is offline: (key, steam id, before, ours).
+    /// game started while Ludoxide is offline: (key, steam id, before, ours).
     #[serde(default)]
     offline: Vec<(String, String, String, String)>,
 }
@@ -1590,9 +1590,9 @@ mod tests {
     #[test]
     fn dll_folder_goes_first_on_path() {
         let old = std::env::join_paths(["system", "system32"]).unwrap();
-        let path = super::path_with_dll_dir(Path::new("steaminrust"), Some(&old)).unwrap();
+        let path = super::path_with_dll_dir(Path::new("ludoxide"), Some(&old)).unwrap();
         let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-        assert_eq!(dirs, ["steaminrust", "system", "system32"].map(PathBuf::from));
+        assert_eq!(dirs, ["ludoxide", "system", "system32"].map(PathBuf::from));
     }
 
     #[test]

@@ -29,7 +29,7 @@ pub const FORMAT: u32 = 1;
 pub struct Theme {
     /// The format version the theme was written for ([`FORMAT`]).
     pub format: u32,
-    /// Stable identifier, lowercase (`"steaminrust"`, `"classic"`, `"my-theme"`).
+    /// Stable identifier, lowercase (`"ludoxide"`, `"classic"`, `"my-theme"`).
     pub id: String,
     /// Display name.
     pub name: String,
@@ -86,7 +86,7 @@ impl std::ops::DerefMut for Theme {
 }
 
 impl Default for Theme {
-    /// The default theme ("SteamInRust").
+    /// The default theme ("Ludoxide").
     fn default() -> Self {
         crate::themes::default_theme()
     }

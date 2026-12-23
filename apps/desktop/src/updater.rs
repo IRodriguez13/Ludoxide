@@ -131,13 +131,13 @@ pub fn is_installed() -> bool {
 pub fn is_installed() -> bool {
     let Some(app) = bundle() else { return false };
     let Some(dir) = app.parent() else { return false };
-    let probe = dir.join(".steaminrust-update-check");
+    let probe = dir.join(".ludoxide-update-check");
     let writable = std::fs::write(&probe, b"").is_ok();
     let _ = std::fs::remove_file(&probe);
     writable && !is_dev_build()
 }
 
-/// The `SteamInRust.app` this copy runs from (macOS).
+/// The `Ludoxide.app` this copy runs from (macOS).
 #[cfg(target_os = "macos")]
 fn bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -177,10 +177,10 @@ pub fn apply_pending_on_start() -> bool {
 #[cfg(target_os = "macos")]
 const MAC_UPDATE: &str = r#"
 while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
-mnt=$(mktemp -d /tmp/steaminrust-update.XXXXXX) || exit 1
+mnt=$(mktemp -d /tmp/ludoxide-update.XXXXXX) || exit 1
 hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$2" >/dev/null || exit 1
 rm -rf "$3.new"
-if ditto "$mnt/SteamInRust.app" "$3.new"; then
+if ditto "$mnt/Ludoxide.app" "$3.new"; then
   rm -rf "$3.old"
   if mv "$3" "$3.old"; then
     if mv "$3.new" "$3"; then rm -rf "$3.old"; else mv "$3.old" "$3"; fi
@@ -343,7 +343,7 @@ fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
 }
 
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION"), " (updater)")).timeout(Duration::from_secs(60)).build().unwrap_or_default()
+    reqwest::Client::builder().user_agent(concat!("Ludoxide/", env!("CARGO_PKG_VERSION"), " (updater)")).timeout(Duration::from_secs(60)).build().unwrap_or_default()
 }
 
 /// For the installer itself: no limit on the whole download (it used to cut
@@ -351,7 +351,7 @@ fn http() -> reqwest::Client {
 /// body"), only on waiting for the next bytes.
 fn http_download() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION"), " (updater)"))
+        .user_agent(concat!("Ludoxide/", env!("CARGO_PKG_VERSION"), " (updater)"))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(30))
         .build()
@@ -558,12 +558,12 @@ fn clean_update_dir(keep: Option<&str>) {
 fn clean_old_updates() {
     // Updates used to be kept in the temp folder: whatever was left there
     // (finished or half-downloaded installers) is no longer used.
-    let old = std::env::temp_dir().join("SteamInRust-update");
+    let old = std::env::temp_dir().join("Ludoxide-update");
     if std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
         if let Ok(entries) = std::fs::read_dir(&old) {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
-                let ours = name.starts_with("SteamInRust") && [".exe", ".dmg", ".zip", ".part"].iter().any(|x| name.ends_with(x));
+                let ours = name.starts_with("Ludoxide") && [".exe", ".dmg", ".zip", ".part"].iter().any(|x| name.ends_with(x));
                 if ours && e.file_type().is_ok_and(|t| t.is_file()) {
                     let _ = std::fs::remove_file(e.path());
                 }
@@ -580,7 +580,7 @@ fn clean_old_updates() {
     }
 }
 
-/// The version in an installer's name: "SteamInRust-Setup-0.7.1.exe.part" -> "0.7.1".
+/// The version in an installer's name: "Ludoxide-Setup-0.7.1.exe.part" -> "0.7.1".
 fn version_in(name: &str) -> Option<String> {
     name.split(['-', '_'])
         .map(|part| part.trim_end_matches(".part").trim_end_matches(".exe").trim_end_matches(".dmg").trim_end_matches(".zip"))
@@ -621,9 +621,9 @@ async fn latest() -> Result<Option<Release>, String> {
     let wanted = |n: &str| {
         is_safe_setup_name(n)
             && if cfg!(target_os = "macos") {
-                n.starts_with("SteamInRust-") && n.ends_with("-macos.dmg")
+                n.starts_with("Ludoxide-") && n.ends_with("-macos.dmg")
             } else {
-                n.starts_with("SteamInRust-Setup") && n.ends_with(".exe")
+                n.starts_with("Ludoxide-Setup") && n.ends_with(".exe")
             }
     };
     let sums = if cfg!(target_os = "macos") { "SHA256SUMS-macos.txt" } else { "SHA256SUMS.txt" };
@@ -806,12 +806,12 @@ fn window(app: &mut SteamApp, ctx: &egui::Context) {
                 ui.set_width(360.0);
                 ui.horizontal(|ui| {
                     w::app_icon(ui, 28.0);
-                    ui.label(w::text_bold(t!("SteamInRust update"), 16.0, t.text));
+                    ui.label(w::text_bold(t!("Ludoxide update"), 16.0, t.text));
                 });
                 ui.add_space(10.0);
                 let text = match &status {
                     Status::Checking => t!("Checking for updates…").to_string(),
-                    Status::UpToDate => t!("Your SteamInRust client is already up to date ({v}).", v = env!("CARGO_PKG_VERSION")),
+                    Status::UpToDate => t!("Your Ludoxide client is already up to date ({v}).", v = env!("CARGO_PKG_VERSION")),
                     Status::Failed(e) => t!("Couldn't check for updates: {error}", error = e),
                     _ => String::new(),
                 };
@@ -839,7 +839,7 @@ fn window(app: &mut SteamApp, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             w::app_icon(ui, 34.0);
             ui.vertical(|ui| {
-                ui.label(w::text_bold(t!("SteamInRust {v} is available", v = release.version), 17.0, t.text));
+                ui.label(w::text_bold(t!("Ludoxide {v} is available", v = release.version), 17.0, t.text));
                 ui.label(w::text(t!("You have {v}", v = env!("CARGO_PKG_VERSION")), 12.5, t.text_dim));
             });
         });
@@ -882,7 +882,7 @@ fn window(app: &mut SteamApp, ctx: &egui::Context) {
                             restart_to_update(app, ctx, setup, sha);
                             close = true;
                         }
-                        if w::button(ui, &t, None, t!("On next start"), w::Kind::Ghost, w::Size::Md).on_hover_text(t!("It installs the next time you open SteamInRust")).clicked() {
+                        if w::button(ui, &t, None, t!("On next start"), w::Kind::Ghost, w::Size::Md).on_hover_text(t!("It installs the next time you open Ludoxide")).clicked() {
                             close = true;
                         }
                     }
@@ -1038,9 +1038,9 @@ mod tests {
 
     #[test]
     fn finds_versions_in_installer_names() {
-        assert_eq!(version_in("SteamInRust-Setup-0.7.1.exe").as_deref(), Some("0.7.1"));
-        assert_eq!(version_in("SteamInRust-Setup-0.7.1.exe.part").as_deref(), Some("0.7.1"));
-        assert_eq!(version_in("SteamInRust-0.10.2-macos.dmg").as_deref(), Some("0.10.2"));
+        assert_eq!(version_in("Ludoxide-Setup-0.7.1.exe").as_deref(), Some("0.7.1"));
+        assert_eq!(version_in("Ludoxide-Setup-0.7.1.exe.part").as_deref(), Some("0.7.1"));
+        assert_eq!(version_in("Ludoxide-0.10.2-macos.dmg").as_deref(), Some("0.10.2"));
         assert_eq!(version_in("notes.txt"), None);
     }
 
@@ -1057,22 +1057,22 @@ mod tests {
     fn validates_setup_names_private_staging_and_sha256_before_exec() {
         use sha2::{Digest, Sha256};
 
-        assert!(super::is_safe_setup_name("SteamInRust-Setup-0.10.0.exe"));
-        assert!(super::is_safe_setup_name("SteamInRust-0.10.0-macos.dmg"));
+        assert!(super::is_safe_setup_name("Ludoxide-Setup-0.10.0.exe"));
+        assert!(super::is_safe_setup_name("Ludoxide-0.10.0-macos.dmg"));
         for bad in [
             "",
             ".exe",
             "..",
-            "../SteamInRust-Setup.exe",
-            "..\\SteamInRust-Setup.exe",
-            "sub/SteamInRust-Setup.exe",
-            "sub\\SteamInRust-Setup.exe",
-            "C:SteamInRust-Setup.exe",
-            "SteamInRust-Setup.bat",
-            "SteamInRust-Setup.exe ",
-            " SteamInRust-Setup.exe",
-            "SteamInRust-Setup.exe.",
-            "SteamInRust\0Setup.exe",
+            "../Ludoxide-Setup.exe",
+            "..\\Ludoxide-Setup.exe",
+            "sub/Ludoxide-Setup.exe",
+            "sub\\Ludoxide-Setup.exe",
+            "C:Ludoxide-Setup.exe",
+            "Ludoxide-Setup.bat",
+            "Ludoxide-Setup.exe ",
+            " Ludoxide-Setup.exe",
+            "Ludoxide-Setup.exe.",
+            "Ludoxide\0Setup.exe",
         ] {
             assert!(!super::is_safe_setup_name(bad), "expected unsafe setup_name rejection for {bad:?}");
         }
@@ -1083,11 +1083,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let updates = base.join("cfg").join("updates");
 
-        let payload = b"MZ-fake-steaminrust-installer-binary";
+        let payload = b"MZ-fake-ludoxide-installer-binary";
         let want: String = Sha256::digest(payload).iter().map(|b| format!("{b:02x}")).collect();
 
         assert!(super::stage_installer_in(&updates, "../evil.exe", payload).is_err());
-        let staged = super::stage_installer_in(&updates, "SteamInRust-Setup-0.10.0.exe", payload).unwrap();
+        let staged = super::stage_installer_in(&updates, "Ludoxide-Setup-0.10.0.exe", payload).unwrap();
 
         #[cfg(unix)]
         {
@@ -1107,7 +1107,7 @@ mod tests {
         let back: super::Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.pending.as_ref().unwrap().sha256, want);
 
-        let legacy = r#"{"auto":false,"skipped":"0.9.0","pending":["0.10.0","/tmp/SteamInRust-Setup.exe"]}"#;
+        let legacy = r#"{"auto":false,"skipped":"0.9.0","pending":["0.10.0","/tmp/Ludoxide-Setup.exe"]}"#;
         let legacy_parsed: super::Settings = serde_json::from_str(legacy).unwrap();
         assert!(!legacy_parsed.auto);
         assert_eq!(legacy_parsed.skipped.as_deref(), Some("0.9.0"));
@@ -1115,7 +1115,7 @@ mod tests {
 
         assert!(super::verify_staged_setup_in(&updates, &staged, &want));
 
-        let outside = base.join("SteamInRust-Setup-0.10.0.exe");
+        let outside = base.join("Ludoxide-Setup-0.10.0.exe");
         std::fs::write(&outside, payload).unwrap();
         assert!(!super::verify_staged_setup_in(&updates, &outside, &want));
 
@@ -1137,10 +1137,10 @@ mod mac_tests {
         let dir = std::env::temp_dir().join(format!("sir-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let stage = dir.join("stage");
-        let new_app = stage.join("SteamInRust.app").join("Contents");
+        let new_app = stage.join("Ludoxide.app").join("Contents");
         std::fs::create_dir_all(&new_app).unwrap();
         std::fs::write(new_app.join("version"), b"new").unwrap();
-        let installed = dir.join("Applications").join("SteamInRust.app");
+        let installed = dir.join("Applications").join("Ludoxide.app");
         std::fs::create_dir_all(installed.join("Contents")).unwrap();
         std::fs::write(installed.join("Contents").join("version"), b"old").unwrap();
         let dmg = dir.join("update.dmg");
@@ -1150,7 +1150,7 @@ mod mac_tests {
         let ok = Command::new("/bin/sh").arg("-c").arg(super::MAC_UPDATE).arg("sh").arg("999999").arg(&dmg).arg(&installed).arg("test").status().unwrap();
         assert!(ok.success());
         assert_eq!(std::fs::read(installed.join("Contents").join("version")).unwrap(), b"new");
-        assert!(!dir.join("Applications").join("SteamInRust.app.old").exists());
+        assert!(!dir.join("Applications").join("Ludoxide.app.old").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

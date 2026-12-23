@@ -2,7 +2,7 @@
 format = 1
 id = "oled"
 name = "OLED"
-author = "SteamInRust"
+author = "Ludoxide"
 version = "1.0.0"
 extends = "classic"
 

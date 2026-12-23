@@ -93,7 +93,7 @@ unsafe fn find_vtable() -> Option<(*mut usize, bool, bool)> {
     unsafe {
         let module = LoadLibraryW(w!("d3d11.dll")).ok()?;
         let create: CreateFn = std::mem::transmute(GetProcAddress(module, s!("D3D11CreateDeviceAndSwapChain"))?);
-        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("SteamInRust overlay probe"), WS_OVERLAPPED, 0, 0, 64, 64, None, None, None, None).ok()?;
+        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Ludoxide overlay probe"), WS_OVERLAPPED, 0, 0, 64, 64, None, None, None, None).ok()?;
         let desc = DXGI_SWAP_CHAIN_DESC {
             BufferDesc: DXGI_MODE_DESC { Width: 64, Height: 64, Format: DXGI_FORMAT_R8G8B8A8_UNORM, ..Default::default() },
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
@@ -149,7 +149,7 @@ unsafe extern "system" fn present1(this: *mut c_void, sync: u32, flags: u32, par
 }
 
 /// Frame timing, logged once a second when the DLL log is on
-/// (`STEAMINRUST_STEAMCLIENT_LOG`): how long the game's frames take, how
+/// (`LUDOXIDE_STEAMCLIENT_LOG`): how long the game's frames take, how
 /// much of that is our hook, and how long the real Present blocks.
 pub(super) mod stats {
     use std::sync::Mutex;

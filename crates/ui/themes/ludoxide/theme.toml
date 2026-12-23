@@ -1,11 +1,11 @@
-# SteamInRust: the default theme, from the "Steam Redesign" style guide.
+# Ludoxide: the default theme, from the "Steam Redesign" style guide.
 # Every other theme falls back to the values here. docs/themes.md explains
 # each field.
 
 format = 1
-id = "steaminrust"
-name = "SteamInRust"
-author = "SteamInRust"
+id = "ludoxide"
+name = "Ludoxide"
+author = "Ludoxide"
 version = "1.0.0"
 
 [tokens]

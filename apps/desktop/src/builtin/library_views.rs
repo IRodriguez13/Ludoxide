@@ -913,7 +913,7 @@ impl Library {
             }
             if let Some(mode) = mode {
                 let (mode, why) = match mode {
-                    client::LaunchMode::SteamInRust => (t!("SteamInRust").to_string(), t!("Achievements, cloud saves and friends work through SteamInRust.").to_string()),
+                    client::LaunchMode::Ludoxide => (t!("Ludoxide").to_string(), t!("Achievements, cloud saves and friends work through Ludoxide.").to_string()),
                     client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::EVERY_GAME => {
                         (t!("Runs through Steam").to_string(), t!("It starts through the official Steam client, which opens in the background.").to_string())
                     }
@@ -924,7 +924,7 @@ impl Library {
                     client::LaunchMode::NoSteam { reason } => (t!("Starts without Steam").to_string(), i18n::tr_dyn(&reason).to_string()),
                     client::LaunchMode::Compat { runner, steam: true } => (
                         t!("Steam Play ({runner})", runner = runner).to_string(),
-                        t!("The Windows version runs through {runner}. Achievements and cloud saves work through SteamInRust.", runner = runner).to_string(),
+                        t!("The Windows version runs through {runner}. Achievements and cloud saves work through Ludoxide.", runner = runner).to_string(),
                     ),
                     client::LaunchMode::Compat { runner, steam: false } => (
                         t!("Steam Play ({runner})", runner = runner).to_string(),

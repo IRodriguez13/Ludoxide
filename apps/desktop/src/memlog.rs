@@ -1,4 +1,4 @@
-//! `STEAMINRUST_MEM_LOG=<file>`: every 30 s, one line about memory: the
+//! `LUDOXIDE_MEM_LOG=<file>`: every 30 s, one line about memory: the
 //! process's private memory, the pictures on the graphics card and what each
 //! picture loader keeps, and the background videos. For finding leaks.
 
@@ -59,7 +59,7 @@ fn mb(b: u64) -> f64 {
 pub fn tick(ctx: &egui::Context, extra: impl FnOnce() -> String) {
     static FILE: std::sync::OnceLock<Option<Mutex<(std::fs::File, Instant, Option<Instant>)>>> = std::sync::OnceLock::new();
     let Some(file) = FILE.get_or_init(|| {
-        let path = std::env::var_os("STEAMINRUST_MEM_LOG")?;
+        let path = std::env::var_os("LUDOXIDE_MEM_LOG")?;
         let f = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
         Some(Mutex::new((f, Instant::now(), None)))
     }) else {

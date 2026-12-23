@@ -1,4 +1,4 @@
-// Trade Helper: an example SteamInRust plugin.
+// Trade Helper: an example Ludoxide plugin.
 // Shows the trade API: it notifies you about new offers with the market
 // value of both sides, and lists your incoming offers with buttons to
 // review (the app asks before anything is accepted) or decline them.

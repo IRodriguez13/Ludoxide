@@ -1,5 +1,5 @@
 //! Messages between the steamclient DLL (inside a game) and the running
-//! SteamInRust app. Shared source: the app includes this file with
+//! Ludoxide app. Shared source: the app includes this file with
 //! `#[path]`, so both sides always agree.
 //!
 //! Transport: a named pipe. Each request opens a connection, writes one JSON
@@ -10,13 +10,13 @@
 use serde::{Deserialize, Serialize};
 
 /// Environment variable with `<pipe name>|<token>`, set only for games
-/// SteamInRust starts with its own steamclient.
-pub const ENV_IPC: &str = "STEAMINRUST_IPC";
-/// Lobby chat messages starting with this are SteamInRust's own (P2P
+/// Ludoxide starts with its own steamclient.
+pub const ENV_IPC: &str = "LUDOXIDE_IPC";
+/// Lobby chat messages starting with this are Ludoxide's own (P2P
 /// set-up between players), never shown to the game.
 pub const SIGNAL_PREFIX: &[u8] = b"\0SIR-P2P\0";
 /// Optional log file for the DLL.
-pub const ENV_LOG: &str = "STEAMINRUST_STEAMCLIENT_LOG";
+pub const ENV_LOG: &str = "LUDOXIDE_STEAMCLIENT_LOG";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
@@ -66,7 +66,7 @@ pub enum Request {
     LobbyChat { lobby: u64, data: Vec<u8> },
     LobbySetOwner { lobby: u64, owner: u64 },
     LobbyInvite { lobby: u64, user: u64 },
-    /// Send a small signalling message to another player's SteamInRust
+    /// Send a small signalling message to another player's Ludoxide
     /// (P2P connection setup). With `lobby`, also as a lobby message
     /// addressed to that player.
     Signal { to: u64, data: Vec<u8>, lobby: u64 },
@@ -347,7 +347,7 @@ pub struct Lobby {
     pub members: Vec<LobbyMember>,
 }
 
-/// Something Steam told SteamInRust that the game needs to hear.
+/// Something Steam told Ludoxide that the game needs to hear.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "e")]
 pub enum GameEvent {
@@ -442,7 +442,7 @@ pub struct Session {
     pub beta: String,
     /// The player's stats for this game, when they could be loaded.
     pub stats: Option<Stats>,
-    /// SteamInRust isn't connected to Steam (offline mode): `BLoggedOn`
+    /// Ludoxide isn't connected to Steam (offline mode): `BLoggedOn`
     /// is false, stats come from the local cache and are sent later.
     #[serde(default)]
     pub offline: bool,

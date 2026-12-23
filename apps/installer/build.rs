@@ -17,9 +17,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../../assets/icon.ico")
-            .set("ProductName", "SteamInRust")
-            .set("FileDescription", "SteamInRust Setup")
-            .set("CompanyName", "SteamInRust")
+            .set("ProductName", "Ludoxide")
+            .set("FileDescription", "Ludoxide Setup")
+            .set("CompanyName", "Ludoxide")
             .set("LegalCopyright", "GPL-2.0-or-later AND MIT. Not affiliated with Valve.");
         // Per-user install: never ask for administrator rights.
         res.set_manifest(

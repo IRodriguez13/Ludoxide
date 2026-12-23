@@ -1,4 +1,4 @@
-//! Everything the DLL remembers: the session from SteamInRust, queued
+//! Everything the DLL remembers: the session from Ludoxide, queued
 //! callbacks, finished API calls, stats and achievements.
 
 use crate::protocol::{Achievement, Reply, Request, Session, Stat, Stats};
@@ -309,7 +309,7 @@ pub fn env_app_id() -> u32 {
     std::env::var("SteamAppId").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
 }
 
-/// Talk to SteamInRust once: load who's signed in and the game's stats.
+/// Talk to Ludoxide once: load who's signed in and the game's stats.
 /// Returns whether a session exists. Never called with the lock held.
 pub fn ensure_session() -> bool {
     {
@@ -337,7 +337,7 @@ pub fn ensure_session() -> bool {
             true
         }
         other => {
-            crate::log!("no session from SteamInRust: {other:?}");
+            crate::log!("no session from Ludoxide: {other:?}");
             false
         }
     }

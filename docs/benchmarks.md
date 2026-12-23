@@ -1,4 +1,4 @@
-# SteamInRust vs Steam: benchmarks
+# Ludoxide vs Steam: benchmarks
 
 ## Linux (23 December 2026)
 
@@ -8,13 +8,13 @@ size, not a precise result.
 
 | | PSS + swap | RSS | Idle CPU, % of one core |
 | --- | ---: | ---: | ---: |
-| SteamInRust, library with 10 games | **129 MB** | 190 MB | 0.10 % |
-| SteamInRust, library with 2010 games | **166 MB** | 197 MB | 0.1 % |
-| SteamInRust, store | **130 MB** | 190 MB | 0.08 % |
+| Ludoxide, library with 10 games | **129 MB** | 190 MB | 0.10 % |
+| Ludoxide, library with 2010 games | **166 MB** | 197 MB | 0.1 % |
+| Ludoxide, store | **130 MB** | 190 MB | 0.08 % |
 | Steam, in the tray with no window open (12 processes) | **1032–1064 MB** | 390–430 MB | 0.60–1.28 % |
 
 - **It isn't a like-for-like race.** Steam was signed in, had been running for
-  hours and had 720 MB in swap, which is why its RSS looks small. SteamInRust
+  hours and had 720 MB in swap, which is why its RSS looks small. Ludoxide
   had just started, with sample data and its window open.
 - One run of the large library used 1.77 % of a core. Watched again in 5 second
   steps it stayed around 0.1 %, and the cause of that one run wasn't found.
@@ -30,7 +30,9 @@ pictures. `cargo xtask measure 30 steam steamwebhelper` reads a Steam that's
 already open, without touching it. Its notes say why PSS + swap is the number
 to compare.
 
-## Latest release check: SteamInRust 0.21.0 (19 December 2026)
+## Before the fork: SteamInRust 0.21.0 (19 December 2026)
+
+The original project's measurements, on Windows, under the app's old name.
 
 Quick release-build check of `target\release\steam-rs.exe` (`v0.21.0`,
 `--demo --page=library --no-local`, median of 3 runs on this PC):

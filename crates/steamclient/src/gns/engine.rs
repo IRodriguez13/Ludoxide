@@ -1,6 +1,6 @@
 //! What all SteamNetworkingSockets connections in the game share: one UDP
 //! socket for ICE, our public address (STUN), the Valve-signed certificate,
-//! and the queue of rendezvous signals going out through SteamInRust.
+//! and the queue of rendezvous signals going out through Ludoxide.
 
 use super::conn::Io;
 use super::crypto::LocalCert;
@@ -143,7 +143,7 @@ fn local_ips() -> Vec<std::net::Ipv4Addr> {
 
 static SIGNALS: [OnceLock<Mutex<Sender<(u64, Vec<u8>)>>>; 2] = [OnceLock::new(), OnceLock::new()];
 
-/// Send rendezvous signals through SteamInRust, in order, off the caller's
+/// Send rendezvous signals through Ludoxide, in order, off the caller's
 /// thread: as the player, or (`server`) from the game server's identity.
 pub fn send_signals(server: bool, list: Vec<(u64, Vec<u8>)>) {
     if list.is_empty() {
@@ -204,7 +204,7 @@ pub fn fetch_cert(server: bool, me: u64, app_id: u32) {
                 c
             }
             other => {
-                crate::log!("gns: no signed cert ({other:?}); using an unsigned one (only SteamInRust players accept it)");
+                crate::log!("gns: no signed cert ({other:?}); using an unsigned one (only Ludoxide players accept it)");
                 LocalCert::unsigned(key, me, app_id)
             }
         };

@@ -1,13 +1,13 @@
-//! macOS: how games find SteamInRust's steamclient.
+//! macOS: how games find Ludoxide's steamclient.
 //!
 //! On Windows a game's `steam_api` reads the steamclient path from the
-//! registry, and SteamInRust points it at its own DLL for one launch (see
+//! registry, and Ludoxide points it at its own DLL for one launch (see
 //! `win/steamclient.rs`). On macOS `libsteam_api.dylib` asks the Mach
 //! service `com.valvesoftware.steam.ipctool` (Steam's `ipcserver`) for "the
 //! running Steam": a process id it checks is alive and a file path, then
 //! loads `steamclient.dylib` from that file's folder.
 //!
-//! So for a launch SteamInRust answers that service itself, with its own
+//! So for a launch Ludoxide answers that service itself, with its own
 //! process id and a folder holding its steamclient.dylib, and stops as soon
 //! as the game has loaded it (or exits), like the Windows registry swap.
 //! The name is only taken while nobody else has it: when the official
@@ -134,7 +134,7 @@ pub fn begin(token: &str, dylib: &Path, scratch: &Path) -> Result<(), String> {
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = stop.clone();
     std::thread::Builder::new().name("ipctool".into()).spawn(move || serve(port, path, flag)).map_err(|e| e.to_string())?;
-    tracing::info!("answering {SERVICE} for games started with SteamInRust's steamclient");
+    tracing::info!("answering {SERVICE} for games started with Ludoxide's steamclient");
     *server = Some(Server { port, pending: [token.to_string()].into(), stop });
     Ok(())
 }

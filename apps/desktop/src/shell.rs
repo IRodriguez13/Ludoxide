@@ -625,7 +625,7 @@ fn help_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Actio
             actions.push(Action::Navigate { page: "support".into(), arg: None });
         }
         // Like Steam's "Check for Steam Client Updates…".
-        if w::menu_item(ui, t, icons::REFRESH, t!("Check for SteamInRust updates…")).clicked() {
+        if w::menu_item(ui, t, icons::REFRESH, t!("Check for Ludoxide updates…")).clicked() {
             crate::updater::check(ui.ctx().clone(), true);
         }
         if w::menu_item(ui, t, icons::WARNING, t!("Report an issue…")).clicked() {
@@ -935,7 +935,7 @@ fn app_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action
     w::paint_box(ui, t, rect, c, &t.look(c, w::interact(ui, &resp, false)), 0.0);
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(rect.center(), vec2(26.0, 26.0))));
     w::logo(&mut c, t, 26.0);
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("SteamInRust");
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Ludoxide");
     egui::Popup::menu(&resp).width(300.0).show(|ui| {
         let item = |ui: &mut Ui, icon: &str, label: &str| w::menu_item(ui, t, icon, label).clicked();
         if item(ui, icons::GEAR, t!("Settings")) {
@@ -1498,7 +1498,7 @@ pub fn report_dialog(app: &mut SteamApp, ctx: &egui::Context) {
                 }
                 if w::button(ui, &t, Some(icons::DOWNLOAD), t!("Save log…"), w::Kind::Secondary, w::Size::Md).clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("steaminrust-report.md")
+                        .set_file_name("ludoxide-report.md")
                         .save_file()
                     {
                         if std::fs::write(&path, &preview).is_ok() {
@@ -1665,9 +1665,9 @@ pub fn new_look_prompt(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Ve
     let mut answer: Option<bool> = None;
     ui::widgets::modal(&t, egui::Id::unique("new-look")).show(ctx, |ui| {
         ui.set_width(560.0);
-        ui.label(w::heading_m(&t, t!("A new look for SteamInRust"), t.text));
+        ui.label(w::heading_m(&t, t!("A new look for Ludoxide"), t.text));
         ui.add_space(4.0);
-        ui.add(egui::Label::new(w::body_m(&t, t!("SteamInRust has a fresh design. Want to try it? You can switch back any time in Settings → Appearance."), t.text_dim)).wrap());
+        ui.add(egui::Label::new(w::body_m(&t, t!("Ludoxide has a fresh design. Want to try it? You can switch back any time in Settings → Appearance."), t.text_dim)).wrap());
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;

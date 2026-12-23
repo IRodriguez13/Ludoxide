@@ -1,12 +1,12 @@
 [package]
-name = "steam-rs"
+name = "ludoxide"
 description = "A native Steam client written in Rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "steam-rs"
+name = "ludoxide"
 path = "src/main.rs"
 
 [dependencies]

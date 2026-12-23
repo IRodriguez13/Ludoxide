@@ -1,4 +1,4 @@
-//! The SteamInRust logo (a piston between two hex nuts on an octagon), from
+//! The Ludoxide logo (a piston between two hex nuts on an octagon), from
 //! the SVGs in `crates/ui/assets/logos`. Where each version is used:
 //!
 //! - [`Logo::Purple`]: the app icon (window, taskbar, installer, About);
@@ -96,7 +96,7 @@ impl Logo {
     /// The picture egui draws for it (cached under a `.svg` URI, so it's
     /// rendered sharp at every size it's shown at).
     pub fn image(self) -> egui::Image<'static> {
-        egui::Image::from_bytes(format!("bytes://steaminrust-logo-{}.svg", self.key()), self.svg())
+        egui::Image::from_bytes(format!("bytes://ludoxide-logo-{}.svg", self.key()), self.svg())
     }
 
     /// Straight RGBA pixels of it at `size` × `size`.

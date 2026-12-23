@@ -478,7 +478,7 @@ fn no_animations(ctx: &egui::Context) {
 /// The helper window whose frames run the in-game overlay (see
 /// `overlay::keep_ticking`).
 pub fn tick() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("steaminrust-ingame-tick")
+    egui::ViewportId::from_hash_of("ludoxide-ingame-tick")
 }
 
 /// Ask for an in-game overlay frame after `delay`, on the helper window.
@@ -491,7 +491,7 @@ pub fn wake(main: &egui::Context, delay: Duration) {
 }
 
 /// How hard the in-game overlay works, logged once a second at debug level
-/// (`RUST_LOG=steam_rs::ingame=debug`): UI runs, their time, bytes sent, and
+/// (`RUST_LOG=ludoxide::ingame=debug`): UI runs, their time, bytes sent, and
 /// which window's frames drove them.
 #[derive(Default)]
 struct Stats {
@@ -520,7 +520,7 @@ impl Stats {
         self.busy += took;
         self.bytes += bytes;
         if since.elapsed() >= Duration::from_secs(1) {
-            if std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG").is_none() {
+            if std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG").is_none() {
                 *self = Stats { since: Some(Instant::now()), ..Default::default() };
                 return;
             }

@@ -66,7 +66,7 @@ pub struct Config {
     /// DirectX 10 and 11 games draw through DXVK on plain Wine (see
     /// [`DXVK_URL`]). On by default; CrossOver has its own and ignores it.
     pub dxvk: bool,
-    /// Optional CrossOver bottle name (`""` = default `SteamInRust` bottle).
+    /// Optional CrossOver bottle name (`""` = [`CROSSOVER_BOTTLE`]).
     pub crossover_bottle: String,
     /// Force `WINEMSYNC=1`/`WINEESYNC=1` even on CrossOver bottles. Off by
     /// default so CrossOver's own per-bottle synchronization settings apply (#254).
@@ -145,7 +145,7 @@ pub fn runners() -> Vec<Runner> {
         let _ = at;
         return list.clone();
     }
-    let list = scan(&search_roots(), std::env::var_os("STEAMINRUST_WINE").map(PathBuf::from));
+    let list = scan(&search_roots(), std::env::var_os("LUDOXIDE_WINE").map(PathBuf::from));
     *found = Some((Instant::now(), list.clone()));
     list
 }
@@ -177,7 +177,7 @@ pub fn rescan() -> Vec<Runner> {
 }
 
 /// Folders apps are installed in: `/Applications`, `~/Applications`, and
-/// ours (the Wine build SteamInRust installs, see [`install_wine`]).
+/// ours (the Wine build Ludoxide installs, see [`install_wine`]).
 fn search_roots() -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("/Applications")];
     if let Some(home) = std::env::var_os("HOME") {
@@ -187,14 +187,14 @@ fn search_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// Where SteamInRust puts the Wine build it installs itself.
+/// Where Ludoxide puts the Wine build it installs itself.
 pub fn runners_dir() -> PathBuf {
     crate::store::config_dir().join("compat").join("runners")
 }
 
 // ------------------------------------------- installing Wine for the player
 
-/// The free Wine build SteamInRust offers to install when there's no
+/// The free Wine build Ludoxide offers to install when there's no
 /// runner: Gcenx's macOS build of Wine (WineHQ's own Mac packages come from
 /// it). The development series, because it's the one that ran games on
 /// macOS 27 in testing (Wine Stable 11.0 crashed while setting up its
@@ -252,7 +252,7 @@ pub fn ensure_dxvk() -> Result<PathBuf, String> {
     let dir = runners_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
     let bytes = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?.block_on(async {
-        let client = reqwest::Client::builder().user_agent("SteamInRust").timeout(Duration::from_secs(120)).build().map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder().user_agent("Ludoxide").timeout(Duration::from_secs(120)).build().map_err(|e| e.to_string())?;
         let mut resp = client.get(DXVK_URL).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("couldn't download DXVK: {e}"))?;
         let mut bytes = Vec::with_capacity(DXVK_SIZE as usize);
         while let Some(chunk) = resp.chunk().await.map_err(|e| format!("couldn't download DXVK: {e}"))? {
@@ -369,7 +369,7 @@ async fn install_wine_inner(progress: &WineInstall) -> Result<(), String> {
     let dir = runners_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
     let archive = dir.join(".wine-download.tar.xz");
-    let client = reqwest::Client::builder().user_agent("SteamInRust").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent("Ludoxide").build().map_err(|e| e.to_string())?;
     let mut resp = client.get(WINE_URL).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("couldn't download Wine: {e}"))?;
     progress.total.store(resp.content_length().unwrap_or(WINE_SIZE), Relaxed);
     let mut file = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
@@ -422,13 +422,13 @@ fn unpack_wine(archive: &Path, scratch: &Path, dir: &Path) -> Result<(), String>
     Ok(())
 }
 
-/// Is the Wine that SteamInRust installed there?
+/// Is the Wine that Ludoxide installed there?
 pub fn wine_installed_by_us() -> Option<PathBuf> {
     let app = runners_dir().join(WINE_BUNDLE);
     app.join("Contents/Resources/wine/bin/wine").is_file().then_some(app)
 }
 
-/// Remove the Wine SteamInRust installed (game prefixes stay).
+/// Remove the Wine Ludoxide installed (game prefixes stay).
 pub fn remove_our_wine() -> Result<(), String> {
     let app = runners_dir().join(WINE_BUNDLE);
     std::fs::remove_dir_all(&app).map_err(|e| e.to_string())?;
@@ -474,7 +474,7 @@ const PROGRAMS: &[(&str, &str, &str)] = &[
 ];
 
 /// Find runners in `roots` (folders of apps), the fixed program paths, and
-/// `custom` (`STEAMINRUST_WINE`, a wine program or a Wine app bundle).
+/// `custom` (`LUDOXIDE_WINE`, a wine program or a Wine app bundle).
 fn scan(roots: &[PathBuf], custom: Option<PathBuf>) -> Vec<Runner> {
     let mut out: Vec<Runner> = Vec::new();
     for (id, bundle, kind, rel) in BUNDLES {
@@ -608,6 +608,7 @@ pub fn prefix(app_id: AppId, runner_id: &str) -> PathBuf {
 }
 
 /// The CrossOver bottle our games share by default (shown in CrossOver's own window).
+/// It keeps the app's old name: the games' own saves are inside.
 pub const CROSSOVER_BOTTLE: &str = "SteamInRust";
 
 /// The configured CrossOver bottle name (`CROSSOVER_BOTTLE` when empty).
@@ -741,19 +742,19 @@ pub fn windows_path(unix: &Path) -> String {
 
 /// Where our steamclient DLL goes inside the prefix (a short path without
 /// spaces, so `rundll32` reads it as one argument).
-pub const DLL_IN_PREFIX: &str = r"C:\SteamInRust\steamclient64.dll";
-pub const DLL32_IN_PREFIX: &str = r"C:\SteamInRust\steamclient.dll";
+pub const DLL_IN_PREFIX: &str = r"C:\Ludoxide\steamclient64.dll";
+pub const DLL32_IN_PREFIX: &str = r"C:\Ludoxide\steamclient.dll";
 
 /// The export `rundll32` runs in our DLL: it fills in the prefix's
 /// `ActiveProcess` registry key, starts the game and waits for it.
-pub const LAUNCH_ENTRY: &str = "SteamInRustLaunch";
+pub const LAUNCH_ENTRY: &str = "LudoxideLaunch";
 
 /// The Windows steamclient DLL shipped for Steam Play (64-bit, and 32-bit
-/// if it's there), from `STEAMINRUST_STEAMCLIENT_WIN64` or next to the app
+/// if it's there), from `LUDOXIDE_STEAMCLIENT_WIN64` or next to the app
 /// (`Contents/Resources/windows/` in the app bundle, `windows/` next to a
 /// development build).
 pub fn windows_dll() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("STEAMINRUST_STEAMCLIENT_WIN64").map(PathBuf::from) {
+    if let Some(p) = std::env::var_os("LUDOXIDE_STEAMCLIENT_WIN64").map(PathBuf::from) {
         return p.is_file().then_some(p);
     }
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
@@ -838,7 +839,7 @@ pub fn ensure_prefix(runner: &Runner, prefix: &Path) -> Result<(), String> {
             let bottle = crossover_bottle_name(&load()).to_string();
             let cxbottle = runner.wine.with_file_name("cxbottle");
             let status = std::process::Command::new(&cxbottle)
-                .args(["--bottle", &bottle, "--create", "--template", "win10_64", "--description", "SteamInRust games"])
+                .args(["--bottle", &bottle, "--create", "--template", "win10_64", "--description", "Ludoxide games"])
                 .status()
                 .map_err(|e| format!("couldn't start CrossOver's cxbottle: {e}"))?;
             if !status.success() && !prefix.join("system.reg").is_file() {
@@ -896,7 +897,7 @@ pub fn run_setup(runner: &Runner, prefix: &Path, steps: &[crate::installscript::
         }
     }
     if !reg_ids.is_empty() {
-        let file = prefix.join("steaminrust-setup.reg");
+        let file = prefix.join("ludoxide-setup.reg");
         let imported = std::fs::write(&file, reg.as_bytes()).is_ok()
             && wine_command(runner, prefix).arg("regedit").arg("/S").arg(windows_path(&file)).status().is_ok_and(|s| s.success());
         let _ = std::fs::remove_file(&file);
@@ -1043,7 +1044,7 @@ mod tests {
         let found = scan(std::slice::from_ref(&root), None);
         let names: Vec<(&str, &str, Kind)> = found.iter().map(|r| (r.id.as_str(), r.name.as_str(), r.kind)).collect();
         assert!(names.starts_with(&[("crossover", "CrossOver 26.3", Kind::CrossOver), ("wine-devel", "Wine Devel", Kind::Wine)]), "{names:?}");
-        // STEAMINRUST_WINE can name a Wine app bundle.
+        // LUDOXIDE_WINE can name a Wine app bundle.
         let custom = scan(&[], Some(root.join("Wine Devel.app")));
         assert!(custom.iter().any(|r| r.id == "custom" && r.wine.ends_with("bin/wine")));
         let _ = std::fs::remove_dir_all(&root);
@@ -1074,7 +1075,7 @@ mod tests {
     #[test]
     fn prefix_paths() {
         let pfx = Path::new("/p/pfx");
-        assert_eq!(in_drive_c(pfx, DLL_IN_PREFIX), Path::new("/p/pfx/drive_c/SteamInRust/steamclient64.dll"));
+        assert_eq!(in_drive_c(pfx, DLL_IN_PREFIX), Path::new("/p/pfx/drive_c/Ludoxide/steamclient64.dll"));
         assert_eq!(windows_path(Path::new("/Users/me/Game/game.exe")), r"Z:\Users\me\Game\game.exe");
     }
 

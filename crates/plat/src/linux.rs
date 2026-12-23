@@ -222,7 +222,9 @@ pub fn init() {
 }
 
 const SCHEME: &str = "x-scheme-handler/steam";
-const DESKTOP_ID: &str = "steaminrust-links.desktop";
+const DESKTOP_ID: &str = "ludoxide-links.desktop";
+/// Its name before the app was called Ludoxide.
+const OLD_DESKTOP_ID: &str = "steaminrust-links.desktop";
 
 fn data_home() -> Option<PathBuf> {
     let set = |var| std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute());
@@ -243,12 +245,25 @@ pub fn is_our_handler(handler: &str, exe: &Path) -> bool {
 pub fn claim_links(exe: &Path) -> Result<(), String> {
     // xdg-open passes over programs whose path has to be quoted.
     if exec_word(exe).starts_with('"') {
-        return Err("Move SteamInRust to a folder without spaces or symbols in its path to open steam:// links.".into());
+        return Err("Move Ludoxide to a folder without spaces or symbols in its path to open steam:// links.".into());
     }
     let dir = data_home().ok_or("No home folder found")?.join("applications");
-    let entry = format!("[Desktop Entry]\nType=Application\nName=SteamInRust\nExec={} %u\nNoDisplay=true\nMimeType={SCHEME};\n", exec_word(exe));
+    let entry = format!("[Desktop Entry]\nType=Application\nName=Ludoxide\nExec={} %u\nNoDisplay=true\nMimeType={SCHEME};\n", exec_word(exe));
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(DESKTOP_ID), entry)).map_err(|e| e.to_string())?;
     set_handler(DESKTOP_ID)
+}
+
+pub fn adopt_old_links(exe: &Path) -> Result<(), String> {
+    let Some(old) = data_home().map(|d| d.join("applications").join(OLD_DESKTOP_ID)).filter(|f| f.exists()) else { return Ok(()) };
+    // `xdg-mime` passes over a handler whose program is gone, as the one with
+    // the old name may be, so what the user's own list says counts too.
+    let set = |var| std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute());
+    let list = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config"))).and_then(|d| std::fs::read_to_string(d.join("mimeapps.list")).ok());
+    let listed = list.is_some_and(|t| t.lines().any(|l| l.strip_prefix(SCHEME).and_then(|l| l.trim_start().strip_prefix('=')).is_some_and(|l| l.trim_start().starts_with(OLD_DESKTOP_ID))));
+    if listed || link_handler().as_deref() == Some(OLD_DESKTOP_ID) {
+        claim_links(exe)?;
+    }
+    std::fs::remove_file(old).map_err(|e| e.to_string())
 }
 
 pub fn release_links(old: Option<&str>, _steam: Option<&Path>) -> Result<(), String> {
@@ -367,8 +382,8 @@ mod tests {
 
     #[test]
     fn paths_survive_the_formats() {
-        assert_eq!(exec_word(Path::new("/opt/steam-rs")), "/opt/steam-rs");
-        assert_eq!(exec_word(Path::new("/opt/my apps/steam-rs")), "\"/opt/my apps/steam-rs\"");
+        assert_eq!(exec_word(Path::new("/opt/ludoxide")), "/opt/ludoxide");
+        assert_eq!(exec_word(Path::new("/opt/my apps/ludoxide")), "\"/opt/my apps/ludoxide\"");
         // The spec's own example: a dollar sign needs two backslashes in the file.
         assert_eq!(exec_word(Path::new("/a$b%c")), "\"/a\\\\$b%%c\"");
         // dbus-send splits lists at commas, so those are encoded as well.

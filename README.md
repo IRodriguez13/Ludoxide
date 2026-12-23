@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IRodriguez13/Rusteam/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Rusteam/ci.yml?branch=dev&style=flat-square&label=CI"></a>
+  <a href="https://github.com/IRodriguez13/Ludoxide/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Ludoxide/ci.yml?branch=dev&style=flat-square&label=CI"></a>
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-4F8CFF?style=flat-square">
   <img alt="License: GPL-2.0-or-later AND MIT" src="https://img.shields.io/badge/license-GPL--2.0--or--later%20AND%20MIT-2FB36B?style=flat-square">
 </p>
@@ -18,7 +18,7 @@
   <img src="docs/media/downloads.png" alt="Downloads" width="100%">
 </p>
 
-# SteamInRust
+# Ludoxide
 
 A native, unofficial Steam desktop client written in Rust with [egui](https://github.com/emilk/egui). No Chromium, no `steamwebhelper` swarm—one GPU-rendered process that talks directly to Steam's servers.
 
@@ -65,10 +65,10 @@ Measured on Linux Mint 22.3 (X11), Ryzen 5 5600G with its built-in graphics. One
 | | Memory (PSS + swap) | Idle CPU (one core) | Processes |
 | --- | ---: | ---: | ---: |
 | Steam, in the tray | 1032–1064 MB | 0.60–1.28 % | 12 |
-| **SteamInRust**, library with 10 games | **129 MB** | **0.10 %** | **1** |
-| **SteamInRust**, library with 2010 games | **166 MB** | **0.1 %** | **1** |
+| **Ludoxide**, library with 10 games | **129 MB** | **0.10 %** | **1** |
+| **Ludoxide**, library with 2010 games | **166 MB** | **0.1 %** | **1** |
 
-It isn't a like-for-like race: Steam was signed in and had been running for hours, SteamInRust had just started with sample data.
+It isn't a like-for-like race: Steam was signed in and had been running for hours, Ludoxide had just started with sample data.
 
 Some of the work behind it:
 
@@ -104,20 +104,20 @@ sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.
 ```
 
 ```bash
-git clone -b dev https://github.com/IRodriguez13/Rusteam.git
-cd Rusteam
+git clone -b dev https://github.com/IRodriguez13/Ludoxide.git
+cd Ludoxide
 
 make demo      # try it with sample data, without signing in
 make run       # use it with your account
-make release   # optimized build: target/release/steam-rs
+make release   # optimized build: target/release/ludoxide
 ```
 
 | Command | With cargo | What it does |
 | --- | --- | --- |
 | `make build` | `cargo +stable build --locked --workspace` | Build everything (debug) |
-| `make release` | `cargo +stable build --locked --release -p steam-rs` | Build the app, optimized |
-| `make run` | `cargo +stable run --locked -p steam-rs` | Run it with your account |
-| `make demo` | `cargo +stable run --locked -p steam-rs -- --demo --separate --no-local` | Run it with sample data |
+| `make release` | `cargo +stable build --locked --release -p ludoxide` | Build the app, optimized |
+| `make run` | `cargo +stable run --locked -p ludoxide` | Run it with your account |
+| `make demo` | `cargo +stable run --locked -p ludoxide -- --demo --separate --no-local` | Run it with sample data |
 | `make test` | `cargo +stable test --locked --workspace --no-fail-fast` | Run every test |
 | `make check` | `cargo +stable check --locked --workspace --all-targets` | Look for compile errors, without building |
 | `make buttons PAGE=store:cart` | — | Press everything on a page and list what does nothing |
@@ -164,4 +164,4 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 
 The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
 
-SteamInRust is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation. Steam is a trademark of Valve Corporation.
+Ludoxide is an unofficial open-source project and is not affiliated with, endorsed, or sponsored by Valve Corporation. Steam is a trademark of Valve Corporation.

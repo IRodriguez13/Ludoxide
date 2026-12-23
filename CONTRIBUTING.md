@@ -1,4 +1,4 @@
-# Contributing to SteamInRust
+# Contributing to Ludoxide
 
 Thanks for helping! A few things keep the project easy to work on. This fork is
 about native Linux support and performance: [docs/plan-linux.md](docs/plan-linux.md)

@@ -2,7 +2,7 @@
 //! (see `crates/steamclient`).
 //!
 //! [`Server`] accepts connections on a per-run pipe name. Every request
-//! carries the token SteamInRust gave that launch; known tokens become a
+//! carries the token Ludoxide gave that launch; known tokens become a
 //! [`Call`] for the online loop in `session.rs`, which answers from its own
 //! state and the CM connection (helpers below: user stats, storing stats,
 //! rich presence, player counts).
@@ -160,7 +160,7 @@ fn create_private_socket_path() -> String {
             return dir.join("s.sock").to_string_lossy().into_owned();
         }
     }
-    std::env::temp_dir().join(format!("steaminrust-{}-{}.sock", std::process::id(), &random_hex()[..12])).to_string_lossy().into_owned()
+    std::env::temp_dir().join(format!("ludoxide-{}-{}.sock", std::process::id(), &random_hex()[..12])).to_string_lossy().into_owned()
 }
 
 impl Server {
@@ -168,7 +168,7 @@ impl Server {
     pub fn start() -> (Server, mpsc::UnboundedReceiver<Call>) {
         // A named pipe on Windows; a socket inside an exclusive 0700 dir elsewhere (macOS, Linux).
         #[cfg(windows)]
-        let name = format!(r"\\.\pipe\steaminrust-{}-{}", std::process::id(), &random_hex()[..12]);
+        let name = format!(r"\\.\pipe\ludoxide-{}-{}", std::process::id(), &random_hex()[..12]);
         #[cfg(not(windows))]
         let name = create_private_socket_path();
         let tokens: Tokens = Arc::default();
@@ -233,12 +233,12 @@ impl Server {
         self.tokens.lock().unwrap().remove(token);
     }
 
-    /// Value for the game's `STEAMINRUST_IPC` variable.
+    /// Value for the game's `LUDOXIDE_IPC` variable.
     pub fn env_value(&self, token: &str) -> String {
         format!("{}|{}", self.name, token)
     }
 
-    /// `STEAMINRUST_IPC` for a game running through Wine: the localhost
+    /// `LUDOXIDE_IPC` for a game running through Wine: the localhost
     /// address (`tcp:127.0.0.1:<port>|<token>`). `None` if it isn't listening.
     pub fn tcp_env_value(&self, token: &str) -> Option<String> {
         self.tcp.map(|a| format!("tcp:{a}|{token}"))
@@ -295,7 +295,7 @@ async fn accept(name: String, tokens: Tokens, tx: mpsc::UnboundedSender<Call>) {
         }
     };
     let _ = std::fs::set_permissions(&name, std::fs::Permissions::from_mode(0o600));
-    // Removed when SteamInRust stops listening.
+    // Removed when Ludoxide stops listening.
     struct Cleanup(String);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -367,7 +367,7 @@ async fn serve_one<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'sta
                     let _ = tx.send(Call { app_id, token: env.token, pid: env.pid, req: env.req, reply: rtx });
                     match tokio::time::timeout(wait, rrx).await {
                         Ok(Ok(r)) => r,
-                        _ => Reply::Err { message: "SteamInRust didn't answer".into() },
+                        _ => Reply::Err { message: "Ludoxide didn't answer".into() },
                     }
                 }
             }
@@ -1382,7 +1382,7 @@ pub async fn global_percentages(conn: &Connection, app_id: AppId) -> Vec<(String
 
 fn http() -> &'static reqwest::Client {
     static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    HTTP.get_or_init(|| reqwest::Client::builder().user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_default())
+    HTTP.get_or_init(|| reqwest::Client::builder().user_agent(concat!("Ludoxide/", env!("CARGO_PKG_VERSION"))).build().unwrap_or_default())
 }
 
 /// A player's avatar, decoded to RGBA. `hash`: the avatar hash Steam sends

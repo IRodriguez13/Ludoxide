@@ -1,4 +1,4 @@
-//! The Dock on macOS: whether SteamInRust shows there (Settings → Appearance
+//! The Dock on macOS: whether Ludoxide shows there (Settings → Appearance
 //! → "Show in the Dock"; off keeps it in the menu bar only) and the picture
 //! it shows while running. Nothing happens on other systems.
 
@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// "Show in the Dock" is off.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
-/// Is SteamInRust kept out of the Dock? (The overlay asks on a Mac.)
+/// Is Ludoxide kept out of the Dock? (The overlay asks on a Mac.)
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
 }
 
-/// Show SteamInRust in the Dock or keep it in the menu bar only.
+/// Show Ludoxide in the Dock or keep it in the menu bar only.
 pub fn set_hidden(hide: bool) {
     HIDDEN.store(hide, Ordering::Relaxed);
     #[cfg(target_os = "macos")]

@@ -88,7 +88,7 @@ impl Library {
             ui.add_space(t.spacing.xs);
             ui.label(w::body_m(
                 t,
-                t!("{game} is made for Windows. SteamInRust can run it through Wine, free software that runs Windows games on a Mac (a 225 MB download). Many games work, some don't, and games with anti-cheat can't.", game = name),
+                t!("{game} is made for Windows. Ludoxide can run it through Wine, free software that runs Windows games on a Mac (a 225 MB download). Many games work, some don't, and games with anti-cheat can't.", game = name),
                 t.text_dim,
             ));
             if !client::compat::rosetta_ready() {

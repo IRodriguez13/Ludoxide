@@ -849,7 +849,7 @@ async fn upload(conn: &Connection, t: &Target, files: &[(String, PathBuf, Vec<u8
 /// Upload files to an app's Steam Cloud in one batch: (cloud name, local
 /// path for its time, bytes). Returns the (name, hash) of those accepted.
 pub(crate) async fn upload_files(conn: &Connection, app_id: AppId, cell_id: u32, files: &[(String, PathBuf, Vec<u8>)]) -> Result<Vec<(String, String)>, String> {
-    let machine = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "SteamInRust".into());
+    let machine = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Ludoxide".into());
     let batch: CCloudBeginAppUploadBatchResponse = conn
         .call(
             "Cloud.BeginAppUploadBatch#1",

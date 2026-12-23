@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const APP_EXE: &str = "steam-rs.exe";
+pub const APP_EXE: &str = "ludoxide.exe";
 pub const UNINSTALL_EXE: &str = "uninstall.exe";
-const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SteamInRust";
+const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ludoxide";
 const STEAM_LINK_KEY: &str = r"HKCU\Software\Classes\steam\shell\open\command";
 
 /// The app files, zipped (see build.rs).
@@ -53,7 +53,7 @@ fn log(p: &Shared, line: String) {
 
 pub fn default_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("Programs").join("SteamInRust")
+    base.join("Programs").join("Ludoxide")
 }
 
 /// Where an earlier install lives, from its "Apps & features" entry.
@@ -68,7 +68,7 @@ pub fn installed_dir() -> Option<PathBuf> {
 pub fn install(opts: &Options, p: &Shared, wait: Duration) -> Result<(), String> {
     std::fs::create_dir_all(&opts.dir).map_err(|e| format!("{}: {e}", opts.dir.display()))?;
     log(p, format!("Output folder: {}", opts.dir.display()));
-    set(p, |g| g.file = i18n::tr_dyn("Waiting for SteamInRust to close…"));
+    set(p, |g| g.file = i18n::tr_dyn("Waiting for Ludoxide to close…"));
     wait_unlocked(&opts.dir.join(APP_EXE), wait)?;
 
     let mut zip = zip::ZipArchive::new(Cursor::new(PAYLOAD)).map_err(|e| format!("payload: {e}"))?;
@@ -118,7 +118,7 @@ pub fn install(opts: &Options, p: &Shared, wait: Duration) -> Result<(), String>
             log(p, format!("Create shortcut: {}", start_menu_link().display()));
         }
         if opts.desktop {
-            let link = desktop_dir()?.join("SteamInRust.lnk");
+            let link = desktop_dir()?.join("Ludoxide.lnk");
             shortcut(&link, &exe)?;
             log(p, format!("Create shortcut: {}", link.display()));
         }
@@ -135,7 +135,7 @@ pub fn install(opts: &Options, p: &Shared, wait: Duration) -> Result<(), String>
 
 /// Remove the app. `data`: also delete settings, saved sign-ins and caches.
 pub fn uninstall(dir: &Path, data: bool, p: &Shared) -> Result<(), String> {
-    set(p, |g| g.file = i18n::tr_dyn("Waiting for SteamInRust to close…"));
+    set(p, |g| g.file = i18n::tr_dyn("Waiting for Ludoxide to close…"));
     wait_unlocked(&dir.join(APP_EXE), Duration::from_secs(20))?;
     set(p, |g| {
         g.fraction = 0.2;
@@ -145,7 +145,7 @@ pub fn uninstall(dir: &Path, data: bool, p: &Shared) -> Result<(), String> {
     restore_steam_links(dir);
     let _ = reg(&["delete", UNINSTALL_KEY, "/f"]);
     // Startup entry, if the app added one.
-    let _ = reg(&["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "SteamInRust", "/f"]);
+    let _ = reg(&["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "Ludoxide", "/f"]);
     set(p, |g| {
         g.fraction = 0.4;
         g.file = i18n::tr_dyn("Removing files…");
@@ -183,9 +183,9 @@ pub fn uninstall(dir: &Path, data: bool, p: &Shared) -> Result<(), String> {
 
 /// Settings, sign-ins and caches the app keeps outside its folder.
 fn data_dirs() -> Vec<PathBuf> {
-    // %APPDATA%\SteamInRust and %LOCALAPPDATA%\SteamInRust (the program
+    // %APPDATA%\Ludoxide and %LOCALAPPDATA%\Ludoxide (the program
     // itself is in %LOCALAPPDATA%\Programs, a different folder).
-    ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var_os(v)).map(|b| PathBuf::from(b).join("SteamInRust")).collect()
+    ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var_os(v)).map(|b| PathBuf::from(b).join("Ludoxide")).collect()
 }
 
 /// Write `data` to `path`, also when an old copy is in the way.
@@ -219,7 +219,7 @@ fn wait_unlocked(exe: &Path, wait: Duration) -> Result<(), String> {
             return Ok(());
         }
         if start.elapsed() > wait {
-            return Err(i18n::tr_dyn("SteamInRust is still running. Close it (also from the tray) and try again."));
+            return Err(i18n::tr_dyn("Ludoxide is still running. Close it (also from the tray) and try again."));
         }
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -230,9 +230,9 @@ fn register(dir: &Path) -> Result<(), String> {
     let un = dir.join(UNINSTALL_EXE).display().to_string();
     let size_kb: u64 = std::fs::read_dir(dir).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024).unwrap_or(0);
     let values: [(&str, &str, String); 10] = [
-        ("DisplayName", "REG_SZ", "SteamInRust".into()),
+        ("DisplayName", "REG_SZ", "Ludoxide".into()),
         ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION").into()),
-        ("Publisher", "REG_SZ", "SteamInRust".into()),
+        ("Publisher", "REG_SZ", "Ludoxide".into()),
         ("DisplayIcon", "REG_SZ", format!("{exe},0")),
         ("InstallLocation", "REG_SZ", dir.display().to_string()),
         ("UninstallString", "REG_SZ", format!("\"{un}\" --uninstall")),
@@ -254,7 +254,7 @@ fn restore_steam_links(dir: &Path) {
     if !ours {
         return;
     }
-    let backup = directories::ProjectDirs::from("dev", "SteamInRust", "SteamInRust").and_then(|d| std::fs::read_to_string(d.config_dir().join("steam-protocol-backup.txt")).ok());
+    let backup = directories::ProjectDirs::from("dev", "Ludoxide", "Ludoxide").and_then(|d| std::fs::read_to_string(d.config_dir().join("steam-protocol-backup.txt")).ok());
     match backup.filter(|b| !b.trim().is_empty()) {
         Some(old) => {
             let _ = reg(&["add", STEAM_LINK_KEY, "/ve", "/d", old.trim(), "/f"]);
@@ -267,7 +267,7 @@ fn restore_steam_links(dir: &Path) {
 
 fn start_menu_link() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    base.join(r"Microsoft\Windows\Start Menu\Programs\SteamInRust.lnk")
+    base.join(r"Microsoft\Windows\Start Menu\Programs\Ludoxide.lnk")
 }
 
 fn desktop_dir() -> Result<PathBuf, String> {
@@ -277,7 +277,7 @@ fn desktop_dir() -> Result<PathBuf, String> {
 
 fn remove_shortcuts() -> Result<(), String> {
     let _ = std::fs::remove_file(start_menu_link());
-    let _ = std::fs::remove_file(desktop_dir()?.join("SteamInRust.lnk"));
+    let _ = std::fs::remove_file(desktop_dir()?.join("Ludoxide.lnk"));
     Ok(())
 }
 
@@ -285,7 +285,7 @@ fn shortcut(link: &Path, target: &Path) -> Result<(), String> {
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
     let dir = target.parent().unwrap_or(target);
     let script = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='SteamInRust';$s.Save()",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Ludoxide';$s.Save()",
         q(link),
         q(target),
         q(dir),
@@ -313,7 +313,7 @@ fn schedule_delete(dir: &Path) {
 /// The language picked in setup becomes the app's language on its first
 /// start (the app reads this file only while it has no saved choice).
 pub fn save_language(code: &str) {
-    if let Some(d) = directories::ProjectDirs::from("dev", "SteamInRust", "SteamInRust") {
+    if let Some(d) = directories::ProjectDirs::from("dev", "Ludoxide", "Ludoxide") {
         let _ = std::fs::create_dir_all(d.config_dir());
         let _ = std::fs::write(d.config_dir().join("language"), code);
     }

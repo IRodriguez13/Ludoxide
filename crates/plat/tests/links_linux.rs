@@ -44,7 +44,7 @@ fn links_and_shortcuts() {
         std::env::remove_var("KDE_FULL_SESSION");
     }
     // A program that notes what it was given, at a path that needs quoting.
-    let (exe, log) = (home.join("my $app").join("steam-rs"), home.join("log"));
+    let (exe, log) = (home.join("my $app").join("ludoxide"), home.join("log"));
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     std::fs::write(&exe, format!("#!/bin/sh\necho \"$@\" > '{}'\n", log.display())).unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -59,13 +59,23 @@ fn links_and_shortcuts() {
         // xdg-open wouldn't start this one: say so and leave things alone.
         assert!(plat::claim_links(&exe).is_err());
         assert_eq!(plat::link_handler().unwrap(), "steam.desktop");
-        let exe = home.join("steam-rs");
-        std::fs::copy(home.join("my $app").join("steam-rs"), &exe).unwrap();
+        let exe = home.join("ludoxide");
+        std::fs::copy(home.join("my $app").join("ludoxide"), &exe).unwrap();
         plat::claim_links(&exe).unwrap();
         assert!(plat::is_our_handler(&plat::link_handler().unwrap(), &exe));
         assert!(!plat::is_our_handler(&plat::link_handler().unwrap(), Path::new("/another/copy")));
 
+        // The app under its old name handled them: they come to the new one.
+        let old = apps.join("steaminrust-links.desktop");
+        std::fs::write(&old, "[Desktop Entry]\nType=Application\nName=SteamInRust\nExec=/gone/steam-rs %u\nMimeType=x-scheme-handler/steam;\n").unwrap();
+        plat::release_links(Some("steaminrust-links.desktop"), None).unwrap();
+        plat::adopt_old_links(&exe).unwrap();
+        assert!(plat::is_our_handler(&plat::link_handler().unwrap(), &exe) && !old.exists());
+
         plat::release_links(Some(&before), None).unwrap();
+        // Not ours to take if something else opens them by now.
+        std::fs::write(&old, "").unwrap();
+        plat::adopt_old_links(&exe).unwrap();
         assert_eq!(plat::link_handler().unwrap(), "steam.desktop");
     }
 

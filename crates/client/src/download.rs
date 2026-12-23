@@ -28,7 +28,7 @@ pub struct InstallRequest {
     /// has (see [`target_os`]).
     #[serde(default)]
     pub os: String,
-    /// An update SteamInRust queued by itself, not one the player asked for:
+    /// An update Ludoxide queued by itself, not one the player asked for:
     /// it keeps to the hours picked for automatic updates.
     #[serde(default)]
     pub auto: bool,
@@ -117,10 +117,10 @@ pub fn version_size(os: &str, app: &OwnedApp, owned: &HashSet<AppId>, branch: &s
 pub const EMPTY_VERSION: &str = "Steam has no files of this version of the game for your account. If it has a Windows version, install that one through Steam Play.";
 
 /// The library folder is read-only for this Windows account (Steam's own
-/// background service can still write there, SteamInRust can't). Checked
+/// background service can still write there, Ludoxide can't). Checked
 /// before downloading: otherwise the whole game downloads and then never
 /// shows as installed, because its app manifest can't be written.
-pub const LIBRARY_READ_ONLY: &str = "SteamInRust can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one.";
+pub const LIBRARY_READ_ONLY: &str = "Ludoxide can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one.";
 
 /// Can this account write what an install of `dir` (a game folder inside
 /// `<library>/steamapps/common`) needs: the app manifest in `steamapps` and

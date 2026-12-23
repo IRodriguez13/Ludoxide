@@ -1,6 +1,6 @@
 [package]
 name = "steamclient"
-description = "Replacement for Steam's steamclient64.dll: gives games started by SteamInRust the signed-in user, stats, achievements and cloud files"
+description = "Replacement for Steam's steamclient64.dll: gives games started by Ludoxide the signed-in user, stats, achievements and cloud files"
 version.workspace = true
 edition.workspace = true
 license = "MIT AND BSD-3-Clause" # `src/gns` comes from Valve's code; loaded inside games: see the README

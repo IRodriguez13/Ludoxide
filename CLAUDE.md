@@ -1,4 +1,4 @@
-# SteamInRust
+# Ludoxide
 
 Rules for working on this repository; Cursor reads the same files.
 

@@ -32,7 +32,7 @@ fn main() {
             Event::LoginFailed(e) => panic!("login failed: {e}"),
             Event::Apps(_) => c.send(Command::AttachGame { app_id, install_dir: dir.clone() }),
             Event::GameAttached { env, .. } => {
-                let status = std::process::Command::new(&probe).args(&probe_args).env("STEAMINRUST_IPC", env).status();
+                let status = std::process::Command::new(&probe).args(&probe_args).env("LUDOXIDE_IPC", env).status();
                 code = status.map(|s| s.code().unwrap_or(1)).unwrap_or(1);
                 println!("probe exited with {code}");
                 c.send(Command::LogOut);

@@ -3170,6 +3170,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "ludoxide"
+version = "0.24.1"
+dependencies = [
+ "client",
+ "directories",
+ "eframe",
+ "egui",
+ "egui_extras",
+ "extensions",
+ "fast_image_resize",
+ "fs4",
+ "gilrs",
+ "global-hotkey",
+ "i18n",
+ "image",
+ "local",
+ "model",
+ "objc2 0.6.5",
+ "open",
+ "plat",
+ "plugins",
+ "qrcode",
+ "rand 0.8.8",
+ "raw-window-handle",
+ "reqwest",
+ "rfd",
+ "ron",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sonypad",
+ "store",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tray-icon",
+ "ui",
+ "vdf",
+ "video",
+ "windows",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "lzma-rust2"
 version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5613,51 +5658,6 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
-
-[[package]]
-name = "steam-rs"
-version = "0.24.1"
-dependencies = [
- "client",
- "directories",
- "eframe",
- "egui",
- "egui_extras",
- "extensions",
- "fast_image_resize",
- "fs4",
- "gilrs",
- "global-hotkey",
- "i18n",
- "image",
- "local",
- "model",
- "objc2 0.6.5",
- "open",
- "plat",
- "plugins",
- "qrcode",
- "rand 0.8.8",
- "raw-window-handle",
- "reqwest",
- "rfd",
- "ron",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sonypad",
- "store",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tray-icon",
- "ui",
- "vdf",
- "video",
- "windows",
- "windows-sys 0.61.2",
- "winresource",
-]
 
 [[package]]
 name = "steamclient"

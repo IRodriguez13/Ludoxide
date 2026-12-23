@@ -41,6 +41,8 @@ fn main() -> eframe::Result {
         let code = args.get(2).map(|f| client::installscript::helper_main(std::path::Path::new(f))).unwrap_or(2);
         std::process::exit(code);
     }
+    // Before anything opens or makes the app's folders.
+    client::store::adopt_old_name();
     // A `steam://` link (or a plain second launch) goes to the running copy.
     let link = std::env::args().skip(1).find(|a| a.starts_with("steam://"));
     // macOS hands links over as events instead of arguments.
@@ -60,6 +62,9 @@ fn main() -> eframe::Result {
             links::Instance::Exit => return Ok(()),
         }
     };
+    if !separate {
+        links::adopt_old_handler();
+    }
     // An update downloaded last time installs now, before the app opens.
     if !separate && updater::apply_pending_on_start() {
         return Ok(());
@@ -67,9 +72,9 @@ fn main() -> eframe::Result {
 
     use tracing_subscriber::prelude::*;
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,eframe=warn,egui_glow=warn".into());
-    // STEAMINRUST_LOG_FILE: the log goes to that file too (an app opened
+    // LUDOXIDE_LOG_FILE: the log goes to that file too (an app opened
     // from Finder or the Dock has no console to print to).
-    let file = std::env::var_os("STEAMINRUST_LOG_FILE").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+    let file = std::env::var_os("LUDOXIDE_LOG_FILE").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
     let reg = tracing_subscriber::registry().with(diagnostics::RingLayer).with(filter());
     match file {
         Some(f) => reg.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(f))).init(),
@@ -99,7 +104,7 @@ fn main() -> eframe::Result {
         persist_window: !app::offscreen(),
         // Our own title bar (see chrome.rs) instead of the Windows one.
         viewport: chrome::frame(viewport)
-            .with_title("SteamInRust")
+            .with_title("Ludoxide")
             // Starts at sign-in size; the app resizes itself after sign-in.
             .with_inner_size([720.0, 470.0])
             // For the overlay's window; this one paints its own background.
@@ -107,5 +112,5 @@ fn main() -> eframe::Result {
             .with_icon(std::sync::Arc::new(egui::IconData { rgba: ui::brand::icon_rgba(256), width: 256, height: 256 })),
         ..Default::default()
     };
-    eframe::run_native("SteamInRust", options, Box::new(move |cc| Ok(Box::new(app::SteamApp::new(cc, link)))))
+    eframe::run_native("Ludoxide", options, Box::new(move |cc| Ok(Box::new(app::SteamApp::new(cc, link)))))
 }

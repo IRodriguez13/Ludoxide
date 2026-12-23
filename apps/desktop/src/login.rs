@@ -73,7 +73,7 @@ pub fn show(app: &mut SteamApp, ui: &mut Ui) {
         crate::chrome::traffic_light_space(&mut strip);
         w::logo(&mut strip, &t, 16.0);
         strip.add_space(2.0);
-        strip.label(w::text_semibold("SteamInRust", 12.5, t.text_dim));
+        strip.label(w::text_semibold("Ludoxide", 12.5, t.text_dim));
         strip.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             crate::chrome::window_buttons(ui, &t, BAR, false);

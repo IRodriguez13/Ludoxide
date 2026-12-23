@@ -113,7 +113,7 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
             (icons::GEAR, t!("Settings"), false),
             (icons::POWER, t!("Power"), false),
             (icons::X, t!("Close menu"), false),
-            (icons::SIGN_OUT, t!("Quit SteamInRust"), true),
+            (icons::SIGN_OUT, t!("Quit Ludoxide"), true),
         ];
         (items, "bp-menu")
     };
@@ -126,7 +126,7 @@ pub fn show(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, screen: Rect) {
         let game = f.app.state.downloads.values().find(|d| !matches!(d.phase, model::DownloadPhase::Done | model::DownloadPhase::Failed)).map(|d| d.app_id).or_else(|| f.app.state.download_queue.first().copied()).and_then(|id| f.app.state.app_name(id).map(String::from)).unwrap_or_default();
         let x = panel.left() + pad;
         p.text(pos2(x, y), Align2::LEFT_TOP, i18n::tr("A download is in progress"), w::font_bold(28.0 * s), t.text);
-        let body = i18n::trf("{game} is still downloading. If you exit, it continues the next time you open SteamInRust.", &[("game", game)]);
+        let body = i18n::trf("{game} is still downloading. If you exit, it continues the next time you open Ludoxide.", &[("game", game)]);
         let r = paint::wrapped(&p, pos2(x, y + 44.0 * s), &body, w::font(20.0 * s), t.text_dim, width - pad * 2.0, 4);
         y = r.bottom() + 30.0 * s;
     }

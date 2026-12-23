@@ -1,6 +1,6 @@
 # Steam parity
 
-How much of the official Steam desktop client SteamInRust covers, area by
+How much of the official Steam desktop client Ludoxide covers, area by
 area. Last checked against the code on 19 December 2026 (v0.21.0).
 
 Scores: **0** not started · **0.25** started · **0.5** usable, big parts
@@ -54,7 +54,7 @@ Steam's website" still works; it just isn't native yet.
 | Downloads pause while offline and resume after reconnecting | Done |
 | Playtime while offline | Recorded and sent with `Player.RecordDisconnectedPlaytime`, the call Steam uses. Steam accepted it in a test, but the profile's playtime didn't change, so it's unconfirmed |
 | Anti-cheat games offline | The official client is started in its own offline mode. Not tested live |
-| Proxy | `STEAMINRUST_PROXY=http://host:port` for the Steam connection, `HTTPS_PROXY` for the rest |
+| Proxy | `LUDOXIDE_PROXY=http://host:port` for the Steam connection, `HTTPS_PROXY` for the rest |
 
 ## Library
 
@@ -81,7 +81,7 @@ Steam's website" still works; it just isn't native yet.
 
 | | |
 | --- | --- |
-| SteamInRust's own depot downloader (manifests, chunks, decryption, decompression) | Done |
+| Ludoxide's own depot downloader (manifests, chunks, decryption, decompression) | Done |
 | Queue, pause, resume, cancel; the download survives a restart and resumes | Done. Cancelling frees the disk space it used |
 | The right version for your system: the macOS package on a Mac, with app bundles and run permissions restored | Done |
 | On a Mac, pick the macOS or the Windows (Steam Play) version when installing, each with its download size, in both modes. An install that would download nothing (no files of that version for your account) is refused with an explanation | Done. Not yet tried on a Mac |
@@ -182,7 +182,7 @@ All native, no web view.
 | | |
 | --- | --- |
 | Per-game toggle, sync before launch and after quit, usage | Done |
-| Conflicts, with a local backup before anything is replaced | Done. The question brings the window forward even when a game starts from a desktop shortcut while SteamInRust is in the tray |
+| Conflicts, with a local backup before anything is replaced | Done. The question brings the window forward even when a game starts from a desktop shortcut while Ludoxide is in the tray |
 | Saves changed offline upload by themselves once online | Done |
 | A game's own Mac or Linux version keeps its saves where Steam's per-system rules say (`rootoverrides`: Oxygen Not Included's Mac saves are in Application Support, not Documents) | Done. Unit-tested with Oxygen Not Included's rules |
 
@@ -192,18 +192,18 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| Games without anti-cheat use SteamInRust's own `steamclient` DLL, 64-bit and 32-bit | Done |
+| Games without anti-cheat use Ludoxide's own `steamclient` DLL, 64-bit and 32-bit | Done |
 | The same on a Mac: one `steamclient.dylib` for Apple and Intel games (Intel games run under Rosetta) | Done. Tested with Human: Fall Flat: Workshop, stats, and joining a stranger's lobby on the official client |
 | Games with VAC, Easy Anti-Cheat, BattlEye or Blizzard's own anti-cheat start through the official client, silently | Done. Our DLL is never used for them |
 | Steam Play on a Mac: the Windows version of a game downloads (Windows depots, recorded as `platform_override_source` like Steam), gets a Wine prefix with Steam's redistributables, and starts through the runner with our Windows `steamclient64.dll` (localhost connection to the app, same token check). Anti-cheat games never start this way | Done with Wine Devel 11.21 on an M4 Mac (macOS 27): MineSweeper Rush (32-bit) installed, started, read stats, used leaderboards and unlocked an achievement through our DLL; a Steam Cloud file written under Wine landed in the Mac's userdata folder. DirectX 10 and 11 games draw through DXVK for macOS (D3D11 through Vulkan and MoltenVK; downloaded once, pinned and checksummed, put in the prefix by first-time setup; a setting in Settings and Big Picture turns it off; CrossOver uses its own): PLA_TOON (Unreal Engine 4) went from "DX11 feature level 10.0 is required" to running with feature level 11_0 on the M4. Not tried: CrossOver, Auto-Cloud rules under Wine (unit-tested). See [steam-compatibility.md](steam-compatibility.md#1b-steam-play-on-a-mac-windows-games-through-crossover-or-wine) |
 | User, apps, achievements, stats, cloud, friends, auth tickets, encrypted app tickets | Done |
 | Lobbies (`ISteamMatchmaking`) through Steam's matchmaking service | Done |
-| P2P (`ISteamNetworking`) between SteamInRust players | Done, with UDP hole punching |
+| P2P (`ISteamNetworking`) between Ludoxide players | Done, with UDP hole punching |
 | P2P (`ISteamNetworking`) with players on the official client | Done: Valve's libjingle protocol, direct or through Valve's relays. Tested joining an official player's Human Fall Flat lobby |
 | Leaderboards, global achievement percentages, avatars, `ISteamHTTP` | Done |
 | Exact interface layouts for SDK 1.3x–1.6x (91 versions, both bitnesses) | Done |
 | `ISteamNetworkingSockets` / `ISteamNetworkingMessages` with players on the official client | Partly: Valve's protocol (Steam-signed certificates, rendezvous, encrypted SNP) over direct ICE connections, which official players allow for friends. No Steam Datagram Relay, which the official client uses for strangers. Not yet tested against an official player |
-| `ISteamNetworkingSockets`, `ISteamNetworkingMessages` between SteamInRust players | Done, on Valve's protocol over ICE (P2P; connecting by IP to dedicated servers isn't possible) |
+| `ISteamNetworkingSockets`, `ISteamNetworkingMessages` between Ludoxide players | Done, on Valve's protocol over ICE (P2P; connecting by IP to dedicated servers isn't possible) |
 | Workshop (`ISteamUGC`): queries, subscriptions, votes, favorites, downloads | Done. Publishing items isn't supported |
 | Inventory (`ISteamInventory`): items, drops, promos, crafting, properties | Done, including item definitions (through the web session when Steam won't give them to the game's session). No purchases |
 | Server browser (`ISteamMatchmakingServers`): internet and LAN lists, ping, players, rules | Done |
@@ -216,12 +216,12 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Opens over the running game with Shift+Tab, only while the game's window is in front | Done |
-| Drawn inside the game, like Steam's, so it works in exclusive full screen and the game keeps focus | Done for D3D11 and D3D12 games SteamInRust starts with its steamclient (32- and 64-bit). D3D12 tested in Knights End (Unreal, 64-bit), Grr Grr Gnomes Demo (Unity 6, 64-bit) and Mechanica (Unity 2019, 32-bit). Vulkan, OpenGL and D3D9 aren't done (no installed game without anti-cheat could test them): those games get the window overlay, which shows over windowed and borderless games only. If drawing keeps failing in a game, the overlay stops drawing there, the game carries on, and the window overlay takes over |
-| On a Mac | A window over the game that also works over full-screen games. Shift+Tab needs the Input Monitoring permission; SteamInRust explains it on first start |
+| Drawn inside the game, like Steam's, so it works in exclusive full screen and the game keeps focus | Done for D3D11 and D3D12 games Ludoxide starts with its steamclient (32- and 64-bit). D3D12 tested in Knights End (Unreal, 64-bit), Grr Grr Gnomes Demo (Unity 6, 64-bit) and Mechanica (Unity 2019, 32-bit). Vulkan, OpenGL and D3D9 aren't done (no installed game without anti-cheat could test them): those games get the window overlay, which shows over windowed and borderless games only. If drawing keeps failing in a game, the overlay stops drawing there, the game carries on, and the window overlay takes over |
+| On a Mac | A window over the game that also works over full-screen games. Shift+Tab needs the Input Monitoring permission; Ludoxide explains it on first start |
 | While it's open the game gets no mouse, keyboard or controller input (window messages on any of its windows, including the pointer input Unity 6 uses, raw input, XInput, a PlayStation controller the game reads itself) and can't hide or lock the cursor; it gets `GameOverlayActivated_t` | Done. Other DirectInput and Windows.Gaming.Input controllers still reach the game |
 | Open and close with a controller: the Guide (Xbox) or PS button, like Steam; B or Circle also closes it | Done for XInput controllers, DualShock 4 and DualSense. Windows' Game Bar may open on the Guide button too unless it's turned off for controllers |
 | Use it with a controller: the D-pad goes from button to button, the left stick moves the pointer, A or Cross clicks, the right stick scrolls | Done in games that draw the overlay inside. There's no on-screen keyboard |
-| Power window: close the game, exit SteamInRust (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done (Windows and macOS) |
+| Power window: close the game, exit Ludoxide (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done (Windows and macOS) |
 | Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
 | Pin windows over the game with adjustable opacity | Done |
 | Games with anti-cheat | They start through the official client, so they get Steam's own overlay |
@@ -236,7 +236,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | All Steam notification types with game art or avatars, unread chat messages at the top of the bell dropdown, toasts | Done |
 | In-app bug & crash reporting: in-memory log ring buffer, automatic secret/SteamID/path scrubber, `steamclient.log` tail capture, panic crash recovery toast, and **Report issue** buttons on error toasts and failed launches opening a preview modal with pre-filled GitHub issue URL and log export | Done |
 | Tray icon with Steam's menu (drawn in the current theme), with the last 5 games played to start again, close to tray | Done. Non-Steam games aren't in it |
-| Pick the app icon (taskbar, window and tray) from the SteamInRust logos | Done |
+| Pick the app icon (taskbar, window and tray) from the Ludoxide logos | Done |
 | Only one copy runs: opening it again (a shortcut, a game, a `steam://` link) hands over to the running copy, so there's never a second tray icon | Done |
 
 ## Settings, languages, updates
@@ -244,7 +244,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Settings: account, friends (with voice: microphone, speakers, push-to-talk), security, notifications, interface, appearance, store, library, downloads, storage, cloud, compatibility (Steam Play, on a Mac), in game, accessibility, plugins | Done |
-| Themes: full skins with their own colors, fonts, images, icons, control styles and layout. Built in: **SteamInRust** (the default, after [Juxtopposed's Steam Redesign](https://www.figma.com/community/file/1302616100790619521/steam-redesign)) and **Classic** (the look before it). Your own themes load from a folder ([docs/themes.md](themes.md)) | Done. People upgrading are asked once whether to try the new look. There's no theme store yet |
+| Themes: full skins with their own colors, fonts, images, icons, control styles and layout. Built in: **Ludoxide** (the default, after [Juxtopposed's Steam Redesign](https://www.figma.com/community/file/1302616100790619521/steam-redesign)) and **Classic** (the look before it). Your own themes load from a folder ([docs/themes.md](themes.md)) | Done. People upgrading are asked once whether to try the new look. There's no theme store yet |
 | Accent color, UI scale | Done |
 | English, Russian, Simplified Chinese, Spanish, Brazilian Portuguese, German and French, picked from the system language | Done |
 | Installer, uninstaller, background updates checked with SHA-256 | Done. One download at a time; it continues after a restart or a dropped connection, and old installers are deleted. On a Mac: a disk image, and the app replaces itself on update |
@@ -258,7 +258,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Full screen for the TV, driven by a controller, the keyboard or the mouse | Done. Open it from the menu, the top bar, the controller's Guide button or `--bigpicture`. Includes right-stick smooth scrolling, click-and-drag scrolling, and Guide/Xbox mouse chords (`Guide + Right Stick` cursor, `Guide + RB` right-click, `Guide + Start` Alt+Tab/Cmd+Tab). A DualShock 4 or DualSense works on Windows even when Windows lists no controller |
-| Menu & power options | Done: Exit Big Picture, Settings, **Power** submenu (Sleep, Restart, Shut down on Windows and macOS), Close menu, and Quit SteamInRust |
+| Menu & power options | Done: Exit Big Picture, Settings, **Power** submenu (Sleep, Restart, Shut down on Windows and macOS), Close menu, and Quit Ludoxide |
 | Home: continue playing, recently played, what's new | Done |
 | Library: cover grid with Installed and All games | Done |
 | Game page: Play, Install, Update, Pause and Resume, launch option picker (when 2+ options match this OS), play time, size, achievements | Done |

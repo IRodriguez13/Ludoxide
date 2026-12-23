@@ -66,7 +66,7 @@ impl Extension for Friends {
         Manifest {
             id: "friends",
             name: "Friends & Chat",
-            author: "SteamInRust",
+            author: "Ludoxide",
             description: "Friends, chat and group chats",
             core: true,
             ..Manifest::DEFAULT

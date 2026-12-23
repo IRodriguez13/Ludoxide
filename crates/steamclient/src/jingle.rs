@@ -356,7 +356,7 @@ impl Jingle {
             username: p.frag.clone(),
             password: p.pwd.clone(),
             kind: kind.into(),
-            network: "SteamInRust".into(),
+            network: "Ludoxide".into(),
             generation: 0,
             extra: 0,
         };
@@ -412,7 +412,7 @@ impl Jingle {
         }
     }
 
-    /// Forget a player (they turned out to run SteamInRust).
+    /// Forget a player (they turned out to run Ludoxide).
     pub fn forget(&mut self, id: u64) {
         self.peers.remove(&id);
     }

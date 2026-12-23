@@ -538,7 +538,7 @@ fn game(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: AppId) ->
     // Steam Play on a Mac: why it can't play, or what installing Wine does.
     let why = match action {
         MainAction::Unavailable => with_library(f.app, f.actions, |lib, cx| lib.unavailable_reason(cx, id)).flatten(),
-        MainAction::GetWine | MainAction::WineInstalling(_) => Some(t!("This game is for Windows. SteamInRust can run it through Wine, free software that runs Windows games on a Mac (a 225 MB download). Games with anti-cheat can't run this way.").to_string()),
+        MainAction::GetWine | MainAction::WineInstalling(_) => Some(t!("This game is for Windows. Ludoxide can run it through Wine, free software that runs Windows games on a Mac (a 225 MB download). Games with anti-cheat can't run this way.").to_string()),
         _ => None,
     };
     if matches!(action, MainAction::WineInstalling(_)) {

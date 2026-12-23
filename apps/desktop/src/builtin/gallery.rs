@@ -10,7 +10,7 @@ pub struct Gallery(ui::gallery::Gallery);
 
 impl Extension for Gallery {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "gallery", name: "Design gallery", author: "SteamInRust", description: "Every shared control", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "gallery", name: "Design gallery", author: "Ludoxide", description: "Every shared control", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {

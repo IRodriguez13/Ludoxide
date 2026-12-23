@@ -1,7 +1,7 @@
 id = "friend-alerts"
 name = "Friend Alerts"
 version = "1.0.0"
-author = "SteamInRust"
+author = "Ludoxide"
 description = "Notifies you when chosen friends come online or start a game, and keeps a short log."
 permissions = ["friends.read", "notifications", "storage"]
 

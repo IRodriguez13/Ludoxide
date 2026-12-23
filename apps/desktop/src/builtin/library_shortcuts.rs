@@ -6,7 +6,7 @@
 //! added in Steam (`userdata/<account>/config/shortcuts.vdf`) show up too.
 //!
 //! Custom art (icon, cover, background, logo, header) is copied into
-//! SteamInRust's data folder. Art set in Steam (`config/grid/`) is used
+//! Ludoxide's data folder. Art set in Steam (`config/grid/`) is used
 //! when there's none of ours; Steam's files are only ever read.
 
 use model::{AppId, art};
@@ -56,7 +56,7 @@ pub struct CustomGame {
     pub icon: String,
     /// Read from Steam's shortcuts.vdf.
     pub from_steam: bool,
-    /// Last started from SteamInRust (Unix seconds).
+    /// Last started from Ludoxide (Unix seconds).
     pub last_played: u64,
 }
 
@@ -192,7 +192,7 @@ static FOUND: RwLock<Option<HashMap<(AppId, ArtKind), Option<String>>>> = RwLock
 /// never touches the user's.
 pub fn art_root() -> PathBuf {
     if crate::app::demo() {
-        std::env::temp_dir().join("steaminrust-demo").join("custom-art")
+        std::env::temp_dir().join("ludoxide-demo").join("custom-art")
     } else {
         client::store::config_dir().join("custom-art")
     }

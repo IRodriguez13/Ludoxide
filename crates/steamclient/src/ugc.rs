@@ -1,5 +1,5 @@
 //! ISteamUGC: the Workshop for games. Queries, subscriptions, votes and
-//! favorites go to Steam's PublishedFile service through SteamInRust;
+//! favorites go to Steam's PublishedFile service through Ludoxide;
 //! items download into `steamapps/workshop/content/<app>/<item>` like
 //! Steam's client puts them, and subscribed items that aren't there yet
 //! download when the game first asks for its subscriptions.
@@ -614,7 +614,7 @@ fn installed(id: u64) -> bool {
 }
 
 /// A legacy item's file: the record (`appworkshop_<app>.acf`, written by
-/// SteamInRust) marks it `legacy`, and its folder holds that one file.
+/// Ludoxide) marks it `legacy`, and its folder holds that one file.
 fn legacy_file(id: u64) -> Option<PathBuf> {
     let content = workshop_dir()?;
     let app = content.file_name()?.to_str()?.to_string();

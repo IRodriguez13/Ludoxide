@@ -436,7 +436,7 @@ pub struct Library {
 
 impl Extension for Library {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "library", name: "Library", author: "SteamInRust", description: "Your games, owned and installed", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "library", name: "Library", author: "Ludoxide", description: "Your games, owned and installed", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {

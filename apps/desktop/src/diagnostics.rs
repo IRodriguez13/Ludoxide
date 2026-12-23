@@ -74,10 +74,10 @@ pub fn recent_logs() -> String {
 }
 
 fn steamclient_log_path() -> Option<std::path::PathBuf> {
-    if let Some(p) = std::env::var_os("STEAMINRUST_STEAMCLIENT_LOG") {
+    if let Some(p) = std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG") {
         return Some(std::path::PathBuf::from(p));
     }
-    let dirs = directories::ProjectDirs::from("", "", "SteamInRust")?;
+    let dirs = directories::ProjectDirs::from("", "", "Ludoxide")?;
     Some(dirs.data_local_dir().join(STEAMCLIENT_LOG_FILE))
 }
 
@@ -99,7 +99,7 @@ fn crash_path() -> Option<std::path::PathBuf> {
 
 /// Directory containing local diagnostics (`steamclient.log`, `last_crash.txt`).
 pub fn logs_dir() -> Option<std::path::PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", "SteamInRust")?;
+    let dirs = directories::ProjectDirs::from("", "", "Ludoxide")?;
     Some(dirs.data_local_dir().to_path_buf())
 }
 
@@ -208,7 +208,7 @@ fn redact_secret_values(input: &str) -> String {
 /// Short environment header safe to include in public issues.
 pub fn system_info() -> String {
     format!(
-        "SteamInRust: v{}\nOS: {} ({})\nDebug build: {}",
+        "Ludoxide: v{}\nOS: {} ({})\nDebug build: {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,

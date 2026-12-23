@@ -61,7 +61,7 @@ impl Broadcast {
 
 impl Extension for Broadcast {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "broadcast", name: "Broadcasts", author: "SteamInRust", description: "Watch Steam broadcasts in the app", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "broadcast", name: "Broadcasts", author: "Ludoxide", description: "Watch Steam broadcasts in the app", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {

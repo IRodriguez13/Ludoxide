@@ -1,7 +1,7 @@
 //! `ISteamGameServer` and `ISteamGameServerStats`: a game hosting a listen or
 //! dedicated server.
 //!
-//! The server is a Steam identity of its own. SteamInRust signs it in on a
+//! The server is a Steam identity of its own. Ludoxide signs it in on a
 //! separate connection (anonymous, or with a game server login token) and
 //! keeps its listing up to date; this side keeps the details the game set,
 //! answers server-browser queries (A2S) on the query port, and turns Steam's

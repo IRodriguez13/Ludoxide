@@ -1978,7 +1978,7 @@ pub struct ChatMessage {
     pub text: String,
     /// Unix seconds.
     pub time: u64,
-    /// A game invite (Steam's `[gameinvite]`, or an older SteamInRust
+    /// A game invite (Steam's `[gameinvite]`, or an older Ludoxide
     /// "steam://run" link), shown as a card with a Join button.
     #[serde(default)]
     pub invite: Option<GameInvite>,
@@ -2149,7 +2149,7 @@ pub mod chat {
             rest = &rest[c.len_utf8()..];
         }
         let text = out.trim().to_string();
-        // SteamInRust's invites: "Play X with me! steam://run/123//+args".
+        // Ludoxide's invites: "Play X with me! steam://run/123//+args".
         if invite.is_none() {
             invite = link_invite(&text);
         }
@@ -2551,7 +2551,7 @@ pub mod chat {
     }
 
     /// The slash commands the chat offers, Steam's first; `store` is
-    /// SteamInRust's own (it sends a Store link).
+    /// Ludoxide's own (it sends a Store link).
     pub const COMMANDS: [&str; 8] = ["me", "code", "pre", "quote", "spoiler", "random", "flip", "store"];
 
     /// While typing a command name (`/co`): what's typed after the slash.

@@ -1,6 +1,6 @@
 //! A question a game's launch waits on (today: the Steam Cloud conflict,
 //! "keep this PC's saves or the cloud's?") must be seen. A game started from
-//! a desktop shortcut or a `steam://` link while SteamInRust sits in the
+//! a desktop shortcut or a `steam://` link while Ludoxide sits in the
 //! tray or is minimized would otherwise ask inside a window nobody can see,
 //! and the game never starts.
 //!

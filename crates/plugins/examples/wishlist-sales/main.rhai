@@ -1,4 +1,4 @@
-// Wishlist Sales: an example SteamInRust plugin.
+// Wishlist Sales: an example Ludoxide plugin.
 // Every hour it asks Steam's store for your wishlist's prices, keeps the
 // games on sale, and notifies you about new discounts. Shows the network,
 // timer, table and game-page button APIs.

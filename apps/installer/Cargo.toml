@@ -1,12 +1,12 @@
 [package]
 name = "installer"
-description = "SteamInRust setup: installs, updates and uninstalls the app"
+description = "Ludoxide setup: installs, updates and uninstalls the app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "SteamInRust-Setup"
+name = "Ludoxide-Setup"
 path = "src/main.rs"
 
 [dependencies]

@@ -86,7 +86,7 @@ pub struct Prefs {
     pub bigpicture_saver_pictures: Vec<std::path::PathBuf>,
     /// Which version of the logo the taskbar button and tray icon show.
     pub tray_icon: ui::brand::Logo,
-    /// macOS: SteamInRust has a Dock icon (off: the menu bar only).
+    /// macOS: Ludoxide has a Dock icon (off: the menu bar only).
     pub show_in_dock: bool,
     /// The one-time "try the new look" question has been answered (or
     /// wasn't needed: a new install starts on the new look).
@@ -132,6 +132,7 @@ impl Prefs {
                 self.new_look_offered = true;
             }
         }
+        self.skin.id = ui::themes::current_id(&self.skin.id).to_string();
         if self.skin.id == ui::themes::DEFAULT_ID {
             self.new_look_offered = true;
         }
@@ -543,7 +544,7 @@ impl SteamApp {
         if !demo {
             if let Some(crash) = crate::diagnostics::take_last_crash() {
                 app.toasts.push(Toast {
-                    title: i18n::t!("SteamInRust closed unexpectedly").into(),
+                    title: i18n::t!("Ludoxide closed unexpectedly").into(),
                     body: i18n::t!("Send a bug report with the scrubbed crash log?").into(),
                     until: 60.0,
                     report_error: Some(crash),
@@ -1087,7 +1088,7 @@ impl SteamApp {
         let Some(since) = self.exit_after_game else { return };
         let playing = self.state.playing.is_some();
         if playing && since.elapsed().as_secs() >= 30 {
-            tracing::warn!("the game didn't close, so SteamInRust stays open");
+            tracing::warn!("the game didn't close, so Ludoxide stays open");
             self.exit_after_game = None;
         } else if playing || !self.state.cloud_syncing.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -1120,7 +1121,7 @@ impl SteamApp {
             ui.set_width(420.0);
             ui.label(ui::widgets::text_bold(i18n::tr("A download is in progress"), 18.0, t.text));
             ui.add_space(6.0);
-            let body = i18n::trf("{game} is still downloading. If you exit, it continues the next time you open SteamInRust.", &[("game", name.clone())]);
+            let body = i18n::trf("{game} is still downloading. If you exit, it continues the next time you open Ludoxide.", &[("game", name.clone())]);
             ui.add(egui::Label::new(ui::widgets::text(body, 13.5, t.text_dim)).wrap());
             ui.add_space(14.0);
             ui.horizontal(|ui| {
@@ -1202,7 +1203,7 @@ fn preview_keys(ctx: &egui::Context, raw_input: &mut egui::RawInput, time: f64) 
 /// tests: a new page every 10 s (library, store pages with trailers,
 /// Community, profiles), scrolled down and back up. `--soak-plan=apps`
 /// visits only store game pages (trailers); `--soak-plan=pages` everything
-/// else. Pair it with `STEAMINRUST_MEM_LOG=<file>` (memlog.rs).
+/// else. Pair it with `LUDOXIDE_MEM_LOG=<file>` (memlog.rs).
 const SOAK_STEP: f64 = 10.0;
 
 fn soak_on() -> bool {
@@ -1843,13 +1844,13 @@ mod prefs_tests {
     }
 }
 
-/// `STEAMINRUST_REPAINT_LOG=1`: every 5 s, log how many frames the main
+/// `LUDOXIDE_REPAINT_LOG=1`: every 5 s, log how many frames the main
 /// window drew and what asked for them (file:line), to find what keeps an
 /// idle window busy.
 fn repaint_report(ctx: &egui::Context) {
     use std::sync::Mutex;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("STEAMINRUST_REPAINT_LOG").is_some()) {
+    if !*ON.get_or_init(|| std::env::var_os("LUDOXIDE_REPAINT_LOG").is_some()) {
         return;
     }
     type Stats = (std::time::Instant, u32, HashMap<String, u32>);

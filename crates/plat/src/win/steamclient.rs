@@ -1,4 +1,4 @@
-//! How a game finds SteamInRust's steamclient: `steam_api` reads its path from
+//! How a game finds Ludoxide's steamclient: `steam_api` reads its path from
 //! the registry, so it points at ours for one launch.
 
 use super::system::{delete_registry_value, process, registry_number, registry_string, set_registry_number, set_registry_string};

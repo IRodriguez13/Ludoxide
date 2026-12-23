@@ -1,6 +1,6 @@
 //! Live check of collection sync: `cargo run -p client --example collections_test`
 //! Signs in with the saved account, makes a throwaway collection
-//! ("SteamInRust sync test"), renames it, checks Steam has each change, then
+//! ("Ludoxide sync test"), renames it, checks Steam has each change, then
 //! deletes it. Your other collections aren't touched.
 //! With `list`, it only prints what Steam has.
 
@@ -56,20 +56,20 @@ fn main() {
     }
 
     let id = client::collections::new_id();
-    let mut edit = model::CollectionEdit { id: id.clone(), name: "SteamInRust sync test".into(), games: vec![570, 620], ..Default::default() };
+    let mut edit = model::CollectionEdit { id: id.clone(), name: "Ludoxide sync test".into(), games: vec![570, 620], ..Default::default() };
     save(edit.clone());
     let after = load();
     let made = after.iter().find(|x| x.id == id).expect("Steam doesn't have the new collection");
-    assert_eq!(made.name, "SteamInRust sync test");
+    assert_eq!(made.name, "Ludoxide sync test");
     assert_eq!(made.games, vec![570, 620]);
     println!("created: ok ({} games)", made.games.len());
 
-    edit.name = "SteamInRust sync test (renamed)".into();
+    edit.name = "Ludoxide sync test (renamed)".into();
     edit.games = vec![620];
     save(edit.clone());
     let after = load();
     let changed = after.iter().find(|x| x.id == id).expect("collection vanished after an edit");
-    assert_eq!(changed.name, "SteamInRust sync test (renamed)");
+    assert_eq!(changed.name, "Ludoxide sync test (renamed)");
     assert_eq!(changed.games, vec![620]);
     println!("renamed and removed a game: ok");
 

@@ -114,7 +114,7 @@ impl Downloads {
 
 impl Extension for Downloads {
     fn manifest(&self) -> Manifest {
-        Manifest { id: "downloads", name: "Downloads", author: "SteamInRust", description: "Download queue and settings", core: true, ..Manifest::DEFAULT }
+        Manifest { id: "downloads", name: "Downloads", author: "Ludoxide", description: "Download queue and settings", core: true, ..Manifest::DEFAULT }
     }
 
     fn pages(&self) -> Vec<PageSpec> {
@@ -799,7 +799,7 @@ impl Downloads {
                 ui.end_row();
             });
             ui.add_space(t.spacing.sm - 2.0);
-            ui.label(w::body_s(t, t!("SteamInRust measures Steam's content servers and uses the fastest one, reuses unchanged parts of games when updating, and checks every piece as it arrives."), t.text_faint));
+            ui.label(w::body_s(t, t!("Ludoxide measures Steam's content servers and uses the fastest one, reuses unchanged parts of games when updating, and checks every piece as it arrives."), t.text_faint));
         });
         title
     }

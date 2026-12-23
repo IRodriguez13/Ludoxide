@@ -54,18 +54,18 @@ fn current_uid() -> u32 {
 fn fallback_config_dir() -> PathBuf {
     #[cfg(unix)]
     {
-        PathBuf::from(format!("/tmp/steaminrust-{}", current_uid()))
+        PathBuf::from(format!("/tmp/ludoxide-{}", current_uid()))
     }
     #[cfg(windows)]
     {
         std::env::var_os("LOCALAPPDATA")
             .filter(|v| !v.is_empty())
-            .map(|base| PathBuf::from(base).join("SteamInRust"))
-            .unwrap_or_else(|| std::env::temp_dir().join("SteamInRust"))
+            .map(|base| PathBuf::from(base).join("Ludoxide"))
+            .unwrap_or_else(|| std::env::temp_dir().join("Ludoxide"))
     }
     #[cfg(not(any(unix, windows)))]
     {
-        std::env::temp_dir().join("SteamInRust")
+        std::env::temp_dir().join("Ludoxide")
     }
 }
 
@@ -76,11 +76,40 @@ fn resolve_config_dir(primary: Option<PathBuf>) -> PathBuf {
 }
 
 pub fn config_dir() -> PathBuf {
-    resolve_config_dir(directories::ProjectDirs::from("dev", "SteamInRust", "SteamInRust").map(|d| d.config_dir().to_path_buf()))
+    resolve_config_dir(directories::ProjectDirs::from("dev", "Ludoxide", "Ludoxide").map(|d| d.config_dir().to_path_buf()))
+}
+
+/// The app's name until it became Ludoxide.
+const OLD_NAME: &str = "SteamInRust";
+
+/// Move what was saved under the app's old name (settings, sign-ins, plugins,
+/// pictures) to the new one. Call it before anything makes those folders:
+/// one that already exists under the new name is left alone.
+pub fn adopt_old_name() {
+    let dirs = |name: &str| {
+        [("dev", name), ("", "")].into_iter().filter_map(|(q, org)| directories::ProjectDirs::from(q, org, name)).flat_map(|d| {
+            [d.config_dir(), d.data_dir(), d.data_local_dir(), d.cache_dir()].map(|p| p.to_path_buf())
+        }).collect::<Vec<_>>()
+    };
+    for (old, new) in dirs(OLD_NAME).into_iter().zip(dirs("Ludoxide")) {
+        if let Err(e) = move_dir(&old, &new) {
+            eprintln!("couldn't move {} to {}: {e}", old.display(), new.display());
+        }
+    }
+}
+
+fn move_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    if new.exists() || !old.is_dir() {
+        return Ok(());
+    }
+    if let Some(parent) = new.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::rename(old, new)
 }
 
 pub(crate) fn ensure_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
-    let base = directories::ProjectDirs::from("dev", "SteamInRust", "SteamInRust")
+    let base = directories::ProjectDirs::from("dev", "Ludoxide", "Ludoxide")
         .map(|d| d.config_dir().to_path_buf())
         .unwrap_or_else(fallback_config_dir);
     ensure_private_dir_at(dir, Some(&base))
@@ -341,29 +370,51 @@ pub fn remove(account: &str) {
 mod secrets {
     use super::SavedAccount;
 
-    const SERVICE: &str = "dev.SteamInRust.SteamInRust";
+    const SERVICE: &str = "dev.Ludoxide.Ludoxide";
 
-    fn entry(kind: &str, account: &str) -> keyring::Result<keyring::Entry> {
-        keyring::Entry::new(&format!("{SERVICE}.{kind}"), &account.to_lowercase())
+    /// Where they were before the app was called Ludoxide.
+    const OLD_SERVICE: &str = "dev.SteamInRust.SteamInRust";
+
+    fn entry(service: &str, kind: &str, account: &str) -> keyring::Result<keyring::Entry> {
+        keyring::Entry::new(&format!("{service}.{kind}"), &account.to_lowercase())
     }
 
-    fn get(kind: &str, account: &str) -> keyring::Result<Option<String>> {
-        match entry(kind, account)?.get_password() {
+    fn read(service: &str, kind: &str, account: &str) -> keyring::Result<Option<String>> {
+        match entry(service, kind, account)?.get_password() {
             Ok(s) => Ok(Some(s)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e),
         }
     }
 
-    fn set(kind: &str, account: &str, value: Option<&str>) -> keyring::Result<()> {
-        let e = entry(kind, account)?;
-        match value {
-            Some(v) if !v.is_empty() => e.set_password(v),
-            _ => match e.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(err) => Err(err),
-            },
+    fn forget(service: &str, kind: &str, account: &str) -> keyring::Result<()> {
+        match entry(service, kind, account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e),
         }
+    }
+
+    /// One still under the old name moves to the new one.
+    fn get(kind: &str, account: &str) -> keyring::Result<Option<String>> {
+        if let Some(s) = read(SERVICE, kind, account)? {
+            return Ok(Some(s));
+        }
+        let old = read(OLD_SERVICE, kind, account)?;
+        if let Some(s) = &old {
+            // If it can't be moved now it stays where it is, still usable.
+            if let Err(e) = set(kind, account, Some(s)) {
+                tracing::warn!("couldn't move a saved sign-in to the app's new name: {e}");
+            }
+        }
+        Ok(old)
+    }
+
+    fn set(kind: &str, account: &str, value: Option<&str>) -> keyring::Result<()> {
+        match value {
+            Some(v) if !v.is_empty() => entry(SERVICE, kind, account)?.set_password(v)?,
+            _ => forget(SERVICE, kind, account)?,
+        }
+        forget(OLD_SERVICE, kind, account)
     }
 
     /// (refresh token, Steam Guard data).
@@ -385,6 +436,43 @@ mod secrets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_under_the_old_name_moves_once() {
+        let base = std::env::temp_dir().join(format!("ludoxide-move-{}", std::process::id()));
+        let (old, new) = (base.join("old"), base.join("deep").join("new"));
+        std::fs::create_dir_all(old.join("plugins")).unwrap();
+        std::fs::write(old.join("accounts.json"), "mine").unwrap();
+        move_dir(&old, &new).unwrap();
+        assert!(!old.exists() && new.join("plugins").is_dir());
+        // What's under the new name is never replaced.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("accounts.json"), "older").unwrap();
+        move_dir(&old, &new).unwrap();
+        assert_eq!(std::fs::read_to_string(new.join("accounts.json")).unwrap(), "mine");
+        assert!(old.join("accounts.json").exists());
+        move_dir(&base.join("none"), &base.join("none-new")).unwrap();
+        assert!(!base.join("none-new").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Needs a credential store: run it in a session of its own, never yours.
+    #[test]
+    #[ignore = "writes to the system's credential store"]
+    fn a_sign_in_under_the_old_name_moves() {
+        let user = "ludoxide-test";
+        let old = |kind: &str| keyring::Entry::new(&format!("dev.SteamInRust.SteamInRust.{kind}"), user).unwrap();
+        old("refresh-token").set_password("token").unwrap();
+        old("guard-data").set_password("guard").unwrap();
+        for _ in 0..2 {
+            assert_eq!(secrets::load(user).unwrap(), (Some("token".into()), Some("guard".into())));
+            assert!(matches!(old("refresh-token").get_password(), Err(keyring::Error::NoEntry)));
+            assert!(matches!(old("guard-data").get_password(), Err(keyring::Error::NoEntry)));
+        }
+        old("refresh-token").set_password("stale").unwrap();
+        secrets::delete(user).unwrap();
+        assert_eq!(secrets::load(user).unwrap(), (None, None));
+    }
 
     #[test]
     fn debug_impls_redact_passwords_codes_keys_and_tokens() {
@@ -447,7 +535,7 @@ mod tests {
         assert_eq!(std::fs::metadata(&off).unwrap().permissions().mode() & 0o777, 0o600);
 
         let fb = resolve_config_dir(None);
-        assert_eq!(fb, PathBuf::from(format!("/tmp/steaminrust-{}", current_uid())));
+        assert_eq!(fb, PathBuf::from(format!("/tmp/ludoxide-{}", current_uid())));
         assert_eq!(std::fs::metadata(&fb).unwrap().permissions().mode() & 0o777, 0o700);
 
         let _ = std::fs::remove_dir_all(&dir);

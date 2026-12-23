@@ -107,7 +107,7 @@ impl Online {
         }
         // Like Steam: install scripts (DirectX, Visual C++, registry…) run
         // before the game, the first time. The official client does its own.
-        let native = matches!(mode, crate::LaunchMode::SteamInRust | crate::LaunchMode::NoSteam { .. });
+        let native = matches!(mode, crate::LaunchMode::Ludoxide | crate::LaunchMode::NoSteam { .. });
         if native && self.setup_checked.insert(app_id) {
             let library = dir.parent().and_then(|c| c.parent()).and_then(|s| s.parent()).map(std::path::Path::to_path_buf);
             let steps = library.as_deref().map(|l| crate::installscript::pending(l, app_id, self.steam_root.clone())).unwrap_or_default();
@@ -145,7 +145,7 @@ impl Online {
                 });
                 return Ok(());
             }
-            crate::LaunchMode::SteamInRust => {
+            crate::LaunchMode::Ludoxide => {
                 let token = self.ipc.register(app_id);
                 let is64 = launch::exe_is_64bit(app, dir).unwrap_or(true);
                 let dll = launch::steamclient_dll(is64);
@@ -253,7 +253,7 @@ impl Online {
         let (conn, me) = (self.conn.clone(), self.me);
         match req {
             Request::Hello if self.link != Link::Online => {
-                tracing::info!("game {app_id} (pid {pid}) connected to SteamInRust's steamclient (offline)");
+                tracing::info!("game {app_id} (pid {pid}) connected to Ludoxide's steamclient (offline)");
                 dll_loaded(&token, pid);
                 let mut session = self.ipc_session(app_id);
                 session.stats = offline::offline_view(&offline::load_stats(me, app_id));
@@ -270,7 +270,7 @@ impl Online {
                 let _ = reply.send(Reply::Stored { eresult: eresult::OK, crc });
             }
             Request::Hello => {
-                tracing::info!("game {app_id} (pid {pid}) connected to SteamInRust's steamclient");
+                tracing::info!("game {app_id} (pid {pid}) connected to Ludoxide's steamclient");
                 dll_loaded(&token, pid);
                 let session = self.ipc_session(app_id);
                 let language = session.game_language.clone();

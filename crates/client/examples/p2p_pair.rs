@@ -3,7 +3,7 @@
 //!
 //! `cargo run -p client --example p2p_pair -- <probe.exe> <steamclient.dll>`
 //!
-//! Plays SteamInRust for two made-up players: answers each game's Hello and
+//! Plays Ludoxide for two made-up players: answers each game's Hello and
 //! relays their P2P signalling like Steam would. The probes (the steamclient
 //! crate's `probe` example in `--direct` mode) load the DLL themselves, so
 //! nothing in the registry changes. Data goes over real UDP between them.
@@ -27,7 +27,7 @@ fn main() {
         let start = |role: &str, token: &str, peer: u64| {
             Command::new(&probe)
                 .args(["--direct", &dll, "--role", role, "--peer", &peer.to_string()])
-                .env("STEAMINRUST_IPC", server.env_value(token))
+                .env("LUDOXIDE_IPC", server.env_value(token))
                 .stdout(Stdio::inherit())
                 .spawn()
                 .expect("start probe")

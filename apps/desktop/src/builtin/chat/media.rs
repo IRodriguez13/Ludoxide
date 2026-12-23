@@ -401,7 +401,7 @@ pub(crate) fn decode_within(path: &Path, side: u32) -> Option<ColorImage> {
 /// Save a pasted picture as a PNG in the temp folder (clearing out ones
 /// from earlier days), for the upload.
 pub(crate) fn save_png(img: &ColorImage) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("steaminrust-chat");
+    let dir = std::env::temp_dir().join("ludoxide-chat");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Ok(list) = std::fs::read_dir(&dir) {
         for e in list.flatten() {

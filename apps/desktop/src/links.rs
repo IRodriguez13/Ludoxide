@@ -1,6 +1,6 @@
 //! `steam://` links, single-instance forwarding, and desktop shortcuts.
 //!
-//! - SteamInRust can register itself as the handler for `steam://` links
+//! - Ludoxide can register itself as the handler for `steam://` links
 //!   (Settings → Interface). The previous handler is saved so it can be
 //!   restored with one click.
 //! - Only one copy runs: a second launch (e.g. from a link or shortcut)
@@ -349,7 +349,14 @@ pub fn is_default_handler() -> bool {
     plat::link_handler().is_some_and(|h| plat::is_our_handler(&h, &exe()))
 }
 
-/// Make SteamInRust open `steam://` links (saves the old handler first).
+/// If `steam://` links went to the app under its old name, they come here.
+pub fn adopt_old_handler() {
+    if let Err(e) = plat::adopt_old_links(&exe()) {
+        eprintln!("steam:// links still go to the app's old name: {e}");
+    }
+}
+
+/// Make Ludoxide open `steam://` links (saves the old handler first).
 pub fn register() -> Result<(), String> {
     if let Some(old) = plat::link_handler().filter(|h| !plat::is_our_handler(h, &exe())) {
         let _ = std::fs::create_dir_all(client::store::config_dir());
@@ -381,7 +388,7 @@ mod mac {
 
     define_class!(
         #[unsafe(super(NSObject))]
-        #[name = "SteamInRustURLHandler"]
+        #[name = "LudoxideURLHandler"]
         struct UrlHandler;
 
         impl UrlHandler {
@@ -581,7 +588,7 @@ mod tests {
         assert!(shortcut_runs("[InternetShortcut]\r\nURL=steam://rungameid/570\r\n", 570));
         assert!(!shortcut_runs("[InternetShortcut]\r\nURL=steam://rungameid/5700\r\n", 570));
         // Ours and Steam's on Linux.
-        assert!(shortcut_runs("[Desktop Entry]\nExec=\"/opt/my apps/steam-rs\" steam://rungameid/570\n", 570));
+        assert!(shortcut_runs("[Desktop Entry]\nExec=\"/opt/my apps/ludoxide\" steam://rungameid/570\n", 570));
         assert!(shortcut_runs("[Desktop Entry]\nExec=steam steam://rungameid/570\n", 570));
         assert!(!shortcut_runs("[Desktop Entry]\nExec=steam steam://rungameid/5700\n", 570));
     }

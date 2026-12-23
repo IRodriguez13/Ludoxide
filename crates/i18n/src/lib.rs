@@ -217,7 +217,7 @@ mod tests {
     /// English copied into every table isn't a translation. Names are.
     #[test]
     fn no_translation_is_just_the_english() {
-        const NAMES: [&str; 10] = ["Big Picture", "METACRITIC", "VAC", "Remote Play Together", "Steam Controller (2026)", "Steam Deck", "Steam Play", "SteamID", "SteamInRust", "SteamOS + Linux"];
+        const NAMES: [&str; 10] = ["Big Picture", "METACRITIC", "VAC", "Remote Play Together", "Steam Controller (2026)", "Steam Deck", "Steam Play", "SteamID", "Ludoxide", "SteamOS + Linux"];
         let tables: Vec<_> = Lang::ALL.into_iter().filter_map(table).collect();
         let words = |k: &str| k.split(|c: char| !c.is_alphabetic()).any(|w| w.len() > 2);
         let copied: Vec<&String> = tables[0].keys().filter(|k| words(k) && !NAMES.contains(&k.as_str()) && tables.iter().all(|t| t.get(*k).is_some_and(|v| v == k))).collect();

@@ -1,10 +1,10 @@
-# Classic: SteamInRust's look before the redesign (the "Midnight" colors),
+# Classic: Ludoxide's look before the redesign (the "Midnight" colors),
 # as a theme. Anything not here comes from the default theme.
 
 format = 1
 id = "classic"
 name = "Classic"
-author = "SteamInRust"
+author = "Ludoxide"
 version = "1.0.0"
 
 [tokens]

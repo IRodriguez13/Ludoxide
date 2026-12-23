@@ -1,6 +1,6 @@
 # The redesign
 
-SteamInRust's default look follows [Steam Redesign](https://www.figma.com/community/file/1302616100790619521/steam-redesign) by
+Ludoxide's default look follows [Steam Redesign](https://www.figma.com/community/file/1302616100790619521/steam-redesign) by
 **Juxtopposed**, shared on Figma Community. This page is for whoever works
 on a page: the rules, what the shared parts are, what each one is for, how to
 call it, and which code draws which screen.
@@ -29,7 +29,7 @@ caches a blue fill but uses the "Accent / Green" style, and renders green.
 ## The one rule: everything comes from the theme
 
 The app's look is a theme package (`docs/themes.md`). The redesign is the
-default theme, **SteamInRust**; **Classic** is the look from before. Users
+default theme, **Ludoxide**; **Classic** is the look from before. Users
 will be able to make their own. So a page must never hard-code its look:
 
 - No color values in a page (no `Color32::from_rgb`, no hex). Use a token
@@ -42,7 +42,7 @@ will be able to make their own. So a page must never hard-code its look:
   (it shrinks them in the compact density).
 - Draw with the shared widgets. If a page needs a control the widgets don't
   have, add it to `ui::widgets` with a component style in
-  `ui::theme::Components` (and in `crates/ui/themes/steaminrust/theme.toml`,
+  `ui::theme::Components` (and in `crates/ui/themes/ludoxide/theme.toml`,
   plus Classic if it should differ), so themes can style it too.
 - Backgrounds: `w::paint_background(ui, t, rect, "store")`, or leave it to
   the shell, which paints each area's background behind the page.
@@ -57,7 +57,7 @@ Check a page with `--theme=classic` and with the example theme
 ## Seeing your work
 
 ```bash
-cargo run -p steam-rs -- --separate --demo --no-local --lang=en --page=gallery
+cargo run -p ludoxide -- --separate --demo --no-local --lang=en --page=gallery
 ```
 
 - `--page=gallery` opens the design gallery: every shared control in each of
@@ -73,17 +73,17 @@ cargo run -p steam-rs -- --separate --demo --no-local --lang=en --page=gallery
   hover states and hover menus) and `--click=x,y` clicks once, 4 seconds in; `--type=<text>` then types into what it focused (`--type-submit` adds Ctrl+Enter).
 - `--demo --no-local` shows a made-up account and library: use it for any
   screenshot you share.
-- `--new-look-prompt` shows the one-time "A new look for SteamInRust"
+- `--new-look-prompt` shows the one-time "A new look for Ludoxide"
   question that people who used the app before the redesign get (new
-  installs start on SteamInRust and are never asked).
+  installs start on Ludoxide and are never asked).
 
 ## Theme tokens
 
 `ui::Theme` (`crates/ui/src/theme.rs`), read straight off the theme
-(`t.accent`). The values below are the SteamInRust theme's, from the style
+(`t.accent`). The values below are the Ludoxide theme's, from the style
 guide's "colors" frame (`11:103`); `docs/themes.md` has the full format.
 
-| Token | SteamInRust | Style guide name | Use it for |
+| Token | Ludoxide | Style guide name | Use it for |
 | --- | --- | --- | --- |
 | `chrome` | `#0E141B` | Bg / Main | The top bar; the darkest fills |
 | `bg` | `#181D24` | — | Page background where no area background applies |
@@ -135,7 +135,7 @@ The design is set in Motiva Sans, which is Valve's and can't be shipped.
 Inter stands in at the same sizes and weights (a theme can bring its own
 fonts). The styles are `t.typography.*`, with text helpers in `ui::widgets`:
 
-| Style guide | SteamInRust | Helper |
+| Style guide | Ludoxide | Helper |
 | --- | --- | --- |
 | Heading Large | 26, bold | `w::heading_l(t, text, color)` |
 | Heading Medium | 22, bold | `w::heading_m(t, …)` (also egui's `Heading` style) |
@@ -184,7 +184,7 @@ dims when the `Ui` is disabled (`ui.add_enabled_ui(false, …)`).
 | Top-bar buttons | "friends" `447:3849`, "notifications" `766:10160` | `w::bar_button(ui, t, icon, tooltip, active, badge)` |
 | Badge | the blue count circle `447:3845` | `w::badge(painter, t, center, n)`; `w::icon_button` shows one too |
 | Download ring | "download status" `383:10133` | `w::progress_ring(painter, t, center, 7.5, fraction)` |
-| Card (`card`) | `523:6593` and the other content boxes | `w::card(t).show(ui, …)` (flat and borderless in SteamInRust); `w::component_frame(t, &t.components.x)` for any component as a frame |
+| Card (`card`) | `523:6593` and the other content boxes | `w::card(t).show(ui, …)` (flat and borderless in Ludoxide); `w::component_frame(t, &t.components.x)` for any component as a frame |
 | Chips (`chip`, `segmented`) | — | `w::chip`, `w::tinted_chip`, `w::toggle_chip`, `w::image_chip`, `w::segmented` |
 | Game card (`game_card`) | "game card" `363:5954` | `w::game_card(ui, t, cover_url, header_url, title, installed, width)` follows the theme's card style (cover or header); `w::game_tile` draws a given size |
 | Post card (`post_card`) | `494:5547` | `w::post_card(t).show(ui, …)`; a whole post: `builtin::hub::post::card`, two to a row: `post::masonry` |
@@ -396,4 +396,4 @@ Also: badges, friends, reviews and groups lists in `profile_badges.rs` and
 | client (top bar of every screen) | `333:2433` | `shell.rs` (`top_bar`) |
 | store menu ×4 (section menus) | `18:295`, `18:798`, `18:847`, `18:894` | `shell.rs` (`section_menu`) |
 | header / library header (page bar) | `375:2459` | `shell.rs` (`page_bar`) and `Extension::page_bar` |
-| Group (Steam's wordmark) | `435:10461` | not used: SteamInRust's own logo instead |
+| Group (Steam's wordmark) | `435:10461` | not used: Ludoxide's own logo instead |

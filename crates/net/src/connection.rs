@@ -36,7 +36,7 @@ impl Connection {
         let url = format!("wss://{endpoint}/cmsocket/");
         tracing::info!("connecting to {url}");
         let (ws, _) = match proxy() {
-            // Through an HTTP proxy (STEAMINRUST_PROXY).
+            // Through an HTTP proxy (LUDOXIDE_PROXY).
             Some(proxy) => {
                 let tcp = tunnel(&proxy, endpoint).await?;
                 tokio_tungstenite::client_async_tls(url.as_str(), tcp).await?
@@ -262,10 +262,10 @@ impl Connection {
 }
 
 /// `host:port` of the HTTP proxy for the Steam connection, from
-/// `STEAMINRUST_PROXY` (`http://host:port`). Opt-in, so a system-wide
+/// `LUDOXIDE_PROXY` (`http://host:port`). Opt-in, so a system-wide
 /// `HTTPS_PROXY` doesn't change how the app reaches Steam.
 fn proxy() -> Option<String> {
-    let raw = std::env::var("STEAMINRUST_PROXY").ok().filter(|v| !v.trim().is_empty())?;
+    let raw = std::env::var("LUDOXIDE_PROXY").ok().filter(|v| !v.trim().is_empty())?;
     let rest = raw.trim().strip_prefix("http://").unwrap_or(raw.trim());
     let host = rest.split('/').next().unwrap_or(rest);
     (!host.is_empty() && !rest.starts_with("socks")).then(|| host.to_string())

@@ -158,7 +158,7 @@ impl StoreClient {
         static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
         let http = HTTP.get_or_init(|| {
             reqwest::Client::builder()
-                .user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("Ludoxide/", env!("CARGO_PKG_VERSION")))
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
                 .expect("http client")

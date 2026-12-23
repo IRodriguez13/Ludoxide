@@ -44,7 +44,7 @@ static SAVED_CLIP: std::sync::Mutex<Option<RECT>> = std::sync::Mutex::new(None);
 static FROZEN: std::sync::Mutex<Option<POINT>> = std::sync::Mutex::new(None);
 
 /// The keys that open the overlay, as the app set them for this launch
-/// (`STEAMINRUST_OVERLAY_HOTKEY`, e.g. `"shift+Tab"`); Steam's Shift+Tab
+/// (`LUDOXIDE_OVERLAY_HOTKEY`, e.g. `"shift+Tab"`); Steam's Shift+Tab
 /// when the app didn't say.
 struct Bind {
     shift: bool,
@@ -64,7 +64,7 @@ fn env_spec(var: &str, default: &str) -> String {
 
 fn bind() -> &'static Bind {
     BIND.get_or_init(|| {
-        let spec = env_spec("STEAMINRUST_OVERLAY_HOTKEY", "shift+Tab");
+        let spec = env_spec("LUDOXIDE_OVERLAY_HOTKEY", "shift+Tab");
         let b = parse_bind(&spec).or_else(|| parse_bind("shift+Tab")).unwrap_or(Bind { shift: true, ctrl: false, alt: false, win: false, vk: VK_TAB.0 });
         crate::log!("overlay: shortcut \"{spec}\": shift {} ctrl {} alt {} win {} vk {:#04x}", b.shift, b.ctrl, b.alt, b.win, b.vk);
         b
@@ -72,11 +72,11 @@ fn bind() -> &'static Bind {
 }
 
 /// The screenshot key, as the app set it for this launch
-/// (`STEAMINRUST_SCREENSHOT_HOTKEY`, e.g. `"F12"`); Steam's F12 when the app
+/// (`LUDOXIDE_SCREENSHOT_HOTKEY`, e.g. `"F12"`); Steam's F12 when the app
 /// didn't say.
 fn screenshot_bind() -> &'static Bind {
     SHOT_BIND.get_or_init(|| {
-        let spec = env_spec("STEAMINRUST_SCREENSHOT_HOTKEY", "F12");
+        let spec = env_spec("LUDOXIDE_SCREENSHOT_HOTKEY", "F12");
         let b = parse_bind(&spec).or_else(|| parse_bind("F12")).unwrap_or(Bind { shift: false, ctrl: false, alt: false, win: false, vk: VK_F12.0 });
         crate::log!("overlay: screenshot key \"{spec}\": shift {} ctrl {} alt {} win {} vk {:#04x}", b.shift, b.ctrl, b.alt, b.win, b.vk);
         b
@@ -255,7 +255,7 @@ pub fn attach(hwnd: HWND) {
     }
     unsafe {
         if MSG_CAPTURE.load(Ordering::Relaxed) == 0 {
-            MSG_CAPTURE.store(RegisterWindowMessageW(w!("SteamInRust.Overlay.Capture")), Ordering::Relaxed);
+            MSG_CAPTURE.store(RegisterWindowMessageW(w!("Ludoxide.Overlay.Capture")), Ordering::Relaxed);
         }
         let old = HWND_NOW.swap(hwnd.0 as isize, Ordering::AcqRel);
         if old != 0 {

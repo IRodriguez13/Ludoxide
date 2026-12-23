@@ -119,6 +119,11 @@ pub fn claim_links(exe: &Path) -> Result<(), String> {
     imp::claim_links(exe)
 }
 
+/// If `steam://` links go to this app under its old name, bring them to `exe`.
+pub fn adopt_old_links(exe: &Path) -> Result<(), String> {
+    imp::adopt_old_links(exe)
+}
+
 /// Give `steam://` links back to `old` (from [`link_handler`]), or else to the
 /// official client, installed in `steam`.
 pub fn release_links(old: Option<&str>, steam: Option<&Path>) -> Result<(), String> {

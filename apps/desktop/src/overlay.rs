@@ -44,7 +44,7 @@ enum Win {
     Community,
     /// The game's store page.
     Store,
-    /// Leave the game, SteamInRust or the PC.
+    /// Leave the game, Ludoxide or the PC.
     Power,
 }
 
@@ -699,7 +699,7 @@ fn keep_ticking(app: &mut SteamApp, ctx: &egui::Context) {
     }
     let app = AppPtr(app);
     let builder = egui::ViewportBuilder::default()
-        .with_title("SteamInRust overlay timer")
+        .with_title("Ludoxide overlay timer")
         .with_decorations(false)
         // Opaque and off the screen, so Windows never has to blend it with
         // the game's frames (it was a see-through window on the game).
@@ -767,13 +767,13 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         keep_ticking(app, ctx);
         return;
     }
-    let viewport = egui::ViewportId::from_hash_of("steam-rs-overlay");
+    let viewport = egui::ViewportId::from_hash_of("ludoxide-overlay");
     // Not true fullscreen: Windows turns a window that exactly covers the
     // screen into exclusive fullscreen, which drops transparency (the game
     // went black). One pixel short keeps it a normal see-through window.
     let monitor = ctx.input(|i| i.viewport().monitor_size).unwrap_or(egui::vec2(1920.0, 1080.0));
     let builder = egui::ViewportBuilder::default()
-        .with_title("SteamInRust Overlay")
+        .with_title("Ludoxide Overlay")
         .with_decorations(false)
         .with_transparent(true)
         .with_always_on_top()
@@ -788,7 +788,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
     ctx.show_viewport_immediate(viewport, builder, |ui, _class| {
         // macOS: full-screen games sit on their own space; the overlay joins it.
         #[cfg(target_os = "macos")]
-        mac::over_fullscreen("SteamInRust Overlay");
+        mac::over_fullscreen("Ludoxide Overlay");
         // Pinned windows over the game let clicks through; the open overlay takes them.
         if app.overlay.passthrough != Some(!active) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!active));
@@ -1401,12 +1401,12 @@ const CONFIRM: std::time::Duration = std::time::Duration::from_secs(4);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Leave {
     Game,
-    /// The game and SteamInRust.
+    /// The game and Ludoxide.
     App,
     Pc(Power),
 }
 
-/// Leaving the game, SteamInRust or the PC, big enough for a controller's
+/// Leaving the game, Ludoxide or the PC, big enough for a controller's
 /// pointer.
 fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
     // Closed with the overlay, so it never waits there for the next time.
@@ -1415,7 +1415,7 @@ fn power_window(app: &mut SteamApp, ctx: &egui::Context, t: &Theme) {
         app.overlay.power_asked = None;
         return;
     }
-    let mut choices = vec![(Leave::Game, icons::X, t!("Close the game")), (Leave::App, icons::SIGN_OUT, t!("Exit SteamInRust"))];
+    let mut choices = vec![(Leave::Game, icons::X, t!("Close the game")), (Leave::App, icons::SIGN_OUT, t!("Exit Ludoxide"))];
     if cfg!(windows) {
         choices.extend([(Leave::Pc(Power::Sleep), icons::CLOCK, t!("Sleep")), (Leave::Pc(Power::Restart), icons::REFRESH, t!("Restart the PC")), (Leave::Pc(Power::ShutDown), icons::POWER, t!("Shut down the PC"))]);
     }

@@ -550,12 +550,12 @@ pub enum Event {
     /// Names of games outside your library (e.g. what friends are playing).
     AppNames(Vec<(AppId, String)>),
     GameStarted { app_id: AppId },
-    /// The `STEAMINRUST_IPC` value for a game started by hand ([`Command::AttachGame`]).
+    /// The `LUDOXIDE_IPC` value for a game started by hand ([`Command::AttachGame`]).
     GameAttached { app_id: AppId, env: String },
     /// A game asked for Steam's overlay (see `ipc::protocol::Request::Overlay`
-    /// for `dialog` and `target`): SteamInRust's overlay should open there.
+    /// for `dialog` and `target`): Ludoxide's overlay should open there.
     GameOverlay { app_id: AppId, dialog: String, target: String },
-    /// How a game is being started: with SteamInRust's steamclient, through
+    /// How a game is being started: with Ludoxide's steamclient, through
     /// the official Steam client (anti-cheat), or without Steam features.
     LaunchMode { app_id: AppId, mode: LaunchMode },
     /// Steam Cloud is syncing a game's saves (before launch or after exit).

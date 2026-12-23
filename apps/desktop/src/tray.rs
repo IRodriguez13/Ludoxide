@@ -96,7 +96,7 @@ impl Tray {
         let (tx, rx) = mpsc::channel();
         let build = || {
             TrayIconBuilder::new()
-                .with_tooltip("SteamInRust")
+                .with_tooltip("Ludoxide")
                 .with_icon(tray_picture(logo).expect("valid icon"))
                 .build()
                 .map_err(|e| tracing::warn!("tray icon unavailable: {e}"))
@@ -238,7 +238,7 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context) {
     };
     let builder = ViewportBuilder::default()
         .with_transparent(false)
-        .with_title("SteamInRust")
+        .with_title("Ludoxide")
         .with_decorations(false)
         .with_always_on_top()
         .with_taskbar(false)
@@ -330,7 +330,7 @@ fn extra(d: &MenuData, cmd: TrayCmd) -> Option<String> {
 /// The menu as a plain list. Starts with the app itself: some desktops open
 /// the menu on a left click too, so that can't be the only way to show it.
 fn items(d: &MenuData) -> Vec<Item> {
-    let mut out = vec![Item::Do("SteamInRust".into(), TrayCmd::Show), Item::Line];
+    let mut out = vec![Item::Do("Ludoxide".into(), TrayCmd::Show), Item::Line];
     if d.signed_in {
         out.extend(STATUSES.map(|s| Item::Pick(i18n::tr_dyn(s.label()).to_string(), TrayCmd::Status(s), d.me.state == s)));
         out.push(Item::Line);
@@ -344,7 +344,7 @@ fn items(d: &MenuData) -> Vec<Item> {
         Item::Do(label, cmd)
     }));
     out.push(Item::Line);
-    out.push(Item::Do(t!("Exit SteamInRust").to_string(), TrayCmd::Exit));
+    out.push(Item::Do(t!("Exit Ludoxide").to_string(), TrayCmd::Exit));
     out
 }
 
@@ -380,7 +380,7 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
             });
         } else {
             w::logo(ui, t, 26.0);
-            ui.label(egui::RichText::new("SteamInRust").font(t.font_of(item)).color(t.text).strong());
+            ui.label(egui::RichText::new("Ludoxide").font(t.font_of(item)).color(t.text).strong());
         }
     });
     if d.signed_in {
@@ -437,7 +437,7 @@ fn contents(d: &MenuData, ui: &mut Ui, t: &Theme) -> Option<TrayCmd> {
         }
     }
     separator(ui, t);
-    if w::menu_item_tinted(ui, t, icons::POWER, t!("Exit SteamInRust"), Some(t.danger)).clicked() {
+    if w::menu_item_tinted(ui, t, icons::POWER, t!("Exit Ludoxide"), Some(t.danger)).clicked() {
         picked = Some(TrayCmd::Exit);
     }
     picked
@@ -461,7 +461,7 @@ mod tests {
         d.me.state = PersonaState::Away;
         d.recent = vec![RecentGame { app_id: 10, name: "Rock & Roll".into(), icon: None }];
         let list = items(&d);
-        assert_eq!(list.first(), Some(&Item::Do("SteamInRust".into(), TrayCmd::Show)));
+        assert_eq!(list.first(), Some(&Item::Do("Ludoxide".into(), TrayCmd::Show)));
         assert!(matches!(list.last(), Some(Item::Do(_, TrayCmd::Exit))));
         assert!(list.contains(&Item::Do("Rock & Roll".into(), TrayCmd::Play(10))));
         let on: Vec<_> = list.iter().filter_map(|i| if let Item::Pick(_, cmd, true) = i { Some(*cmd) } else { None }).collect();

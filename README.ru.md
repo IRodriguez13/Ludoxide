@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IRodriguez13/Rusteam/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Rusteam/ci.yml?branch=dev&style=flat-square&label=CI"></a>
+  <a href="https://github.com/IRodriguez13/Ludoxide/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/IRodriguez13/Ludoxide/ci.yml?branch=dev&style=flat-square&label=CI"></a>
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-4F8CFF?style=flat-square">
   <img alt="License: GPL-2.0-or-later AND MIT" src="https://img.shields.io/badge/license-GPL--2.0--or--later%20AND%20MIT-2FB36B?style=flat-square">
 </p>
@@ -18,7 +18,7 @@
   <img src="docs/media/downloads.png" alt="Загрузки" width="100%">
 </p>
 
-# SteamInRust
+# Ludoxide
 
 Нативный неофициальный клиент Steam на Rust с интерфейсом на [egui](https://github.com/emilk/egui). Без Chromium и десятка процессов `steamwebhelper` — один GPU-процесс, который общается с серверами Steam напрямую.
 
@@ -65,10 +65,10 @@
 | | Память (PSS + swap) | CPU в простое (одно ядро) | Процессов |
 | --- | ---: | ---: | ---: |
 | Steam, в трее | 1032–1064 МБ | 0,60–1,28 % | 12 |
-| **SteamInRust**, библиотека из 10 игр | **129 МБ** | **0,10 %** | **1** |
-| **SteamInRust**, библиотека из 2010 игр | **166 МБ** | **0,1 %** | **1** |
+| **Ludoxide**, библиотека из 10 игр | **129 МБ** | **0,10 %** | **1** |
+| **Ludoxide**, библиотека из 2010 игр | **166 МБ** | **0,1 %** | **1** |
 
-Условия не равны: в Steam был выполнен вход, и он работал уже несколько часов, а SteamInRust только что запустился с демо-данными.
+Условия не равны: в Steam был выполнен вход, и он работал уже несколько часов, а Ludoxide только что запустился с демо-данными.
 
 Что для этого сделано:
 
@@ -97,20 +97,20 @@ sudo apt install build-essential pkg-config cmake libudev-dev libssl-dev libdbus
 ```
 
 ```bash
-git clone -b dev https://github.com/IRodriguez13/Rusteam.git
-cd Rusteam
+git clone -b dev https://github.com/IRodriguez13/Ludoxide.git
+cd Ludoxide
 
 make demo      # попробовать с демо-данными, без входа
 make run       # запустить со своим аккаунтом
-make release   # оптимизированная сборка: target/release/steam-rs
+make release   # оптимизированная сборка: target/release/ludoxide
 ```
 
 | Команда | Через cargo | Что делает |
 | --- | --- | --- |
 | `make build` | `cargo +stable build --locked --workspace` | Собрать всё (debug) |
-| `make release` | `cargo +stable build --locked --release -p steam-rs` | Собрать приложение с оптимизацией |
-| `make run` | `cargo +stable run --locked -p steam-rs` | Запустить со своим аккаунтом |
-| `make demo` | `cargo +stable run --locked -p steam-rs -- --demo --separate --no-local` | Запустить с демо-данными |
+| `make release` | `cargo +stable build --locked --release -p ludoxide` | Собрать приложение с оптимизацией |
+| `make run` | `cargo +stable run --locked -p ludoxide` | Запустить со своим аккаунтом |
+| `make demo` | `cargo +stable run --locked -p ludoxide -- --demo --separate --no-local` | Запустить с демо-данными |
 | `make test` | `cargo +stable test --locked --workspace --no-fail-fast` | Все тесты |
 | `make check` | `cargo +stable check --locked --workspace --all-targets` | Проверить на ошибки без сборки |
 | `make buttons PAGE=store:cart` | — | Нажать всё на странице и показать, что не реагирует |
@@ -156,4 +156,4 @@ make release   # оптимизированная сборка: target/release/s
 
 Собранное приложение включает библиотеки под Apache-2.0, поэтому целиком оно распространяется по GPL версии 3.
 
-SteamInRust — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation. Steam — товарный знак Valve Corporation. [Соглашение подписчика](https://store.steampowered.com/subscriber_agreement/) не разрешает сторонним программам использовать протокол Steam без согласия Valve, и за это аккаунт могут ограничить: используйте на свой страх и риск.
+Ludoxide — неофициальный проект с открытым исходным кодом, не связанный с Valve Corporation. Steam — товарный знак Valve Corporation. [Соглашение подписчика](https://store.steampowered.com/subscriber_agreement/) не разрешает сторонним программам использовать протокол Steam без согласия Valve, и за это аккаунт могут ограничить: используйте на свой страх и риск.

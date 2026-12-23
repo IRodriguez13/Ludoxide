@@ -96,7 +96,7 @@ pub fn parse_devices_json(raw: &str) -> Result<Vec<DeviceInfo>, String> {
 }
 
 /// Locate Valve's standalone `hardwareupdater.exe` if installed locally
-/// (either in SteamInRust's data folder or inside an existing Steam install).
+/// (either in Ludoxide's data folder or inside an existing Steam install).
 pub fn find_updater() -> Option<PathBuf> {
     if !cfg!(windows) {
         return None;
@@ -139,7 +139,7 @@ pub fn new_state() -> SharedState {
     }))
 }
 
-/// RAII guard that pauses SteamInRust's direct controller polling while
+/// RAII guard that pauses Ludoxide's direct controller polling while
 /// `hardwareupdater.exe` flashes firmware.
 struct PauseGuard;
 

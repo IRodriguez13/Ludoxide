@@ -1,6 +1,6 @@
 # Making a theme
 
-A SteamInRust theme is a skin: it decides the app's colors, backgrounds,
+A Ludoxide theme is a skin: it decides the app's colors, backgrounds,
 fonts, pictures, icons, the look of every button, tab, menu and card, and
 parts of the layout (where the navigation sits, which side the friends list
 is on, how dense things are). This page is everything you need to make one.
@@ -8,8 +8,8 @@ is on, how dense things are). This page is everything you need to make one.
 The two built-in themes are made the same way, and are good to read next to
 this page:
 
-- [`crates/ui/themes/steaminrust/theme.toml`](../crates/ui/themes/steaminrust/theme.toml)
-  is **SteamInRust**, the default. It's written out in full: every other
+- [`crates/ui/themes/ludoxide/theme.toml`](../crates/ui/themes/ludoxide/theme.toml)
+  is **Ludoxide**, the default. It's written out in full: every other
   theme falls back to its values.
 - [`crates/ui/themes/classic/theme.toml`](../crates/ui/themes/classic/theme.toml)
   is **Classic**, the app's look before the redesign. Aurora, Blue, OLED and
@@ -22,19 +22,19 @@ A small working example is in [`docs/examples/minimal-theme`](examples/minimal-t
 Put your theme in a folder and start the app with it:
 
 ```bash
-steam-rs --theme-dir "C:\path\to\my-theme"
+ludoxide --theme-dir "C:\path\to\my-theme"
 ```
 
 Add `--demo --no-local` to see it with a made-up account and library, and
 `--page=gallery` to see every control in each state. The theme is used for
 that run only; nothing is saved. Problems are listed in the app's log
-(start it from a terminal, or set `STEAMINRUST_LOG_FILE`), and the app never
+(start it from a terminal, or set `LUDOXIDE_LOG_FILE`), and the app never
 stops over a theme: a file it can't read means the default theme, with the
 reason in the log.
 
 ## Installing a theme
 
-Copy the theme's folder into the `themes` folder inside SteamInRust's data
+Copy the theme's folder into the `themes` folder inside Ludoxide's data
 folder (Settings → Appearance has a button that opens it; Settings → About
 shows where the data folder is). Settings → Appearance lists it next to the
 built-in themes, with its `preview.png` if it has one; pick it there and
@@ -85,7 +85,7 @@ extends = "classic"        # optional: start from a built-in theme
 accent = "#FF7A45"
 ```
 
-`extends` takes a built-in theme's id: `steaminrust` (the default),
+`extends` takes a built-in theme's id: `ludoxide` (the default),
 `classic`, `aurora`, `blue`, `oled` or `daylight`.
 
 A theme written for a newer `format` than the app knows still loads, with a
