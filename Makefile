@@ -8,7 +8,7 @@
 -include local.mk
 
 .DEFAULT_GOAL := help
-.PHONY: help build release run demo demo-classic test check layout package clean
+.PHONY: help build release run demo demo-classic test check layout measure package clean
 
 ifneq ($(OS),Windows_NT)
 TOOLCHAIN ?= $(or $(RUSTUP_TOOLCHAIN),stable)
@@ -45,6 +45,9 @@ check: ## Look for compile errors, without building
 
 layout: ## Look for overlapping text on every page (opens a window for a minute)
 	$(CARGO) run --locked -p steam-rs -- $(DEMO) --check-layout $(ARGS)
+
+measure: release ## Memory and idle CPU, small and large library (Linux, two minutes, opens windows)
+	@for n in 0 2000; do echo "library: +$$n games"; HTTPS_PROXY=http://127.0.0.1:9 $(CARGO) --quiet xtask measure 30 --run target/release/steam-rs $(DEMO) --page=library --demo-games=$$n; done
 
 package: ## Make the release packages (Windows and macOS)
 	$(CARGO) xtask package

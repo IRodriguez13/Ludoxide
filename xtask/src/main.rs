@@ -13,6 +13,10 @@
 //!   cargo xtask steamclient-win  macOS: the Windows steamclient64.dll for Steam
 //!     [--release]                Play (Windows games under CrossOver/Wine),
 //!                                cross-built with MinGW (`brew install mingw-w64`).
+//!   cargo xtask measure          Linux: memory and idle CPU of running programs.
+
+#[cfg(target_os = "linux")]
+mod measure;
 
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -27,12 +31,14 @@ fn main() {
     let task = std::env::args().nth(1).unwrap_or_default();
     let result = match task.as_str() {
         "package" => package(),
+        #[cfg(target_os = "linux")]
+        "measure" => measure::measure(&std::env::args().skip(2).collect::<Vec<_>>()),
         "steamclient32" => steamclient32(std::env::args().any(|a| a == "--release")).map(|dll| println!("Built {}", dll.display())),
         #[cfg(target_os = "macos")]
         "steamclient-mac" => steamclient_mac(std::env::args().any(|a| a == "--release")).map(|dll| println!("Built {}", dll.display())),
         #[cfg(target_os = "macos")]
         "steamclient-win" => steamclient_win(std::env::args().any(|a| a == "--release")).map(|dll| println!("Built {}", dll.display())),
-        _ => Err("usage: cargo xtask package | steamclient32 [--release] | steamclient-mac [--release] | steamclient-win [--release]".into()),
+        _ => Err("usage: cargo xtask package | measure | steamclient32 [--release] | steamclient-mac [--release] | steamclient-win [--release]".into()),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

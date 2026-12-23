@@ -80,7 +80,8 @@ otras zonas anónimas).
    42 ms. turbojpeg no mejora eso (46 ms a escala).
 5. **Límites** para lo que crece sin fin en `State`: inventarios, historiales,
    comentarios y mensajes.
-6. Medir con una cuenta real y una biblioteca grande: la demo solo tiene 10 juegos.
+6. Medir con una cuenta real. Con 2000 juegos inventados (`--demo-games=2000`)
+   la memoria sube de 129 a 166 MB (PSS); ver `benchmarks.md`.
 
 **Listo cuando:** la memoria propia en reposo baja de 50 MB en la demo y se
 mantiene estable tras una hora de uso con una cuenta real.

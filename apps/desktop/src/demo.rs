@@ -28,6 +28,10 @@ pub fn events(local: &local::LocalState) -> Vec<Event> {
             apps.push(app(id, name));
         }
     }
+    // `--demo-games=2000`: a library this large, to measure with. The ids are
+    // past any real game's and below those of non-Steam shortcuts.
+    let extra = std::env::args().find_map(|a| a.strip_prefix("--demo-games=")?.parse::<u32>().ok()).unwrap_or(0);
+    apps.extend((0..extra).map(|i| app(2_000_000_000 + i, &format!("Game {}", i + 1))));
     // Steam's feature categories (1 multi-player, 2 single-player, 9 co-op,
     // 22 achievements, 28 full controller support), for filters and the
     // "Multiplayer" dynamic collection below.

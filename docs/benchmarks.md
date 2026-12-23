@@ -1,5 +1,35 @@
 # SteamInRust vs Steam: benchmarks
 
+## Linux (23 December 2026)
+
+Release build of `dev` in `--demo` mode, on Linux Mint 22.3 with X11 and a Ryzen
+5 5600G using its built-in graphics. **One run each**, so treat them as a rough
+size, not a precise result.
+
+| | PSS + swap | RSS | Idle CPU, % of one core |
+| --- | ---: | ---: | ---: |
+| SteamInRust, library with 10 games | **129 MB** | 190 MB | 0.10 % |
+| SteamInRust, library with 2010 games | **166 MB** | 197 MB | 0.1 % |
+| SteamInRust, store | **130 MB** | 190 MB | 0.08 % |
+| Steam, in the tray with no window open (12 processes) | **1032–1064 MB** | 390–430 MB | 0.60–1.28 % |
+
+- **It isn't a like-for-like race.** Steam was signed in, had been running for
+  hours and had 720 MB in swap, which is why its RSS looks small. SteamInRust
+  had just started, with sample data and its window open.
+- One run of the large library used 1.77 % of a core. Watched again in 5 second
+  steps it stayed around 0.1 %, and the cause of that one run wasn't found.
+- Scrolling the large library for 15 s left memory where it was (156 MB). The
+  app's own threads used 19.5 % of a core. Drawing isn't in that number: that
+  window had no graphics card to use.
+- Opening the library makes 8 requests to Steam's API and pages (485 KB), and
+  the store 11 (577 KB), plus pictures. None is made twice, and none is made
+  once the page is still.
+
+`make measure` repeats the library runs, without network and so without
+pictures. `cargo xtask measure 30 steam steamwebhelper` reads a Steam that's
+already open, without touching it. Its notes say why PSS + swap is the number
+to compare.
+
 ## Latest release check: SteamInRust 0.21.0 (19 December 2026)
 
 Quick release-build check of `target\release\steam-rs.exe` (`v0.21.0`,
