@@ -8,3 +8,4 @@
 /Steam_Redesign_Full_AI_Export/
 /SteamInRust logos/
 *.zip
+local.mk

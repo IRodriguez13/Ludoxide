@@ -25,6 +25,7 @@ installed copies of the app update themselves from it.
 
 ## Code
 
+- `make` lists shortcuts to build, try the demo and test.
 - Rust 2024, GNU toolchain (see `rust-toolchain.toml`). `cargo run -- --demo`
   runs the app with sample data, no sign-in needed.
 - Every user-visible string goes through `t!("…")`, with a Russian line in
