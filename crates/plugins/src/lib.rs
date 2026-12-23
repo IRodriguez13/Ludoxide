@@ -352,6 +352,9 @@ pub struct MenuItem {
 }
 
 const MAX_OUTBOX: usize = 32;
+/// Chat messages a plugin may send in a minute: enough to answer friends,
+/// too few to flood them from the user's account.
+const MAX_MESSAGES: usize = 10;
 
 #[derive(Default)]
 struct Host {
@@ -366,6 +369,8 @@ struct Host {
     next_request: u64,
     /// When recent requests were made (at most 30 a minute).
     request_times: VecDeque<std::time::Instant>,
+    /// When recent chat messages were sent (at most [`MAX_MESSAGES`] a minute).
+    message_times: VecDeque<std::time::Instant>,
     /// Store lookups asked for in the last minute.
     store_asked: HashMap<String, std::time::Instant>,
     /// The store limit was hit and logged (once until it's under again).
@@ -1129,7 +1134,14 @@ fn sandboxed_engine(host: Arc<Mutex<Host>>) -> Engine {
         if !h.snapshot.friends.iter().any(|f| f.0 == id) {
             return Err("can only message people on your friends list".into());
         }
-        h.push(Request::SendMessage(id, text.chars().take(2000).collect()))
+        let now = std::time::Instant::now();
+        h.message_times.retain(|t| now.duration_since(*t).as_secs() < 60);
+        if h.message_times.len() >= MAX_MESSAGES {
+            return Err(format!("rate limit exceeded: max {MAX_MESSAGES} chat messages a minute").into());
+        }
+        h.push(Request::SendMessage(id, text.chars().take(2000).collect()))?;
+        h.message_times.push_back(now);
+        Ok(())
     });
 
     let h = host.clone();
@@ -1671,6 +1683,24 @@ name = \"T\"
                 .unwrap_or(0)
         }
         assert!(max_row_depth(&p.page()) < MAX_WIDGET_DEPTH);
+    }
+
+    #[test]
+    fn a_plugin_cant_flood_friends() {
+        let mut p = plugin(
+            "id = \"flood\"\nname = \"Flood\"\npermissions = [\"chat.write\"]\ntick = 10\n",
+            "fn on_load() {}\nfn on_tick() { for i in 0..6 { send_message(\"7\", \"hi\"); } }",
+        );
+        p.start(&BTreeSet::from([Permission::ChatWrite]), Default::default());
+        p.set_snapshot(Snapshot { friends: vec![(7, "Ana".into(), "online".into(), None)], ..Default::default() });
+        // The limit holds across events, not only inside one.
+        let mut sent = 0;
+        for _ in 0..4 {
+            p.call("on_tick", ());
+            sent += p.drain().len();
+        }
+        assert_eq!(sent, MAX_MESSAGES);
+        assert!(p.error.as_deref().unwrap_or("").contains("messages a minute"));
     }
 
     #[test]

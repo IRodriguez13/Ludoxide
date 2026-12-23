@@ -142,7 +142,7 @@ need to start and stop them.
 | `me()` | `account.read` | `#{steam_id, name, status}` |
 | `friends()` | `friends.read` | `[#{steam_id, name, status, game}]` |
 | `set_status(s)` | `status.write` | `"online"`, `"away"`, `"busy"` or `"invisible"` |
-| `send_message(steam_id, text)` | `chat.write` | Only to people on your friends list |
+| `send_message(steam_id, text)` | `chat.write` | Only to people on your friends list, at most 10 messages a minute |
 
 SteamIDs are strings, because they don't fit Rhai's numbers safely.
 
