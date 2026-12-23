@@ -16,8 +16,6 @@ pub mod feed;
 pub mod community_actions;
 pub mod ingame;
 pub mod ipc;
-#[cfg(target_os = "macos")]
-mod ipctool;
 mod launch;
 pub mod market;
 pub mod trade;
@@ -49,6 +47,7 @@ mod pics;
 mod session;
 pub mod state;
 pub mod store;
+mod steam_registry;
 pub mod chat_admin;
 pub mod voice;
 pub mod economy;

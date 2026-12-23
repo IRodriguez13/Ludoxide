@@ -15,6 +15,7 @@
 //!   steamclient DLL inside the Wine prefix. Games with anti-cheat never do
 //!   ([`LaunchMode::AntiCheatOnMac`]).
 
+use crate::steam_registry::{self, ACTIVE, STEAM};
 use model::{AppId, OwnedApp};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -58,11 +59,11 @@ pub fn mode(app: &OwnedApp, install_dir: &Path) -> LaunchMode {
     };
     // Steam's DRM wrapper asks the official client before the game starts
     // ("Application load error 3:0000065432" otherwise, #164).
-    if cfg!(windows) && has_steam_drm(&exe) {
+    if has_steam_drm(&exe) {
         return LaunchMode::OfficialSteam { anti_cheat: STEAM_DRM.into() };
     }
     if steamclient_dll(is64).is_none() {
-        return LaunchMode::NoSteam { reason: missing_steamclient(is64).into() };
+        return LaunchMode::NoSteam { reason: plat::missing_steamclient(is64).into() };
     }
     LaunchMode::SteamInRust
 }
@@ -93,23 +94,9 @@ fn compat_mode(app: &OwnedApp, install_dir: &Path, os: &str, cfg: &crate::compat
     LaunchMode::Compat { runner: runner.name, steam }
 }
 
-#[cfg(windows)]
-fn missing_steamclient(is64: bool) -> &'static str {
-    if is64 { "steamclient.dll not found next to SteamInRust" } else { "steamclient32.dll (for 32-bit games) not found next to SteamInRust" }
-}
-
-#[cfg(not(windows))]
-fn missing_steamclient(_: bool) -> &'static str {
-    "libsteamclient.dylib not found next to SteamInRust"
-}
-
 /// Is the program 64-bit? `None` if it isn't there (or isn't a program).
 fn exe_bitness(path: &Path) -> Option<bool> {
-    if cfg!(windows) {
-        return pe_is_64bit(path);
-    }
-    // macOS and Linux games are 64-bit (Apple dropped 32-bit programs).
-    path.is_file().then_some(true)
+    if plat::GAMES_MAY_BE_32_BIT { pe_is_64bit(path) } else { path.is_file().then_some(true) }
 }
 
 /// What [`mode_cached`] remembers.
@@ -293,13 +280,7 @@ pub fn bundle_program(bundle: &Path) -> Option<PathBuf> {
 fn plist_string(path: &Path, key: &str) -> Option<String> {
     let data = std::fs::read(path).ok()?;
     if data.starts_with(b"bplist") {
-        #[cfg(target_os = "macos")]
-        {
-            let out = Command::new("plutil").args(["-extract", key, "raw", "-o", "-"]).arg(path).output().ok()?;
-            return out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty());
-        }
-        #[cfg(not(target_os = "macos"))]
-        return None;
+        return plat::plist_value(path, key);
     }
     let text = String::from_utf8_lossy(&data);
     let after = text.split(&format!("<key>{key}</key>")).nth(1)?;
@@ -371,39 +352,24 @@ fn pe_is_64bit(path: &Path) -> Option<bool> {
 /// `steamclient64.dll` / `steamclient.dll` (the cargo build name) and
 /// `steamclient32.dll`; while developing, also the cargo i686 build output
 /// (`target/i686-pc-windows-gnu/<profile>/steamclient.dll`).
-#[cfg(not(windows))]
-pub fn steamclient_dll(_is64: bool) -> Option<PathBuf> {
-    // macOS: one universal library for Intel (Rosetta) and Apple games,
-    // `cargo xtask steamclient-mac` while developing, in the app bundle once packaged.
-    if let Some(p) = std::env::var_os("STEAMINRUST_STEAMCLIENT64").map(PathBuf::from) {
-        return p.is_file().then_some(p);
-    }
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [dir.join("steamclient.dylib"), dir.join("libsteamclient.dylib")].into_iter().find(|p| p.is_file())
-}
-
-#[cfg(windows)]
+/// On macOS, one library for Intel (Rosetta) and Apple games.
 pub fn steamclient_dll(is64: bool) -> Option<PathBuf> {
+    let fits = |p: &PathBuf| exe_bitness(p) == Some(is64);
     let var = if is64 { "STEAMINRUST_STEAMCLIENT64" } else { "STEAMINRUST_STEAMCLIENT32" };
     if let Some(p) = std::env::var_os(var).map(PathBuf::from) {
-        return (pe_is_64bit(&p) == Some(is64)).then_some(p);
+        return Some(p).filter(fits);
     }
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let mut candidates: Vec<PathBuf> = if is64 {
-        vec![dir.join("steamclient64.dll"), dir.join("steamclient.dll")]
-    } else {
-        vec![dir.join("steamclient32.dll"), dir.join("steamclient.dll")]
-    };
+    let mut candidates: Vec<PathBuf> = plat::steamclient_files(is64).iter().map(|f| dir.join(f)).collect();
     if !is64 {
         if let (Some(profile), Some(target)) = (dir.file_name(), dir.parent()) {
             candidates.push(target.join("i686-pc-windows-gnu").join(profile).join("steamclient.dll"));
         }
     }
-    candidates.into_iter().find(|p| pe_is_64bit(p) == Some(is64))
+    candidates.into_iter().find(fits)
 }
 
 /// `PATH` with `dir` first, keeping the existing entries.
-#[cfg(windows)]
 fn path_with_dll_dir(dir: &Path, old: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
     let mut dirs = vec![dir.to_path_buf()];
     if let Some(old) = old {
@@ -468,8 +434,7 @@ pub fn spawn_with_steamclient(app: &OwnedApp, install_dir: &Path, args: &LaunchA
     // Some games (Monster Hunter Wilds, #179) load `steamclient64.dll` by bare
     // name instead of reading the registry path. Put our DLL's folder first on
     // the game's PATH, as it can find Valve's under the official client.
-    #[cfg(windows)]
-    {
+    if plat::LIBRARIES_ON_PATH {
         let is64 = exe_is_64bit(app, install_dir).unwrap_or(true);
         if let Some(dir) = steamclient_dll(is64).and_then(|d| d.parent().map(Path::to_path_buf)) {
             if let Some(path) = path_with_dll_dir(&dir, std::env::var_os("PATH").as_deref()) {
@@ -577,12 +542,8 @@ pub fn spawn_compat(app: &OwnedApp, install_dir: &Path, args: &LaunchArgs, how: 
             cmd.arg(windows_path(&exe)).args(&game_args);
         }
     }
-    // Its own process group, so closing the game closes Wine's processes too.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    // Closing the game closes Wine's processes too.
+    plat::lead_group(&mut cmd);
     cmd.spawn().map_err(|e| format!("could not start {} through {}: {e}", app.name, runner.name))
 }
 
@@ -649,25 +610,13 @@ pub fn kill_tree(pid: u32) {
     if pid == 0 {
         return;
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000)
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
-        let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
-    }
+    plat::kill_tree(pid);
 }
 
 /// Close every process running from a game's folder (for games the
 /// official client started, whose process ids we don't know).
 pub fn kill_in_folder(dir: &Path) {
-    for pid in win::processes_in(dir) {
+    for pid in plat::processes_in(dir) {
         kill_tree(pid);
     }
 }
@@ -680,13 +629,16 @@ pub fn kill_in_folder(dir: &Path) {
 /// swap) and our process id in `ActiveProcess`, so the session has to last
 /// as long as anything from the game's folder runs, not as long as the
 /// process we spawned.
-#[cfg(windows)]
 pub fn wait_game(app_id: AppId, mut child: Child, dir: &Path) -> AppId {
+    if !plat::LAUNCHERS_LEAVE_GAMES {
+        let _ = child.wait();
+        return app_id;
+    }
     let mut seen = false;
     let mut last_seen = std::time::Instant::now();
     let mut exited = None;
     loop {
-        if !win::processes_in(dir).is_empty() {
+        if !plat::processes_in(dir).is_empty() {
             seen = true;
             last_seen = std::time::Instant::now();
         }
@@ -704,91 +656,17 @@ pub fn wait_game(app_id: AppId, mut child: Child, dir: &Path) -> AppId {
     app_id
 }
 
-#[cfg(not(windows))]
-pub fn wait_game(app_id: AppId, mut child: Child, _dir: &Path) -> AppId {
-    let _ = child.wait();
-    app_id
+// ------------------------------------------- lending our steamclient
+
+/// Undo everything now (before the official client launches a game).
+pub fn swap_restore_now() {
+    plat::withdraw_steamclient();
 }
 
-// ------------------------------------------------- the registry swap
-
-/// `HKCU\Software\Valve\Steam\ActiveProcess`: steam_api reads the steamclient
-/// path (`SteamClientDll64`) and Steam's process id (`pid`, must be alive)
-/// from here.
-const ACTIVE: &str = "Software\\Valve\\Steam\\ActiveProcess";
-
-#[derive(Debug, Clone, Default)]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-struct Saved {
-    pid: Option<u32>,
-    user: Option<u32>,
-    dll64: Option<String>,
-    /// `SteamClientDll`, the one 32-bit games load.
-    dll32: Option<String>,
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-struct Swap {
-    saved: Saved,
-    /// What we wrote, so we only put back values nobody changed since
-    /// (the official client rewrites them when it starts).
-    ours: Saved,
-    /// Launches whose game hasn't loaded the DLL yet.
-    pending: std::collections::HashSet<String>,
-    /// Launches still running.
-    running: std::collections::HashSet<String>,
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-static SWAP: Mutex<Option<Swap>> = Mutex::new(None);
-
-/// Point steam_api at our DLL (64-bit or 32-bit) for one launch.
-/// macOS: answer Steam's "where is Steam" service with our library instead
-/// (see ipctool.rs); the same begin / loaded / exited steps as the registry.
-#[cfg(target_os = "macos")]
-pub fn swap_begin(token: &str, dll: &Path, _is64: bool, _account_id: u32) -> Result<(), String> {
-    crate::ipctool::begin(token, dll)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn swap_begin(token: &str, dll: &Path, is64: bool, account_id: u32) -> Result<(), String> {
-    let mut swap = SWAP.lock().unwrap();
-    let state = swap.get_or_insert_with(|| Swap {
-        saved: Saved {
-            pid: win::reg_dword(ACTIVE, "pid"),
-            user: win::reg_dword(ACTIVE, "ActiveUser"),
-            dll64: win::reg_string(ACTIVE, "SteamClientDll64"),
-            dll32: win::reg_string(ACTIVE, "SteamClientDll"),
-        },
-        ours: Saved::default(),
-        pending: Default::default(),
-        running: Default::default(),
-    });
-    let dll = dll.to_string_lossy().into_owned();
-    let pid = std::process::id();
-    win::set_string(ACTIVE, if is64 { "SteamClientDll64" } else { "SteamClientDll" }, &dll)?;
-    win::set_dword(ACTIVE, "pid", pid)?;
-    win::set_dword(ACTIVE, "ActiveUser", account_id)?;
-    state.ours.pid = Some(pid);
-    state.ours.user = Some(account_id);
-    if is64 {
-        state.ours.dll64 = Some(dll);
-    } else {
-        state.ours.dll32 = Some(dll);
-    }
-    state.pending.insert(token.to_string());
-    state.running.insert(token.to_string());
-    Ok(())
-}
-
-/// The game loaded our DLL (or never will): put the DLL path back right
-/// away so nothing else picks it up. Steam's process id stays ours while
-/// our games run, unless the official client is running.
-pub fn swap_loaded(token: &str) {
-    #[cfg(target_os = "macos")]
-    crate::ipctool::loaded(token);
-    #[cfg(not(target_os = "macos"))]
-    swap_loaded_registry(token);
+/// One of our games closed.
+pub fn swap_exited(token: &str) {
+    HELLOS.lock().unwrap().retain(|h| h.token != token);
+    plat::steamclient_done(token);
 }
 
 /// The first process of a launch to load our DLL may only be a launcher:
@@ -823,7 +701,7 @@ pub fn swap_hello(token: &str, pid: u32) {
 /// launch connected since (its own settle comes later).
 pub fn swap_settle(token: &str) {
     if settle_due(&mut HELLOS.lock().unwrap(), token, Instant::now()) {
-        swap_loaded(token);
+        plat::steamclient_loaded(token);
     }
 }
 
@@ -851,126 +729,11 @@ fn settle_due(hellos: &mut Vec<Hello>, token: &str, now: Instant) -> bool {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn swap_loaded_registry(token: &str) {
-    let mut swap = SWAP.lock().unwrap();
-    let Some(s) = swap.as_mut() else { return };
-    if !s.pending.remove(token) || !s.pending.is_empty() {
-        return;
-    }
-    restore_dll(s);
-}
-
-/// One of our games closed.
-pub fn swap_exited(token: &str) {
-    HELLOS.lock().unwrap().retain(|h| h.token != token);
-    #[cfg(target_os = "macos")]
-    crate::ipctool::exited(token);
-    #[cfg(not(target_os = "macos"))]
-    swap_exited_registry(token);
-}
-
-#[cfg(not(target_os = "macos"))]
-fn swap_exited_registry(token: &str) {
-    let mut swap = SWAP.lock().unwrap();
-    let Some(s) = swap.as_mut() else { return };
-    s.pending.remove(token);
-    s.running.remove(token);
-    if s.pending.is_empty() {
-        restore_dll(s);
-    }
-    if s.running.is_empty() {
-        restore_all(s);
-        *swap = None;
-    }
-}
-
-/// Undo everything now (before the official client launches a game).
-pub fn swap_restore_now() {
-    #[cfg(target_os = "macos")]
-    crate::ipctool::stop();
-    #[cfg(not(target_os = "macos"))]
-    swap_restore_now_registry();
-}
-
-#[cfg(not(target_os = "macos"))]
-fn swap_restore_now_registry() {
-    let mut swap = SWAP.lock().unwrap();
-    if let Some(s) = swap.as_mut() {
-        restore_all(s);
-    }
-    *swap = None;
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn restore_dll(s: &Swap) {
-    if s.ours.dll64.is_some() && win::reg_string(ACTIVE, "SteamClientDll64") == s.ours.dll64 {
-        put_back_string("SteamClientDll64", &s.saved.dll64);
-    }
-    if s.ours.dll32.is_some() && win::reg_string(ACTIVE, "SteamClientDll") == s.ours.dll32 {
-        put_back_string("SteamClientDll", &s.saved.dll32);
-    }
-    if win::reg_dword(ACTIVE, "ActiveUser") == s.ours.user {
-        put_back_dword("ActiveUser", s.saved.user);
-    }
-    // The official client is running: its process id goes back too.
-    if s.saved.pid.is_some_and(win::is_steam_process) && win::reg_dword(ACTIVE, "pid") == s.ours.pid {
-        put_back_dword("pid", s.saved.pid);
-    }
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn restore_all(s: &Swap) {
-    restore_dll(s);
-    if win::reg_dword(ACTIVE, "pid") == s.ours.pid {
-        put_back_dword("pid", s.saved.pid);
-    }
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn put_back_string(name: &str, v: &Option<String>) {
-    let _ = match v {
-        Some(v) => win::set_string(ACTIVE, name, v),
-        None => win::delete_value(ACTIVE, name),
-    };
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn put_back_dword(name: &str, v: Option<u32>) {
-    let _ = match v {
-        Some(v) => win::set_dword(ACTIVE, name, v),
-        None => win::delete_value(ACTIVE, name),
-    };
-}
-
-/// After a crash, the registry may still point at our DLL: put Valve's
-/// back (only values whose process is gone).
-pub fn repair_registry() {
+/// After a crash: undo what an earlier run left behind.
+pub fn repair() {
     // Sign-in settings left from an earlier official-Steam launch.
     restore_login_later();
-    if SWAP.lock().unwrap().is_some() {
-        return;
-    }
-    let Some(root) = win::reg_string("Software\\Valve\\Steam", "SteamPath") else { return };
-    let root = PathBuf::from(root.replace('/', "\\"));
-    let pid = win::reg_dword(ACTIVE, "pid").unwrap_or(0);
-    if win::is_alive(pid) {
-        return;
-    }
-    let mut fixed = false;
-    for (value, file) in [("SteamClientDll64", "steamclient64.dll"), ("SteamClientDll", "steamclient.dll")] {
-        let Some(dll) = win::reg_string(ACTIVE, value) else { continue };
-        let in_steam = dll.to_lowercase().starts_with(&root.to_string_lossy().to_lowercase());
-        if !in_steam {
-            let _ = win::set_string(ACTIVE, value, &root.join(file).to_string_lossy());
-            fixed = true;
-        }
-    }
-    if fixed {
-        tracing::info!("putting Valve's steamclient back in the registry");
-        let _ = win::set_dword(ACTIVE, "pid", 0);
-        let _ = win::set_dword(ACTIVE, "ActiveUser", 0);
-    }
+    plat::repair_steamclient();
 }
 
 /// Is the game's executable 64-bit? (`None`: no executable / not a program.)
@@ -978,45 +741,29 @@ pub fn exe_is_64bit(app: &OwnedApp, install_dir: &Path) -> Option<bool> {
     exe_bitness(&executable(app, install_dir)?)
 }
 
-pub fn reg_string(sub: &str, value: &str) -> Option<String> {
-    win::reg_string(sub, value)
-}
-
 // -------------------------------------------- the official Steam client
 
-/// Where the official client is, from its own registry entry.
-#[cfg(windows)]
+/// Where the official client is: what it says itself, or else the usual places.
 pub fn steam_exe() -> Option<PathBuf> {
-    let p = win::reg_string("Software\\Valve\\Steam", "SteamExe")?;
-    let p = PathBuf::from(p.replace('/', "\\"));
-    p.is_file().then_some(p)
-}
-
-/// The official client's program inside Steam.app (macOS).
-#[cfg(target_os = "macos")]
-pub fn steam_exe() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    [Some(PathBuf::from("/Applications/Steam.app")), home.map(|h| h.join("Applications/Steam.app"))]
-        .into_iter()
-        .flatten()
-        .find_map(|app| bundle_program(&app))
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn steam_exe() -> Option<PathBuf> {
-    ["/usr/bin/steam", "/usr/games/steam"].into_iter().map(PathBuf::from).find(|p| p.is_file())
+    let own = plat::registry_string(STEAM, "SteamExe").map(|p| PathBuf::from(p.replace('/', "\\")));
+    own.into_iter().chain(plat::steam_programs()).map(|p| program(&p)).find(|p| p.is_file())
 }
 
 fn steam_running() -> bool {
-    win::reg_dword(ACTIVE, "pid").is_some_and(win::is_steam_process)
+    steam_registry::number(ACTIVE, "pid").and_then(plat::process).is_some_and(|p| is_steam(&p))
+}
+
+fn is_steam(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    ["steam.exe", "steam_osx", "steam"].iter().any(|s| name.eq_ignore_ascii_case(s))
 }
 
 fn signed_in() -> bool {
-    steam_running() && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) != 0
+    steam_running() && steam_registry::number(ACTIVE, "ActiveUser").unwrap_or(0) != 0
 }
 
 fn app_running(app_id: AppId) -> bool {
-    win::reg_dword(&format!("Software\\Valve\\Steam\\Apps\\{app_id}"), "Running").unwrap_or(0) == 1
+    steam_registry::number(&format!("Software\\Valve\\Steam\\Apps\\{app_id}"), "Running").unwrap_or(0) == 1
 }
 
 fn wait_until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
@@ -1057,7 +804,7 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
     if ours {
         start_steam(&exe, steam_id, offline)?;
     }
-    if !wait_until(Duration::from_secs(20), signed_in) && win::reg_dword(ACTIVE, "ActiveUser").unwrap_or(0) == 0 {
+    if !wait_until(Duration::from_secs(20), signed_in) && steam_registry::number(ACTIVE, "ActiveUser").unwrap_or(0) == 0 {
         // Waiting at the account picker or the sign-in window: nobody is
         // signed in, so restarting it signed in to this account loses nothing.
         if remembered_account(steam_id).is_some() {
@@ -1079,7 +826,8 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
         return Err("Steam didn't start the game. Check the Steam window for a message.".into());
     }
     started();
-    if ours && cfg!(windows) {
+    // Only tried on Windows.
+    if ours && plat::HAS_REGISTRY {
         close_steam_when_idle(exe);
     }
     while app_running(app_id) {
@@ -1156,7 +904,7 @@ impl Idle {
 /// In the background: close the Steam running now once no game has run for a
 /// while. `-shutdown` lets it finish its cloud sync first, like its own Exit.
 fn close_steam_when_idle(exe: PathBuf) {
-    let steam = || win::reg_dword(ACTIVE, "pid").filter(|_| steam_running());
+    let steam = || steam_registry::number(ACTIVE, "pid").filter(|_| steam_running());
     let Some(pid) = steam() else { return };
     if std::mem::replace(&mut OUR_STEAM.lock().unwrap().watched, true) {
         return;
@@ -1165,7 +913,7 @@ fn close_steam_when_idle(exe: PathBuf) {
         let mut idle = Idle::default();
         // Closed or restarted by the player: it's theirs now.
         while steam() == Some(pid) {
-            let playing = win::reg_dword("Software\\Valve\\Steam", "RunningAppID").unwrap_or(0) != 0;
+            let playing = steam_registry::number(STEAM, "RunningAppID").unwrap_or(0) != 0;
             let mut s = OUR_STEAM.lock().unwrap();
             if idle.over(playing || s.launches > 0, Instant::now()) {
                 if CLOSE_STEAM.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1204,10 +952,8 @@ fn quiet(cmd: &mut Command) -> &mut Command {
 }
 
 fn steam_config(file: &str) -> Option<PathBuf> {
-    #[cfg(windows)]
-    let root = PathBuf::from(win::reg_string("Software\\Valve\\Steam", "SteamPath")?.replace('/', "\\"));
-    #[cfg(not(windows))]
-    let root = local::find_steam_root()?;
+    let own = plat::registry_string(STEAM, "SteamPath").map(|p| PathBuf::from(p.replace('/', "\\")));
+    let root = own.or_else(local::find_steam_root)?;
     Some(root.join("config").join(file))
 }
 
@@ -1240,14 +986,14 @@ fn auto_login(steam_id: u64, offline: bool) -> Option<String> {
     if offline {
         tracing::info!("asking Steam to start in its offline mode");
     }
-    let before_user = win::reg_string("Software\\Valve\\Steam", "AutoLoginUser");
+    let before_user = steam_registry::string(STEAM, "AutoLoginUser");
     if before_user.as_deref() != Some(account.as_str()) {
         changes.auto_login_user = Some((before_user, account.clone()));
     }
     // Remember first, change second: a crash in between can only leave
     // nothing to undo.
     save_pending(&merge_changes(load_pending(), changes));
-    win::set_string("Software\\Valve\\Steam", "AutoLoginUser", &account).ok()?;
+    plat::set_registry_string(STEAM, "AutoLoginUser", &account).ok()?;
     if new_users != users {
         let _ = std::fs::write(&users_path, new_users);
     }
@@ -1432,10 +1178,10 @@ fn restore_login_user() {
     let _l = PENDING_LOCK.lock().unwrap();
     let Some(mut c) = load_pending() else { return };
     if let Some((before, ours)) = c.auto_login_user.take() {
-        if win::reg_string("Software\\Valve\\Steam", "AutoLoginUser").as_deref() == Some(ours.as_str()) {
+        if steam_registry::string(STEAM, "AutoLoginUser").as_deref() == Some(ours.as_str()) {
             let _ = match before {
-                Some(v) => win::set_string("Software\\Valve\\Steam", "AutoLoginUser", &v),
-                None => win::delete_value("Software\\Valve\\Steam", "AutoLoginUser"),
+                Some(v) => plat::set_registry_string(STEAM, "AutoLoginUser", &v),
+                None => plat::delete_registry_value(STEAM, "AutoLoginUser"),
             };
         }
         save_pending(&c);
@@ -1450,10 +1196,10 @@ fn restore_login_files() -> bool {
         return false;
     }
     if let Some((before, ours)) = &c.auto_login_user {
-        if win::reg_string("Software\\Valve\\Steam", "AutoLoginUser").as_deref() == Some(ours.as_str()) {
+        if steam_registry::string(STEAM, "AutoLoginUser").as_deref() == Some(ours.as_str()) {
             let _ = match before {
-                Some(v) => win::set_string("Software\\Valve\\Steam", "AutoLoginUser", v),
-                None => win::delete_value("Software\\Valve\\Steam", "AutoLoginUser"),
+                Some(v) => plat::set_registry_string(STEAM, "AutoLoginUser", v),
+                None => plat::delete_registry_value(STEAM, "AutoLoginUser"),
             };
         }
     }
@@ -1489,222 +1235,6 @@ pub fn restore_login_later() {
         }
         WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
     });
-}
-
-// ------------------------------------------------------------ Win32
-
-#[cfg(windows)]
-mod win {
-    use std::ffi::c_void;
-    use std::path::{Path, PathBuf};
-
-    const HKCU: isize = 0x8000_0001u32 as i32 as isize;
-    const RRF_RT_REG_SZ: u32 = 0x2;
-    const RRF_RT_REG_DWORD: u32 = 0x10;
-    const REG_SZ: u32 = 1;
-    const REG_DWORD: u32 = 4;
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    const STILL_ACTIVE: u32 = 259;
-    const TH32CS_SNAPPROCESS: u32 = 0x2;
-
-    #[repr(C)]
-    struct ProcessEntry {
-        size: u32,
-        usage: u32,
-        pid: u32,
-        heap: usize,
-        module: u32,
-        threads: u32,
-        parent: u32,
-        priority: i32,
-        flags: u32,
-        exe: [u16; 260],
-    }
-
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        fn RegGetValueW(key: isize, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;
-        fn RegSetKeyValueW(key: isize, sub: *const u16, value: *const u16, kind: u32, data: *const c_void, len: u32) -> i32;
-        fn RegDeleteKeyValueW(key: isize, sub: *const u16, value: *const u16) -> i32;
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
-        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
-        fn QueryFullProcessImageNameW(process: *mut c_void, flags: u32, name: *mut u16, len: *mut u32) -> i32;
-        fn CloseHandle(h: *mut c_void) -> i32;
-        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> *mut c_void;
-        fn Process32FirstW(snap: *mut c_void, entry: *mut ProcessEntry) -> i32;
-        fn Process32NextW(snap: *mut c_void, entry: *mut ProcessEntry) -> i32;
-    }
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    pub fn reg_string(sub: &str, value: &str) -> Option<String> {
-        let (sub, value) = (wide(sub), wide(value));
-        let mut buf = vec![0u16; 2048];
-        let mut len = (buf.len() * 2) as u32;
-        let r = unsafe { RegGetValueW(HKCU, sub.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) };
-        (r == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1).min(buf.len())]))
-    }
-
-    pub fn reg_dword(sub: &str, value: &str) -> Option<u32> {
-        let (sub, value) = (wide(sub), wide(value));
-        let mut v = 0u32;
-        let mut len = 4u32;
-        let r = unsafe { RegGetValueW(HKCU, sub.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut v as *mut u32).cast(), &mut len) };
-        (r == 0).then_some(v)
-    }
-
-    pub fn set_string(sub: &str, value: &str, data: &str) -> Result<(), String> {
-        let (s, v, d) = (wide(sub), wide(value), wide(data));
-        let r = unsafe { RegSetKeyValueW(HKCU, s.as_ptr(), v.as_ptr(), REG_SZ, d.as_ptr().cast(), (d.len() * 2) as u32) };
-        if r == 0 { Ok(()) } else { Err(format!("registry {sub}\\{value}: error {r}")) }
-    }
-
-    pub fn set_dword(sub: &str, value: &str, data: u32) -> Result<(), String> {
-        let (s, v) = (wide(sub), wide(value));
-        let r = unsafe { RegSetKeyValueW(HKCU, s.as_ptr(), v.as_ptr(), REG_DWORD, (&data as *const u32).cast(), 4) };
-        if r == 0 { Ok(()) } else { Err(format!("registry {sub}\\{value}: error {r}")) }
-    }
-
-    pub fn delete_value(sub: &str, value: &str) -> Result<(), String> {
-        let (s, v) = (wide(sub), wide(value));
-        unsafe { RegDeleteKeyValueW(HKCU, s.as_ptr(), v.as_ptr()) };
-        Ok(())
-    }
-
-    fn image(pid: u32) -> Option<(bool, String)> {
-        if pid == 0 {
-            return None;
-        }
-        unsafe {
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return None;
-            }
-            let mut code = 0u32;
-            let alive = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE;
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let name = if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 { String::from_utf16_lossy(&buf[..len as usize]) } else { String::new() };
-            CloseHandle(h);
-            Some((alive, name))
-        }
-    }
-
-    pub fn is_alive(pid: u32) -> bool {
-        image(pid).is_some_and(|(alive, _)| alive)
-    }
-
-    pub fn is_steam_process(pid: u32) -> bool {
-        image(pid).is_some_and(|(alive, name)| alive && name.to_lowercase().ends_with("\\steam.exe"))
-    }
-
-    pub fn processes_in(dir: &Path) -> Vec<u32> {
-        let want = dir.to_string_lossy().to_lowercase();
-        let mut out = Vec::new();
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap.is_null() || snap as isize == -1 {
-                return out;
-            }
-            let mut e: ProcessEntry = std::mem::zeroed();
-            e.size = std::mem::size_of::<ProcessEntry>() as u32;
-            let mut ok = Process32FirstW(snap, &mut e) != 0;
-            while ok {
-                if let Some((true, name)) = image(e.pid) {
-                    if PathBuf::from(&name).starts_with(dir) || name.to_lowercase().starts_with(&want) {
-                        out.push(e.pid);
-                    }
-                }
-                ok = Process32NextW(snap, &mut e) != 0;
-            }
-            CloseHandle(snap);
-        }
-        out
-    }
-}
-
-/// macOS and Linux: the official client keeps its "registry" in
-/// `registry.vdf` (`Registry/HKCU/Software/Valve/Steam/…`), and processes
-/// are looked up with `ps`.
-#[cfg(not(windows))]
-mod win {
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-
-    fn registry_file() -> Option<PathBuf> {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        let candidates = [local::find_steam_root().map(|r| r.join("registry.vdf")), Some(home.join(".steam").join("registry.vdf"))];
-        candidates.into_iter().flatten().find(|p| p.is_file())
-    }
-
-    /// The value at `HKCU\<sub>\<value>` in registry.vdf.
-    pub fn reg_string(sub: &str, value: &str) -> Option<String> {
-        let text = std::fs::read_to_string(registry_file()?).ok()?;
-        lookup(&vdf::parse(&text).ok()?, sub, value)
-    }
-
-    pub(super) fn lookup(doc: &vdf::Obj, sub: &str, value: &str) -> Option<String> {
-        let mut keys = vec!["Registry", "HKCU"];
-        keys.extend(sub.split('\\').filter(|k| !k.is_empty()));
-        doc.path(&keys)?.str(value).map(String::from)
-    }
-
-    pub fn reg_dword(sub: &str, value: &str) -> Option<u32> {
-        reg_string(sub, value)?.trim().parse().ok()
-    }
-
-    // Steam rewrites registry.vdf while it runs: never write to it.
-    pub fn set_string(_: &str, _: &str, _: &str) -> Result<(), String> {
-        Err("no registry on this system".into())
-    }
-    pub fn set_dword(_: &str, _: &str, _: u32) -> Result<(), String> {
-        Err("no registry on this system".into())
-    }
-    pub fn delete_value(_: &str, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// The program a process runs (full path), if it's alive.
-    fn image(pid: u32) -> Option<String> {
-        if pid == 0 {
-            return None;
-        }
-        let out = Command::new("ps").args(["-p", &pid.to_string(), "-o", "comm="]).output().ok()?;
-        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (out.status.success() && !name.is_empty()).then_some(name)
-    }
-
-    pub fn is_alive(pid: u32) -> bool {
-        image(pid).is_some()
-    }
-
-    pub fn is_steam_process(pid: u32) -> bool {
-        image(pid).is_some_and(|n| {
-            let n = n.to_lowercase();
-            n.ends_with("/steam_osx") || n.ends_with("/steam") || n == "steam"
-        })
-    }
-
-    /// Processes whose program lies inside `dir`.
-    pub fn processes_in(dir: &Path) -> Vec<u32> {
-        let Ok(out) = Command::new("ps").args(["-axo", "pid=,comm="]).output() else { return Vec::new() };
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|l| {
-                let (pid, exe) = l.trim().split_once(char::is_whitespace)?;
-                let pid: u32 = pid.parse().ok()?;
-                // Linux shows short names: ask /proc for the full path.
-                let exe = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_else(|_| PathBuf::from(exe.trim()));
-                (exe.starts_with(dir) && pid != std::process::id()).then_some(pid)
-            })
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -1794,15 +1324,6 @@ mod tests {
         mark_hello(&mut hellos, "b", 4, t0);
         assert!(!settle_due(&mut hellos, "b", t0 + LOADED_GRACE - s(1)));
         assert!(settle_due(&mut hellos, "b", t0 + LOADED_GRACE));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn reads_steams_registry_file() {
-        let doc = vdf::parse("\"Registry\" { \"HKCU\" { \"Software\" { \"Valve\" { \"Steam\" { \"ActiveProcess\" { \"pid\" \"42\" } \"Apps\" { \"477160\" { \"Running\" \"1\" } } } } } } }").unwrap();
-        assert_eq!(win::lookup(&doc, "Software\\Valve\\Steam\\ActiveProcess", "pid").as_deref(), Some("42"));
-        assert_eq!(win::lookup(&doc, "Software\\Valve\\Steam\\Apps\\477160", "Running").as_deref(), Some("1"));
-        assert_eq!(win::lookup(&doc, "Software\\Valve\\Steam", "SteamExe"), None);
     }
 
     #[test]
@@ -2035,13 +1556,12 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[test]
     fn dll_folder_goes_first_on_path() {
-        let old = std::env::join_paths([r"C:\Windows", r"C:\Windows\System32"]).unwrap();
-        let path = super::path_with_dll_dir(Path::new(r"D:\Games\SteamInRust"), Some(&old)).unwrap();
+        let old = std::env::join_paths(["system", "system32"]).unwrap();
+        let path = super::path_with_dll_dir(Path::new("steaminrust"), Some(&old)).unwrap();
         let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-        assert_eq!(dirs, [PathBuf::from(r"D:\Games\SteamInRust"), PathBuf::from(r"C:\Windows"), PathBuf::from(r"C:\Windows\System32")]);
+        assert_eq!(dirs, ["steaminrust", "system", "system32"].map(PathBuf::from));
     }
 
     #[test]

@@ -1463,7 +1463,7 @@ pub fn manifest_info(app_id: AppId, install_dir: &std::path::Path) -> (Option<St
 
 /// Steam's own UI language setting, if the official client is installed.
 pub fn steam_ui_language() -> Option<String> {
-    crate::launch::reg_string("Software\\Valve\\Steam", "Language").filter(|l| !l.is_empty())
+    crate::steam_registry::string(crate::steam_registry::STEAM, "Language").filter(|l| !l.is_empty())
 }
 
 #[cfg(test)]

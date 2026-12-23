@@ -760,6 +760,7 @@ dependencies = [
  "local",
  "model",
  "net",
+ "plat",
  "prost",
  "proto",
  "rand 0.8.8",

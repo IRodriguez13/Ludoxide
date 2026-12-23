@@ -504,7 +504,7 @@ async fn online(
     sink: &Sink,
     account: &store::SavedAccount,
 ) -> Result<String, Error> {
-    launch::repair_registry();
+    launch::repair();
     let (ipc_server, mut ipc_rx) = crate::ipc::Server::start();
     // Put Valve's steamclient back in the registry however this session ends.
     struct RestoreRegistry;
@@ -3359,7 +3359,7 @@ impl Online {
                 let is64 = launch::exe_is_64bit(app, dir).unwrap_or(true);
                 let dll = launch::steamclient_dll(is64);
                 let account_id = model::account_id(self.me);
-                let swapped = dll.as_deref().ok_or_else(|| "steamclient DLL missing".to_string()).and_then(|d| launch::swap_begin(&token, d, is64, account_id));
+                let swapped = dll.as_deref().ok_or_else(|| "steamclient DLL missing".to_string()).and_then(|d| plat::offer_steamclient(&plat::SteamclientOffer { token: &token, library: d, is64, account_id, scratch: &store::config_dir() }));
                 let started = swapped.and_then(|_| launch::spawn_with_steamclient(app, dir, args, &self.ipc.env_value(&token), &self.account));
                 match started {
                     Ok(child) => {
@@ -3372,7 +3372,7 @@ impl Online {
                         // A game that never loads the DLL mustn't keep it in the registry.
                         tokio::spawn(async move {
                             tokio::time::sleep(Duration::from_secs(300)).await;
-                            launch::swap_loaded(&token);
+                            plat::steamclient_loaded(&token);
                         });
                         self.track(app_id, dir, child, sink, exit_tx)?;
                     }
@@ -3724,7 +3724,7 @@ impl Online {
                 let root = self
                     .steam_root
                     .clone()
-                    .or_else(|| launch::reg_string("Software\\Valve\\Steam", "SteamPath").map(|p| std::path::PathBuf::from(p.replace('/', "\\"))))
+                    .or_else(|| crate::steam_registry::string(crate::steam_registry::STEAM, "SteamPath").map(|p| std::path::PathBuf::from(p.replace('/', "\\"))))
                     .unwrap_or_default();
                 let dir = self.launched_dirs.get(&app_id).cloned().unwrap_or_default();
                 tokio::spawn(async move {

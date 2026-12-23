@@ -2,7 +2,7 @@
 //!
 //! On Windows a game's `steam_api` reads the steamclient path from the
 //! registry, and SteamInRust points it at its own DLL for one launch (see
-//! `launch::swap_begin`). On macOS `libsteam_api.dylib` asks the Mach
+//! `win/steamclient.rs`). On macOS `libsteam_api.dylib` asks the Mach
 //! service `com.valvesoftware.steam.ipctool` (Steam's `ipcserver`) for "the
 //! running Steam": a process id it checks is alive and a file path, then
 //! loads `steamclient.dylib` from that file's folder.
@@ -82,11 +82,11 @@ static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 
 /// The folder libsteam_api loads `steamclient.dylib` from: ours, named the
 /// way it wants (a link to wherever the library is).
-fn client_dir(dylib: &Path) -> Result<PathBuf, String> {
+fn client_dir(dylib: &Path, scratch: &Path) -> Result<PathBuf, String> {
     if dylib.file_name().is_some_and(|n| n == "steamclient.dylib") {
         return dylib.parent().map(Path::to_path_buf).ok_or_else(|| "bad steamclient path".to_string());
     }
-    let dir = crate::store::config_dir().join("steamclient");
+    let dir = scratch.join("steamclient");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let link = dir.join("steamclient.dylib");
     let _ = std::fs::remove_file(&link);
@@ -106,7 +106,7 @@ fn taken() -> bool {
 }
 
 /// Answer for one launch (until [`loaded`] or [`exited`] for `token`).
-pub fn begin(token: &str, dylib: &Path) -> Result<(), String> {
+pub fn begin(token: &str, dylib: &Path, scratch: &Path) -> Result<(), String> {
     let mut server = SERVER.lock().unwrap();
     if let Some(s) = server.as_mut() {
         s.pending.insert(token.to_string());
@@ -115,7 +115,7 @@ pub fn begin(token: &str, dylib: &Path) -> Result<(), String> {
     if taken() {
         return Err("the official Steam client is running; the game will use it".into());
     }
-    let path = client_dir(dylib)?.join("steam");
+    let path = client_dir(dylib, scratch)?.join("steam");
     let port = unsafe {
         let mut port = 0;
         if mach_port_allocate(mach_task_self_, MACH_PORT_RIGHT_RECEIVE, &mut port) != 0 {
@@ -253,7 +253,7 @@ mod tests {
         if taken() {
             return; // Steam's own ipcserver is running on this machine.
         }
-        begin("t", &dylib).unwrap();
+        begin("t", &dylib, &dir).unwrap();
         unsafe {
             let name = CString::new(SERVICE).unwrap();
             let mut server = 0;

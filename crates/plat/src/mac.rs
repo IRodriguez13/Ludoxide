@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 use std::ffi::{CStr, c_char, c_void};
 use std::process::Command;
 
+#[path = "mac/ipctool.rs"]
+mod ipctool;
+pub use crate::unix::*;
+
 /// Our bundle id (see xtask's Info.plist).
 const BUNDLE_ID: &str = "io.github.madonchik123.steaminrust";
 /// The official client's, to give links back to.
@@ -12,6 +16,43 @@ const STEAM_ID: &str = "com.valvesoftware.steam";
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+
+pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
+    &["steamclient.dylib", "libsteamclient.dylib"]
+}
+
+pub fn missing_steamclient(_is64: bool) -> &'static str {
+    "libsteamclient.dylib not found next to SteamInRust"
+}
+
+pub fn offer_steamclient(o: &crate::SteamclientOffer) -> Result<(), String> {
+    ipctool::begin(o.token, o.library, o.scratch)
+}
+
+pub fn steamclient_loaded(token: &str) {
+    ipctool::loaded(token);
+}
+
+pub fn steamclient_done(token: &str) {
+    ipctool::exited(token);
+}
+
+pub fn withdraw_steamclient() {
+    ipctool::stop();
+}
+
+/// The offer ends with our process.
+pub fn repair_steamclient() {}
+
+pub fn steam_programs() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    [Some(PathBuf::from("/Applications/Steam.app")), home.map(|h| h.join("Applications/Steam.app"))].into_iter().flatten().collect()
+}
+
+pub fn plist_value(path: &Path, key: &str) -> Option<String> {
+    let out = Command::new("plutil").args(["-extract", key, "raw", "-o", "-"]).arg(path).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
 
 pub fn can_hide_windows() -> bool {
     true

@@ -35,6 +35,7 @@ fs4 = "1"
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 # Finding where a game is installed (Workshop downloads).
 local.workspace = true
+plat.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Install scripts: the registry (Steam's HasRunKey values) and an elevated

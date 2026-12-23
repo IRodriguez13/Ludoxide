@@ -4,11 +4,39 @@ use std::path::{Path, PathBuf};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
+#[path = "win/steamclient.rs"]
+mod steamclient;
+#[path = "win/system.rs"]
+mod system;
+pub use steamclient::*;
+pub use system::*;
+
 const NO_CONSOLE: u32 = 0x0800_0000;
 
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+pub const HAS_REGISTRY: bool = true;
+pub const LIBRARIES_ON_PATH: bool = true;
+pub const LAUNCHERS_LEAVE_GAMES: bool = true;
+pub const GAMES_MAY_BE_32_BIT: bool = true;
+
+pub fn steamclient_files(is64: bool) -> &'static [&'static str] {
+    if is64 { &["steamclient64.dll", "steamclient.dll"] } else { &["steamclient32.dll", "steamclient.dll"] }
+}
+
+pub fn missing_steamclient(is64: bool) -> &'static str {
+    if is64 { "steamclient.dll not found next to SteamInRust" } else { "steamclient32.dll (for 32-bit games) not found next to SteamInRust" }
+}
+
+/// Its registry entry says.
+pub fn steam_programs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+pub fn plist_value(_: &Path, _: &str) -> Option<String> {
+    None
+}
 
 pub fn can_hide_windows() -> bool {
     true

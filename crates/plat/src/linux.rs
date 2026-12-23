@@ -5,11 +5,41 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+pub use crate::unix::*;
+
 /// Taller than the resize edge (5 px) that covers its top.
 pub const DRAG_STRIP: f32 = 14.0;
 /// Desktops draw it from the items sent over D-Bus.
 pub const TRAY_MENU_IS_OURS: bool = false;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
+
+const NO_STEAMCLIENT: &str = "Steam features aren't available in Linux games yet";
+
+pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
+    &[]
+}
+
+pub fn missing_steamclient(_is64: bool) -> &'static str {
+    NO_STEAMCLIENT
+}
+
+pub fn offer_steamclient(_: &crate::SteamclientOffer) -> Result<(), String> {
+    Err(NO_STEAMCLIENT.into())
+}
+
+// Nothing is ever offered here, so there's nothing to take back.
+pub fn steamclient_loaded(_: &str) {}
+pub fn steamclient_done(_: &str) {}
+pub fn withdraw_steamclient() {}
+pub fn repair_steamclient() {}
+
+pub fn steam_programs() -> Vec<PathBuf> {
+    ["/usr/bin/steam", "/usr/games/steam"].map(PathBuf::from).into()
+}
+
+pub fn plist_value(_: &Path, _: &str) -> Option<String> {
+    None
+}
 
 /// Wayland has no way to, so winit ignores it there. Same test as winit's for
 /// which of the two it uses.
