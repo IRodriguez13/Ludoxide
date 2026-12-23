@@ -27,6 +27,24 @@ notice.
 | Gems, booster packs, badges, pending gifts | Undocumented | No |
 | Comments, reviews, discussions, groups, profile, wishlist order | Undocumented | See [parity.md](parity.md) |
 
+## Following a purchase
+
+Paying happens on Steam's page, so SteamInRust can't charge you, twice or at
+all. It opens the cart and then only listens (`model::checkout`):
+
+| What happens | What the cart says |
+|---|---|
+| The browser didn't open | Nothing was bought |
+| The page is open | Waiting for Steam to confirm |
+| Steam puts every package on the account | Steam confirmed your purchase |
+| Half an hour without that, or something that leaves no license (gifts, bundles) | It may or may not have gone through: look at your purchase history first |
+| You say you didn't buy it | Nothing, unless Steam's license arrives after all |
+
+It's saved at once, without prices or payment details, and picked up again
+after closing the app. Steam's page doesn't tell us about a declined or
+cancelled payment, so those end as "may or may not". The cases are tested in
+`model::checkout`; no real purchase has been made to try them.
+
 ## When Steam doesn't answer as expected
 
 Every change made through Steam's website is sent once:

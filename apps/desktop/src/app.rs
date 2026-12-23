@@ -288,6 +288,7 @@ pub struct SteamApp {
     applied_theme: Option<Theme>,
     /// The look as last written to disk, and a change waiting to settle.
     saved_look: Option<String>,
+    save_now: bool,
     look_pending: Option<(String, f64)>,
     /// `--new-look-prompt`: show the "try the new look" question (previews).
     pub force_new_look_prompt: bool,
@@ -466,6 +467,7 @@ impl SteamApp {
             ringing: Vec::new(),
             applied_theme: None,
             saved_look: None,
+            save_now: false,
             look_pending: None,
             force_new_look_prompt: std::env::args().any(|a| a == "--new-look-prompt"),
             layout_check: crate::layout_check::LayoutCheck::new(),
@@ -779,6 +781,7 @@ impl SteamApp {
                 Action::Navigate { page, .. } if page == "activate" => self.activate = Some(Default::default()),
                 Action::Navigate { page, arg } => self.navigate(page, arg),
                 Action::Toast(text) => self.toast(now, text, ""),
+                Action::Save => self.save_now = true,
                 Action::SetTheme(t) => {
                     // A built-in theme with the user's changes: remember the
                     // choice (the small radius follows the large one).
@@ -1620,6 +1623,12 @@ impl SteamApp {
     /// seconds and on a normal exit, and a theme switch was lost when the
     /// app was closed before that.
     fn save_look_now(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if std::mem::take(&mut self.save_now)
+            && let Some(storage) = frame.storage_mut()
+        {
+            eframe::App::save(self, storage);
+            storage.flush();
+        }
         let key = self.look_key();
         let now = ctx.input(|i| i.time);
         let Some(saved) = &self.saved_look else {

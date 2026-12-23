@@ -942,6 +942,7 @@ impl Store {
             ui.vertical(|ui| {
                 ui.set_width(left_w);
                 ui.spacing_mut().item_spacing.y = t.dense(8.0);
+                self.checkout_status(ui, t, ctx);
                 if lines.is_empty() {
                     w::empty(ui, t, icons::CART, t!("Your cart is empty"), t!("Add games from the store; it's the same cart as on Steam's website."));
                     return;
@@ -1015,7 +1016,7 @@ impl Store {
                     let tip = t!("Steam only takes payment on its website, so checkout opens in your browser.");
                     // Gifts are picked per copy above; Steam takes the payment on its own page.
                     if w::button(ui, t, None, t!("Checkout"), w::Kind::Primary, w::Size::Lg).on_hover_text(tip).clicked() {
-                        crate::links::open_http("https://store.steampowered.com/cart");
+                        self.start_checkout(ctx);
                     }
                 });
             });

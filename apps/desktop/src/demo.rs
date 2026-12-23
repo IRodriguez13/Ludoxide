@@ -105,7 +105,7 @@ pub fn events(local: &local::LocalState) -> Vec<Event> {
         Event::LoggedIn { steam_id: me, account: "demo".into() },
         Event::AccountInfo { persona_name: "You".into(), country: "US".into() },
         Event::Level(27),
-        Event::Licenses { count: apps.len() },
+        Event::Licenses { packages: Vec::new() },
         Event::Apps(apps),
         Event::Friends((0..friends.len()).map(|i| (BASE + 100 + i as u64, Relationship::Friend)).chain(friend_requests().iter().map(|(id, _, rel)| (*id, *rel))).collect()),
         Event::Personas(personas),

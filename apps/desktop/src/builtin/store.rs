@@ -36,6 +36,8 @@ mod points;
 mod redeem;
 #[path = "store_offers.rs"]
 mod offers;
+#[path = "store_checkout.rs"]
+mod checkout;
 #[path = "store_curators.rs"]
 mod curators;
 #[path = "store_suggest.rs"]
@@ -143,6 +145,10 @@ pub struct Store {
     cart_names: Option<(Vec<u32>, Shared<Vec<(u32, String, String, AppId)>>)>,
     /// Steam's "Added to your cart!" popup, for one game.
     cart_popup: Option<more::CartPopup>,
+    /// The last purchase sent to Steam's website, until it's settled.
+    checkout: Option<model::checkout::Checkout>,
+    /// The window was in front on the last frame of the cart page.
+    in_front: bool,
     gift: Option<more::Gift>,
     history: HashMap<AppId, Shared<store::itad::PriceHistory>>,
     itad_key: String,
@@ -188,6 +194,7 @@ struct Saved {
     never_ask: bool,
     itad_key: String,
     price_log: std::collections::BTreeMap<AppId, Vec<(u64, u64)>>,
+    checkout: Option<model::checkout::Checkout>,
 }
 
 impl Store {
@@ -217,6 +224,8 @@ impl Store {
             wish_items: None,
             cart_names: None,
             cart_popup: None,
+            checkout: None,
+            in_front: true,
             gift: None,
             history: HashMap::new(),
             nav_out: None,
@@ -572,6 +581,7 @@ impl Extension for Store {
 
     fn on_event(&mut self, event: &client::Event, ctx: &mut Ctx) {
         self.wallet_event(event);
+        self.checkout_event(event, ctx);
         if matches!(event, client::Event::LoggedIn { .. }) {
             ctx.send(client::Command::Economy(client::economy::Request::LoadCountry));
         }
@@ -780,7 +790,7 @@ impl Extension for Store {
     }
 
     fn save(&self) -> Option<String> {
-        serde_json::to_string(&Saved { hidden: self.hidden.iter().copied().collect(), never_ask: self.never_ask, itad_key: self.itad_key.clone(), price_log: self.price_log.clone() }).ok()
+        serde_json::to_string(&Saved { hidden: self.hidden.iter().copied().collect(), never_ask: self.never_ask, itad_key: self.itad_key.clone(), price_log: self.price_log.clone(), checkout: self.checkout.clone() }).ok()
     }
 
     fn load(&mut self, data: &str) {
@@ -789,6 +799,10 @@ impl Extension for Store {
             self.never_ask = saved.never_ask;
             self.itad_key = saved.itad_key;
             self.price_log = saved.price_log;
+            self.checkout = saved.checkout;
+            if let Some(c) = &mut self.checkout {
+                c.resumed();
+            }
         } else if let Ok(h) = serde_json::from_str(data) {
             // Older format: just the hidden descriptors.
             self.hidden = h;

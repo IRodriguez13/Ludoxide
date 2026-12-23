@@ -110,7 +110,8 @@ pub struct State {
     pub ignored: std::collections::HashSet<AppId>,
     pub wishlist: Option<Vec<(AppId, u64)>>,
     pub cart: Option<Vec<model::CartLine>>,
-    pub license_count: usize,
+    /// Every package on the account, once Steam has said.
+    pub packages: Option<Vec<u32>>,
     /// `None` until PICS has answered.
     pub apps: Option<BTreeMap<AppId, OwnedApp>>,
     pub friends: HashMap<SteamId, Relationship>,
@@ -396,7 +397,7 @@ impl State {
                     self.achievements.insert(*app, (*unlocked, *total));
                 }
             }
-            Event::Licenses { count } => self.license_count = *count,
+            Event::Licenses { packages } => self.packages = Some(packages.clone()),
             Event::Apps(apps) => {
                 for a in apps.iter() {
                     for path in &a.art {

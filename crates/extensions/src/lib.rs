@@ -117,6 +117,9 @@ pub enum Action {
     JoinGame { app_id: model::AppId, connect: String },
     /// Switch the interface language (`"en"`, `"ru"`).
     SetLanguage(String),
+    /// Write the settings and extensions' data to disk now, not at the next
+    /// regular save: what a crash mustn't lose.
+    Save,
 }
 
 /// Read-only info about an installed extension.

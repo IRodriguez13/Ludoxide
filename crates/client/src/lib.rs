@@ -575,8 +575,8 @@ pub enum Event {
     CloudSkipped { app_id: AppId },
     LoggedIn { steam_id: SteamId, account: String },
     AccountInfo { persona_name: String, country: String },
-    /// Number of licenses; owned apps follow in [`Event::Apps`].
-    Licenses { count: usize },
+    /// Every package on the account; owned apps follow in [`Event::Apps`].
+    Licenses { packages: Vec<u32> },
     Apps(Vec<OwnedApp>),
     /// Full friends list (replaces any earlier one).
     Friends(Vec<(SteamId, Relationship)>),

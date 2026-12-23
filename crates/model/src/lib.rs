@@ -2821,6 +2821,7 @@ mod steam_id_tests {
 
 /// Managing group chats (roles, invites, bans, notifications).
 pub mod chat_admin;
+pub mod checkout;
 pub mod economy;
 pub mod text;
 
