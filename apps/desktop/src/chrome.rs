@@ -370,6 +370,9 @@ pub fn resize_handles(ctx: &egui::Context) {
     ];
     for (i, (rect, dir, cursor)) in handles.into_iter().enumerate() {
         egui::Area::new(Id::unique(("resize-handle", i)))
+            // Kept in place by us: egui moving it a fraction of a point to fit
+            // would make it grow every frame, until it covered the page.
+            .constrain(false)
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
@@ -455,6 +458,27 @@ mod tests {
                 let up = Event::PointerButton { pos: pos2(x, 30.0), button: PointerButton::Primary, pressed: false, modifiers: Default::default() };
                 frame(&ctx, vec![up]);
             }
+        }
+    }
+
+    /// The handles stay on the edges at sizes that aren't whole points (any
+    /// interface scale), instead of growing over the page and taking its clicks.
+    #[test]
+    fn resize_handles_leave_the_page_alone() {
+        for size in [egui::vec2(1647.06, 1058.82), egui::vec2(1400.0, 900.0), egui::vec2(1217.39, 782.61)] {
+            let ctx = egui::Context::default();
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+            for _ in 0..600 {
+                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                ctx.run_ui(input, |ui| resize_handles(ui.ctx())).textures_delta.clear();
+            }
+            for (x, y) in [(0.5, 0.5), (0.6, 0.85), (0.9, 0.3), (0.1, 0.9)] {
+                let at = pos2(size.x * x, size.y * y);
+                let over = ctx.layer_id_at(at).filter(|l| l.order == egui::Order::Foreground);
+                assert_eq!(over, None, "{size:?} at {at:?}");
+            }
+            let edge = ctx.layer_id_at(pos2(size.x / 2.0, size.y - 2.0)).map(|l| l.order);
+            assert_eq!(edge, Some(egui::Order::Foreground), "{size:?}: the edge itself");
         }
     }
 }
