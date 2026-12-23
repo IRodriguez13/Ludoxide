@@ -12,13 +12,14 @@ Thanks for helping! A few things keep the project easy to work on.
   - Add `!` for breaking changes: `feat!: …`
 - PRs are **squash-merged**, so the title is what ends up in the history.
 - CI must pass: it builds on Windows and runs `cargo test --workspace`.
-- Every merge to `main` produces a test build (setup + portable zip) on the
+- Work happens on `dev`; `master` is what gets released.
+- Every merge to `master` produces a test build (setup + portable zip) on the
   workflow run's page, so you can try your change before it's released.
 
 ## Releases (maintainers)
 
 Merging PRs doesn't publish anything by itself. A bot keeps an open
-"chore(main): release X.Y.Z" PR with the version bump and changelog.
+"chore(master): release X.Y.Z" PR with the version bump and changelog.
 Merge it when you want to ship: the release is built and published, and
 installed copies of the app update themselves from it.
 

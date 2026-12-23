@@ -1,6 +1,6 @@
 # How releases happen:
-# 1. Contributors' PRs are merged into main (PR titles like "feat: …", "fix: …").
-# 2. release-please keeps one open "chore(main): release X.Y.Z" PR that bumps
+# 1. Contributors' PRs are merged into master (PR titles like "feat: …", "fix: …").
+# 2. release-please keeps one open "chore(master): release X.Y.Z" PR that bumps
 #    the version in Cargo.toml and writes CHANGELOG.md from those titles.
 # 3. Merging that release PR tags vX.Y.Z and creates the GitHub release; the
 #    job below then builds the setup, portable zip and SHA256SUMS.txt and
@@ -9,7 +9,7 @@ name: Release Please
 
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: write

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, dev]
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
@@ -79,11 +79,11 @@ jobs:
       - run: brew install mingw-w64
       - run: cargo xtask steamclient-win
 
-  # Every merge into main: a test build (setup + portable zip) attached to
+  # Every merge into master: a test build (setup + portable zip) attached to
   # the workflow run for trying changes before a release. Not an update:
   # installed copies only update from published releases.
   preview:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: test
     runs-on: windows-latest
     steps:
@@ -132,7 +132,7 @@ jobs:
 
   # The macOS disk image of the same merge.
   preview-macos:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [test-macos, preview]
     runs-on: macos-latest
     env:
