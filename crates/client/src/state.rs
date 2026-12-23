@@ -130,12 +130,6 @@ pub struct State {
     /// When each friend last sent a typing notice (unix seconds).
     pub typing: HashMap<SteamId, u64>,
     pub playing: Option<AppId>,
-    /// Idle farming: the games farmed without launching, seconds at the
-    /// last [`Event::Idle`], and the pause/duration settings.
-    pub idle: crate::IdleStatus,
-    /// When [`State::idle`] last changed, to count on from its seconds
-    /// while farming is running (not paused).
-    pub idle_at: Option<std::time::Instant>,
     /// The running game's lobby, if it's in one ("Invite to lobby").
     pub game_lobby: Option<u64>,
     /// The running game's join string, rich presence `connect` ("Invite to game").
@@ -465,10 +459,6 @@ impl State {
                 // Show it on our own status right away, like Steam.
                 let me = self.steam_id;
                 self.personas.entry(me).or_insert_with(|| Persona { steam_id: me, ..Default::default() }).game_app_id = Some(*app_id);
-            }
-            Event::Idle(status) => {
-                self.idle = status.clone();
-                self.idle_at = (!status.games.is_empty() && status.paused_for.is_none()).then(std::time::Instant::now);
             }
             Event::GameStopped { .. } => {
                 self.playing = None;

@@ -30,7 +30,6 @@ A native, unofficial Steam desktop client written in Rust with [egui](https://gi
 - **Single process, low footprint** — ~130 MB with its window open, vs ~1 GB for Steam in the tray.
 - **Full desktop client** — Store, Library, Downloads, Cloud saves, Friends & Chat, Groups, Inventory, Market, Community, Profiles, Screenshots, Broadcasts, and Support.
 - **Big Picture mode** — Controller-driven TV UI with right-stick & drag scrolling, power menu, and screensaver.
-- **Idle farming** — Accumulate playtime on multiple games without launching them, with stop-after timers and pause-on-launch.
 - **Anti-cheat safe** — Games using VAC, EAC, or BattlEye launch through the official Steam client.
 - **Extensible** — Custom themes ([docs/themes.md](docs/themes.md)) and sandboxed Rhai plugins ([docs/plugin-api.md](docs/plugin-api.md)).
 - **Built-in bug reports** — Error toasts, failed launches, and crashes capture scrubbed logs (`steamclient.log` included) for one-click GitHub issue drafts.

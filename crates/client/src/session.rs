@@ -1,6 +1,6 @@
 //! The engine loop: idle -> connect -> authenticate -> logon -> online -> idle.
 
-use crate::{Command, Error, Event, IdleStatus, Link, Sink, launch, offline, pics, store};
+use crate::{Command, Error, Event, Link, Sink, launch, offline, pics, store};
 use auth::{Device, Guard, PendingAuth};
 use model::{AppId, OwnedApp, Persona, PersonaState, Relationship, SteamId};
 use net::{Connection, Packet, emsg, eresult};
@@ -11,7 +11,6 @@ use tokio::sync::mpsc;
 
 mod chats;
 mod games;
-mod idle;
 mod link;
 mod pages;
 mod queue;
@@ -19,7 +18,6 @@ mod shop;
 mod ugc;
 
 use games::*;
-use idle::*;
 
 const PROTOCOL_VERSION: u32 = 65580;
 const OS_TYPE_WIN11: u32 = 20;
@@ -392,8 +390,6 @@ struct Online {
     friend_updates: std::collections::HashSet<AppId>,
     apps: HashMap<AppId, OwnedApp>,
     playing: Option<AppId>,
-    /// Idle farming: games reported as played without starting them.
-    idle: IdleFarm,
 
     /// Process ids of games we started.
     running: HashMap<AppId, u32>,
@@ -549,7 +545,6 @@ async fn online(
         friend_updates: Default::default(),
         apps: HashMap::new(),
         playing: None,
-        idle: Default::default(),
         running: HashMap::new(),
         cell_id: info.cell_id,
         download_cell: None,
@@ -695,7 +690,6 @@ async fn online(
 
     loop {
         let conn = st.conn.clone();
-        let idle_stop = st.idle.stop_at();
         tokio::select! {
             p = events.recv() => match p {
                 Some(p) => {
@@ -725,11 +719,6 @@ async fn online(
                 Some(Command::GoOffline) => {
                     st.want_online = false;
                     retry_at = None;
-                    // Farming needs Steam: it stops going into offline mode.
-                    if st.idle.active() {
-                        st.idle = IdleFarm::default();
-                        sink(Event::Idle(IdleStatus::default()));
-                    }
                     if st.link == Link::Online {
                         let _ = conn.send(emsg::CLIENT_LOG_OFF, &CMsgClientLogOff {});
                         let (tx, rx) = st.drop_connection(sink, true);
@@ -877,45 +866,6 @@ async fn online(
                         tokio::task::spawn_blocking(move || launch::kill_tree(pid));
                     }
                 }
-                Some(Command::IdleStart { app_ids, duration, pause_on_launch }) => {
-                    if st.link != Link::Online {
-                        sink(Event::Error("Farming needs a connection to Steam".into()));
-                    } else if app_ids.is_empty() {
-                        st.stop_idle(false, sink);
-                    } else {
-                        let mut farm = IdleFarm { duration, pause_on_launch, ..Default::default() };
-                        farm.start(app_ids);
-                        st.idle = farm;
-                        st.sync_idle_pause();
-                        let _ = st.send_played();
-                        sink(Event::Idle(st.idle.status()));
-                    }
-                }
-                Some(Command::IdleGames { app_ids }) => {
-                    if st.idle.active() {
-                        if app_ids.is_empty() {
-                            st.stop_idle(false, sink);
-                        } else {
-                            st.idle.set_games(app_ids);
-                            let _ = st.send_played();
-                            sink(Event::Idle(st.idle.status()));
-                        }
-                    }
-                }
-                Some(Command::IdleOptions { pause_on_launch, duration }) => {
-                    st.idle.pause_on_launch = pause_on_launch;
-                    st.idle.duration = duration;
-                    if st.idle.active() {
-                        st.sync_idle_pause();
-                        if st.idle.expired() {
-                            st.stop_idle(true, sink);
-                        } else {
-                            let _ = st.send_played();
-                            sink(Event::Idle(st.idle.status()));
-                        }
-                    }
-                }
-                Some(Command::IdleStop) => st.stop_idle(false, sink),
                 Some(Command::ForgetAccount { account }) => store::remove(&account),
                 Some(Command::SendMessage { to, text }) => st.send_message(to, text, sink),
                 Some(Command::InviteToLobby { app_id, lobby, friend }) => {
@@ -1704,12 +1654,7 @@ async fn online(
                 }
                 if st.playing == Some(app_id) {
                     st.playing = None;
-                    // Launching paused idle farming; carry on now the game closed.
-                    st.sync_idle_pause();
                     let _ = st.send_played();
-                    if st.idle.active() {
-                        sink(Event::Idle(st.idle.status()));
-                    }
                 }
                 sink(Event::GameStopped { app_id });
             }
@@ -1727,11 +1672,6 @@ async fn online(
                 tokio::spawn(async move {
                     let _ = tx.send(reconnect(acc).await);
                 });
-            }
-            _ = sleep_until(idle_stop), if idle_stop.is_some() => {
-                if st.idle.expired() {
-                    st.stop_idle(true, sink);
-                }
             }
             Some(result) = rc_rx.recv() => {
                 connecting = false;

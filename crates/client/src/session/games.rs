@@ -212,7 +212,6 @@ impl Online {
         self.running.insert(app_id, child.id());
         self.launched_dirs.insert(app_id, dir.to_path_buf());
         self.playing = Some(app_id);
-        self.sync_idle_pause();
         if self.link == Link::Online {
             if let Err(e) = self.send_played() {
                 tracing::warn!("couldn't report the game being played: {e}");
@@ -222,9 +221,6 @@ impl Online {
             self.unconnected_play.insert(app_id, (unix_now(), self.link == Link::Offline));
         }
         sink(Event::GameStarted { app_id });
-        if self.idle.active() {
-            sink(Event::Idle(self.idle.status()));
-        }
         let tx = exit_tx.clone();
         let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || {

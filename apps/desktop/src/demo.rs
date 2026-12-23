@@ -307,14 +307,6 @@ fn inventory(me: u64, now: u64) -> Vec<Event> {
                 model::PlayerGame { app_id: 620, name: "Portal 2".into(), playtime_minutes: 384, playtime_2weeks: 0, last_played: Some(now - 86_400 * 90), icon: None },
             ]),
         },
-        Event::Idle(client::IdleStatus {
-            games: vec![(440, 6_137), (413150, 6_137), (1145360, 6_137), (730, 1_450)],
-            elapsed: 6_137,
-            duration: Some(4 * 3600),
-            paused_for: None,
-            pause_on_launch: true,
-            timed_out: false,
-        }),
         Event::Achievements {
             app_id: 1145360,
             result: Ok([

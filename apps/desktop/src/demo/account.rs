@@ -208,22 +208,13 @@ impl Account {
             C::ForgetAccount { .. } => vec![Event::StoreError(NO.into())],
             C::LogOut => vec![Event::LoggedOut { reason: "Logged out".into() }],
             C::GoOnline => vec![Event::Link(client::Link::Online)],
-            C::GoOffline => vec![Event::Link(client::Link::Offline), Event::Idle(Default::default())],
+            C::GoOffline => vec![Event::Link(client::Link::Offline)],
 
             // Games.
             C::Launch { app_id, .. } | C::LaunchWithoutCloud { app_id, .. } => vec![Event::GameStarted { app_id }],
             C::StopGame { app_id } => vec![Event::GameStopped { app_id }],
             C::CloudSync { app_id, .. } => vec![Event::CloudReport { report: model::CloudReport { app_id, finished: now(), ..Default::default() }, held_launch: None }],
             C::VerifyGame { game, .. } => vec![Event::VerifyFinished { app_id: game.app_id, result: no() }],
-            C::IdleStart { app_ids, duration, pause_on_launch } => {
-                vec![Event::Idle(client::IdleStatus { games: app_ids.into_iter().map(|a| (a, 0)).collect(), duration, pause_on_launch, ..Default::default() })]
-            }
-            C::IdleGames { app_ids } => {
-                let games = app_ids.into_iter().map(|a| (a, s.idle.games.iter().find(|g| g.0 == a).map_or(0, |g| g.1))).collect();
-                vec![Event::Idle(client::IdleStatus { games, ..s.idle.clone() })]
-            }
-            C::IdleOptions { pause_on_launch, duration } => vec![Event::Idle(client::IdleStatus { pause_on_launch, duration, ..s.idle.clone() })],
-            C::IdleStop => vec![Event::Idle(Default::default())],
             C::ActivateKey { .. } => vec![Event::KeyActivated(no())],
             C::RequestFreeLicense { app_id } => {
                 let mut apps: Vec<_> = s.apps.iter().flat_map(|a| a.values().cloned()).collect();

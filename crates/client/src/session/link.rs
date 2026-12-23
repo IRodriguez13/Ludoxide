@@ -67,56 +67,9 @@ impl Online {
         self.send_offline_lists(sink);
     }
 
-    /// The games Steam should show us playing now: the game we launched
-    /// and the idle-farmed ones (unless a launch paused them).
-    pub(super) fn played_ids(&self) -> Vec<AppId> {
-        let mut ids = Vec::new();
-        if let Some(app) = self.playing {
-            ids.push(app);
-        }
-        if self.idle.paused_for.is_none() {
-            for g in &self.idle.games {
-                if !ids.contains(&g.app_id) {
-                    ids.push(g.app_id);
-                }
-            }
-        }
-        ids
-    }
-
     /// Tell Steam what we're playing now.
     pub(super) fn send_played(&self) -> Result<(), Error> {
-        games_played(&self.conn, &self.played_ids())
-    }
-
-    /// Pause farming while a launched game runs ("Pause when I launch a
-    /// game"), or carry on when it closes or the option is off.
-    pub(super) fn sync_idle_pause(&mut self) {
-        if !self.idle.active() {
-            return;
-        }
-        match self.playing {
-            Some(app) if self.idle.pause_on_launch => {
-                if self.idle.paused_for != Some(app) {
-                    self.idle.pause(app);
-                }
-            }
-            _ => {
-                if self.idle.paused_for.is_some() {
-                    self.idle.resume();
-                }
-            }
-        }
-    }
-
-    /// Stop idle farming (a launched game stays playing).
-    pub(super) fn stop_idle(&mut self, timed_out: bool, sink: &Sink) {
-        if !self.idle.active() {
-            return;
-        }
-        self.idle = IdleFarm::default();
-        let _ = self.send_played();
-        sink(Event::Idle(IdleStatus { timed_out, ..Default::default() }));
+        games_played(&self.conn, self.playing.as_slice())
     }
 
     /// What a fresh connection needs: our status, the game we're in, level
@@ -124,9 +77,9 @@ impl Online {
     pub(super) fn connected(&self, sink: &Sink) {
         self.voice.set_connection(self.conn.clone(), self.me);
         let _ = set_persona(&self.conn, self.persona_state);
-        let played = self.played_ids();
+        let played = self.playing.as_slice();
         if !played.is_empty() {
-            let _ = games_played(&self.conn, &played);
+            let _ = games_played(&self.conn, played);
         }
         let (conn, sink2) = (self.conn.clone(), sink.clone());
         tokio::spawn(async move {
