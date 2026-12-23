@@ -101,14 +101,14 @@ mantiene estable tras una hora de uso con una cuenta real.
 
 ## Fase 4: juegos
 
-1. Juegos nativos: `libsteamclient.so` de 64 y 32 bits, detección real de la
-   arquitectura (ELF), opciones con `%command%` y seguimiento del juego completo,
-   no solo del primer proceso.
-2. Probar el modo de reenvío al Steam oficial antes de usar la biblioteca propia
-   donde los juegos esperan la suya.
-3. Proton para juegos de Windows, sobre la base de Steam Play de macOS: runtime,
-   prefijos, DXVK/VKD3D y partidas en la nube.
-4. Los juegos con antitrampas siguen pasando siempre por el Steam oficial.
+**Decidido:** en Linux todos los juegos, nativos y de Proton, los abre el Steam
+oficial. No habrá `libsteamclient.so` propia: es la parte con más ingeniería
+inversa del original y la que más riesgo legal trae.
+
+1. **Hecho:** abrir el juego con `steam -applaunch`, seguirlo por su proceso
+   `SteamLaunch AppId=…` y avisar si Steam no está instalado.
+2. Permitir instalar juegos de Windows, que Steam abre con Proton.
+3. Que Steam vea un juego recién instalado sin tener que reiniciarlo.
 
 **Listo cuando:** una lista fija de juegos nativos y de Proton arranca, guarda y
 se cierra bien.

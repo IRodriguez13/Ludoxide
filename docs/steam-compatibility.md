@@ -8,6 +8,11 @@ SteamInRust now starts every game in one of three ways. The game page
 shows which one ("Steam features: SteamInRust" / "Runs through Steam
 (anti-cheat)" / "Starts without Steam").
 
+On Linux there's only one way: every game runs through the official Steam
+client (`plat::GAMES_RUN_IN_STEAM`), found by the `SteamLaunch AppId=…`
+process Steam starts it under. The table and section 1 are about Windows and
+macOS.
+
 | Game | How it starts | Steam features from |
 |---|---|---|
 | No anti-cheat, 64-bit | SteamInRust's own `steamclient` DLL | SteamInRust |

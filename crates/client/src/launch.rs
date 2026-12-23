@@ -27,7 +27,8 @@ pub enum LaunchMode {
     /// Steam features come from SteamInRust's own steamclient.
     SteamInRust,
     /// Runs through the official Steam client because of its anti-cheat
-    /// (named in `anti_cheat`).
+    /// (named in `anti_cheat`), or because every game does here
+    /// ([`EVERY_GAME`]).
     OfficialSteam { anti_cheat: String },
     /// Starts without Steam features; `reason` says why.
     NoSteam { reason: String },
@@ -50,6 +51,9 @@ pub fn mode(app: &OwnedApp, install_dir: &Path) -> LaunchMode {
     }
     if let Some(ac) = anti_cheat(app, install_dir) {
         return LaunchMode::OfficialSteam { anti_cheat: ac };
+    }
+    if plat::GAMES_RUN_IN_STEAM {
+        return LaunchMode::OfficialSteam { anti_cheat: EVERY_GAME.into() };
     }
     let Some(exe) = executable(app, install_dir) else {
         return LaunchMode::NoSteam { reason: "no launch option for this system".into() };
@@ -289,6 +293,9 @@ fn plist_string(path: &Path, key: &str) -> Option<String> {
 }
 
 /// 64-bit Windows executable? `None` if unreadable or not a PE file.
+/// What [`LaunchMode::OfficialSteam`] names where all games run that way.
+pub const EVERY_GAME: &str = "every game";
+
 /// What [`LaunchMode::OfficialSteam`] names for a game protected by Steam's
 /// DRM wrapper (the screens say "DRM" instead of "anti-cheat" for it).
 pub const STEAM_DRM: &str = "Steam DRM";
@@ -785,6 +792,9 @@ fn wait_until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
 /// Errors are for the player to read.
 pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offline: bool, started: impl FnOnce()) -> Result<(), String> {
     let connect = safe_connect_args(&args.connect)?;
+    if plat::GAMES_RUN_IN_STEAM {
+        return hand_to_steam(app_id, args, &connect, started);
+    }
     swap_restore_now();
     // However this ends, Steam's sign-in settings go back once it closes.
     struct RestoreLogin;
@@ -831,6 +841,27 @@ pub fn run_through_steam(app_id: AppId, args: &LaunchArgs, steam_id: u64, offlin
         close_steam_when_idle(exe);
     }
     while app_running(app_id) {
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    Ok(())
+}
+
+/// Ask the official client for a game and follow it until it closes. Steam
+/// opens if it has to, and signs in, updates and shows its messages itself:
+/// none of its files or settings are touched.
+fn hand_to_steam(app_id: AppId, args: &LaunchArgs, connect: &[String], started: impl FnOnce()) -> Result<(), String> {
+    let exe = steam_exe().ok_or("Games run through the official Steam client, which isn't installed. Install it, sign in, then press Play again.")?;
+    let mut cmd = Command::new(&exe);
+    cmd.arg("-silent").arg("-applaunch").arg(app_id.to_string()).args(split_args(&args.user)).args(connect);
+    // Its program stays open when Steam wasn't: nothing to wait for.
+    let mut child = quiet(&mut cmd).spawn().map_err(|e| format!("Couldn't ask Steam to start the game: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    // Steam may ask to sign in, or update the game first; give it a while.
+    if !wait_until(Duration::from_secs(600), || plat::game_in_steam(app_id)) {
+        return Err("Steam didn't start the game. Check the Steam window for a message.".into());
+    }
+    started();
+    while plat::game_in_steam(app_id) {
         std::thread::sleep(Duration::from_secs(2));
     }
     Ok(())

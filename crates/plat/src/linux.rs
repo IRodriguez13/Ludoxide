@@ -19,7 +19,9 @@ pub const TRAY_MENU_IS_OURS: bool = false;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
 pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
-const NO_STEAMCLIENT: &str = "Steam features aren't available in Linux games yet";
+/// Ours is never made for Linux: every game runs in the official client.
+pub const GAMES_RUN_IN_STEAM: bool = true;
+const NO_STEAMCLIENT: &str = "Games run in the official Steam client on Linux";
 
 pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
     &[]
@@ -40,7 +42,27 @@ pub fn withdraw_steamclient() {}
 pub fn repair_steamclient() {}
 
 pub fn steam_programs() -> Vec<PathBuf> {
-    ["/usr/bin/steam", "/usr/games/steam"].map(PathBuf::from).into()
+    let flatpak = "flatpak/exports/bin/com.valvesoftware.Steam";
+    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share").join(flatpak));
+    let mut all: Vec<PathBuf> = ["/usr/bin/steam", "/usr/games/steam", "/usr/local/bin/steam", "/snap/bin/steam"].map(PathBuf::from).into();
+    all.push(Path::new("/var/lib").join(flatpak));
+    all.extend(home);
+    all
+}
+
+/// Steam starts every game, Proton's too, under a small program of its own
+/// (`reaper SteamLaunch AppId=570 -- …`) that lasts as long as the game.
+pub fn game_in_steam(app_id: u32) -> bool {
+    let Ok(all) = std::fs::read_dir("/proc") else { return false };
+    all.flatten()
+        .filter(|e| e.file_name().as_encoded_bytes().first().is_some_and(u8::is_ascii_digit))
+        .any(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| launches(&c, app_id)))
+}
+
+fn launches(cmdline: &[u8], app_id: u32) -> bool {
+    let id = format!("AppId={app_id}");
+    let mut args = cmdline.split(|&b| b == 0).skip(1);
+    args.next() == Some(b"SteamLaunch") && args.take_while(|a| *a != b"--").any(|a| a == id.as_bytes())
 }
 
 pub fn plist_value(_: &Path, _: &str) -> Option<String> {
@@ -303,6 +325,33 @@ fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_steams_own_launcher_counts_as_the_game() {
+        let line = |args: &[&str]| args.join("\0").into_bytes();
+        let game = line(&["/s/reaper", "SteamLaunch", "AppId=570", "--", "/g/dota.sh", "AppId=10"]);
+        assert!(launches(&game, 570));
+        assert!(!launches(&game, 57) && !launches(&game, 10));
+        assert!(!launches(&line(&["grep", "AppId=570"]), 570));
+        assert!(!launches(b"", 570));
+    }
+
+    #[test]
+    fn a_game_in_steam_is_seen_until_it_closes() {
+        let dir = std::env::temp_dir().join(format!("plat-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SteamLaunch"), "read line").unwrap();
+        let mut game = Command::new("sh").args(["SteamLaunch", "AppId=4294967", "--"]).current_dir(&dir).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let since = Instant::now();
+        while !game_in_steam(4294967) && since.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(game_in_steam(4294967));
+        drop(game.stdin.take());
+        game.wait().unwrap();
+        assert!(!game_in_steam(4294967));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn fontconfig_answers() {

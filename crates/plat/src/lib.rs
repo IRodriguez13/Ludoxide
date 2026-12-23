@@ -211,6 +211,16 @@ pub fn steam_programs() -> Vec<PathBuf> {
     imp::steam_programs()
 }
 
+/// Does every game run in the official Steam client here, never with our
+/// steamclient?
+pub const GAMES_RUN_IN_STEAM: bool = imp::GAMES_RUN_IN_STEAM;
+
+/// Is the official client running this game now? Only known where
+/// [`GAMES_RUN_IN_STEAM`]; elsewhere Steam's registry says it.
+pub fn game_in_steam(app_id: u32) -> bool {
+    imp::game_in_steam(app_id)
+}
+
 /// What our steamclient is called on this system; none where games can't use it.
 pub fn steamclient_files(is64: bool) -> &'static [&'static str] {
     imp::steamclient_files(is64)

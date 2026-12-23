@@ -19,6 +19,7 @@ const NO_CONSOLE: u32 = 0x0800_0000;
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+pub const GAMES_RUN_IN_STEAM: bool = false;
 pub const HAS_REGISTRY: bool = true;
 pub const LIBRARIES_ON_PATH: bool = true;
 pub const LAUNCHERS_LEAVE_GAMES: bool = true;
@@ -134,4 +135,9 @@ pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
 
 pub fn reveal(path: &Path) -> bool {
     Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn().is_ok()
+}
+
+/// Steam's own registry says it here.
+pub fn game_in_steam(_: u32) -> bool {
+    false
 }

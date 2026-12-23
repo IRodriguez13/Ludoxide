@@ -19,6 +19,7 @@ const STEAM_ID: &str = "com.valvesoftware.steam";
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+pub const GAMES_RUN_IN_STEAM: bool = false;
 pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
 pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
@@ -175,4 +176,9 @@ pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
 
 pub fn reveal(path: &Path) -> bool {
     Command::new("open").arg("-R").arg(path).status().is_ok_and(|s| s.success())
+}
+
+/// Steam's own registry says it here.
+pub fn game_in_steam(_: u32) -> bool {
+    false
 }

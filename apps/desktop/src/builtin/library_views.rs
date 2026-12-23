@@ -914,6 +914,9 @@ impl Library {
             if let Some(mode) = mode {
                 let (mode, why) = match mode {
                     client::LaunchMode::SteamInRust => (t!("SteamInRust").to_string(), t!("Achievements, cloud saves and friends work through SteamInRust.").to_string()),
+                    client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::EVERY_GAME => {
+                        (t!("Runs through Steam").to_string(), t!("It starts through the official Steam client, which opens in the background.").to_string())
+                    }
                     client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::STEAM_DRM => {
                         (t!("Runs through Steam (DRM)").to_string(), t!("Its copy protection needs the official Steam client: it starts through Steam, which opens in the background.").to_string())
                     }
