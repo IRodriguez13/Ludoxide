@@ -41,6 +41,11 @@ pub struct Target {
     pub steam_root: Option<PathBuf>,
     pub config: Option<CloudConfig>,
     pub cell_id: u32,
+    /// The system of the installed version ([`crate::download::installed_os`]).
+    pub os: String,
+    /// Where a Windows version run on another system has its Documents,
+    /// AppData and so on; none until the game has run once.
+    pub windows_user: Option<PathBuf>,
 }
 
 impl Target {
@@ -54,9 +59,28 @@ impl Target {
         root.join("userdata").join(self.account().to_string()).join(self.app_id.to_string()).join("remote")
     }
 
+    /// Is it a Windows version, run on another system (with Proton)?
+    fn windows_elsewhere(&self) -> bool {
+        self.os == "windows" && model::THIS_OS != "windows"
+    }
+
     /// Folder for a Steam root name like "WinMyDocuments" or "%GameInstall%".
     fn root_dir(&self, root: &str) -> Option<PathBuf> {
         let key = root.trim_matches('%').to_lowercase();
+        if self.windows_elsewhere() && !matches!(key.as_str(), "gameinstall" | "steamclouddocuments") {
+            let user = self.windows_user.as_ref()?;
+            return Some(match key.as_str() {
+                "winmydocuments" => user.join("Documents"),
+                "winappdatalocal" => user.join("AppData").join("Local"),
+                "winappdataroaming" => user.join("AppData").join("Roaming"),
+                "winappdatalocallow" => user.join("AppData").join("LocalLow"),
+                "winsavedgames" => user.join("Saved Games"),
+                "winpictures" => user.join("Pictures"),
+                "winvideos" => user.join("Videos"),
+                "winmusic" => user.join("Music"),
+                _ => return None,
+            });
+        }
         let user = directories::UserDirs::new();
         let base = directories::BaseDirs::new();
         let home = base.as_ref().map(|b| b.home_dir().to_path_buf());
@@ -64,8 +88,8 @@ impl Target {
             "gameinstall" => self.install_dir.clone(),
             "steamclouddocuments" => self.remote_dir(),
             // Windows locations everywhere: many games' rules name only these,
-            // and on a Mac/Linux the nearest folders stand in (we don't read
-            // Steam's root overrides). Files must still match a rule.
+            // and for a native version the nearest folders stand in when no
+            // root override says better. Files must still match a rule.
             "winmydocuments" => user.as_ref()?.document_dir()?.to_path_buf(),
             "winappdatalocal" => base.as_ref()?.data_local_dir().to_path_buf(),
             "winappdataroaming" => base.as_ref()?.data_dir().to_path_buf(),
@@ -91,7 +115,7 @@ impl Target {
     /// on a Mac. Cloud names keep the rule's own root and path, like Steam.
     fn rule_location(&self, rule: &model::SaveRule) -> Option<(PathBuf, String)> {
         let path = rule_dir(&rule.path);
-        let over = self.config.as_ref().and_then(|c| c.root_overrides.iter().find(|o| o.applies(model::THIS_OS) && canonical_root(&o.root).eq_ignore_ascii_case(&canonical_root(&rule.root))));
+        let over = self.config.as_ref().and_then(|c| c.root_overrides.iter().find(|o| o.applies(&self.os) && canonical_root(&o.root).eq_ignore_ascii_case(&canonical_root(&rule.root))));
         let Some(o) = over else { return Some((self.root_dir(&rule.root)?, path)) };
         let mut sub = path;
         for (find, replace) in &o.transforms {
@@ -164,6 +188,9 @@ impl Target {
         let local = rule_dir(&self.expand(&local_sub));
         let mut out_segs = if local.is_empty() { Vec::new() } else { safe_rel_segments(&local)? };
         out_segs.extend_from_slice(&segs[rule_segs.len()..]);
+        if self.windows_elsewhere() {
+            out_segs = as_on_disk(&base, out_segs);
+        }
         Some((base, out_segs))
     }
 
@@ -199,7 +226,10 @@ impl Target {
                 let Some(_) = resolve_scan_root(&base) else { continue };
                 base
             } else {
-                let Some(sub_segs) = safe_rel_segments(&local) else { continue };
+                let Some(mut sub_segs) = safe_rel_segments(&local) else { continue };
+                if self.windows_elsewhere() {
+                    sub_segs = as_on_disk(&base, sub_segs);
+                }
                 let Some(d) = resolve_scan_dir(&base, &sub_segs) else { continue };
                 d
             };
@@ -229,6 +259,42 @@ impl Target {
         }
         out
     }
+
+    /// The files to compare: what's here, and where each file in the cloud
+    /// goes. A file both have goes by its cloud name, even if Windows' names,
+    /// which ignore case, are written differently here.
+    fn files<'a>(&self, in_cloud: impl Iterator<Item = &'a String>) -> BTreeMap<String, PathBuf> {
+        let mut local = self.scan_local();
+        let missing: Vec<(String, PathBuf)> = in_cloud.filter(|n| !local.contains_key(*n)).filter_map(|n| Some((n.clone(), self.local_path(n)?))).collect();
+        for (name, path) in missing {
+            local.retain(|_, p| *p != path);
+            local.insert(name, path);
+        }
+        local
+    }
+
+    /// Does this file belong in Windows' folders of a game that hasn't made
+    /// them yet?
+    fn waits_for_first_run(&self, name: &str) -> bool {
+        self.windows_elsewhere() && self.windows_user.is_none() && name.to_lowercase().starts_with("%win")
+    }
+}
+
+/// `segs` under `base` with the names the folders already there have:
+/// Windows takes `Saves` and `saves` for the same one, other systems don't.
+fn as_on_disk(base: &Path, segs: Vec<String>) -> Vec<String> {
+    let mut dir = base.to_path_buf();
+    segs.into_iter()
+        .map(|seg| {
+            let mut name = seg;
+            if std::fs::symlink_metadata(dir.join(&name)).is_err() {
+                let same = std::fs::read_dir(&dir).ok().into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.to_lowercase() == name.to_lowercase()).min();
+                name = same.unwrap_or(name);
+            }
+            dir.push(&name);
+            name
+        })
+        .collect()
 }
 
 /// An Auto-Cloud rule's folder with forward slashes and no slash at either
@@ -545,6 +611,10 @@ fn now() -> u64 {
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Snapshot {
     files: BTreeMap<String, String>,
+    /// [`Target::windows_user`] then. In another place the record says
+    /// nothing: an old save there would pass for the newest one.
+    #[serde(default)]
+    windows_user: Option<PathBuf>,
 }
 
 fn snapshot_path(t: &Target) -> PathBuf {
@@ -553,6 +623,7 @@ fn snapshot_path(t: &Target) -> PathBuf {
 
 fn load_snapshot(t: &Target) -> Snapshot {
     let snap: Snapshot = std::fs::read_to_string(snapshot_path(t)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let snap = snap.for_place(t);
     // Older records may hold `dir//file` names (see `rule_dir`); the clean
     // name wins when both are there.
     let mut files = BTreeMap::new();
@@ -562,7 +633,13 @@ fn load_snapshot(t: &Target) -> Snapshot {
     for (k, v) in snap.files.into_iter().filter(|(k, _)| clean_name(k) == *k) {
         files.insert(k, v);
     }
-    Snapshot { files }
+    Snapshot { files, windows_user: t.windows_user.clone() }
+}
+
+impl Snapshot {
+    fn for_place(self, t: &Target) -> Self {
+        if self.windows_user == t.windows_user { self } else { Self::default() }
+    }
 }
 
 /// A cloud file name with doubled slashes collapsed (`dir//file` -> `dir/file`),
@@ -638,6 +715,9 @@ fn decide(local: Option<&str>, remote: Option<&str>, last: Option<&str>) -> Plan
     }
 }
 
+/// Proton makes a game's Windows folders the first time it runs.
+pub const FIRST_RUN: &str = "This game's saves go in folders that Proton makes the first time you play. Start it once, then sync again.";
+
 /// Run a sync. `keep_local` / `keep_cloud` resolve earlier conflicts.
 pub async fn sync(conn: &Connection, t: &Target, mode: Mode, keep_local: &[String], keep_cloud: &[String]) -> CloudReport {
     let mut report = CloudReport { app_id: t.app_id, finished: now(), quota_bytes: t.config.as_ref().map(|c| c.quota).unwrap_or(0), ..Default::default() };
@@ -676,13 +756,9 @@ pub async fn sync(conn: &Connection, t: &Target, mode: Mode, keep_local: &[Strin
     }
 
     // What's on this PC.
-    let mut local: BTreeMap<String, PathBuf> = t.scan_local();
-    for name in remote.keys() {
-        if !local.contains_key(name) {
-            if let Some(p) = t.local_path(name) {
-                local.insert(name.clone(), p);
-            }
-        }
+    let local = t.files(remote.keys());
+    if mode != Mode::Check && remote.keys().any(|n| t.waits_for_first_run(n)) {
+        report.errors.push((String::new(), FIRST_RUN.into()));
     }
     let mut snap = load_snapshot(t);
     let stamp = now();
@@ -751,7 +827,10 @@ async fn download(conn: &Connection, t: &Target, name: &str, path: &Path, stamp:
     let clean = clean_name(name);
     let (base, segs) = t.resolve_cloud_target(&clean).ok_or_else(|| "Cloud file is not allowed by save rules".to_string())?;
     let expected = resolve_under_root(&base, &segs).ok_or_else(|| "Cloud file path traverses a symlink".to_string())?;
-    if expected != path {
+    // Another file of this sync may have just made the folder, its name
+    // written differently.
+    let same = expected == path || (t.windows_elsewhere() && expected.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase());
+    if !same {
         return Err("Cloud file target path mismatch".into());
     }
     let r: CCloudClientFileDownloadResponse = conn
@@ -778,7 +857,7 @@ async fn download(conn: &Connection, t: &Target, name: &str, path: &Path, stamp:
     }
     let raw = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
     let (data, sha) = verify_cloud_download_bytes(&r, raw)?;
-    backup(t, name, path, stamp)?;
+    backup(t, name, &expected, stamp)?;
     let verified = prepare_parent_under_root(&base, &segs)?;
     let tmp = cloud_tmp_path(&verified);
     if let Ok(m) = std::fs::symlink_metadata(&tmp)
@@ -1133,7 +1212,7 @@ mod tests {
             save_files: vec![model::SaveRule { root: "GameInstall".into(), path: "saves".into(), pattern: "*.sav".into(), recursive: false }],
             ..Default::default()
         };
-        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: PathBuf::from("C:/Games/X"), steam_root: Some(PathBuf::from("C:/Steam")), config: Some(cfg), cell_id: 0 };
+        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: PathBuf::from("C:/Games/X"), steam_root: Some(PathBuf::from("C:/Steam")), config: Some(cfg), cell_id: 0, os: model::THIS_OS.into(), windows_user: None };
         assert_eq!(t.local_path("%GameInstall%saves/a.sav").unwrap(), PathBuf::from("C:/Games/X").join("saves").join("a.sav"));
         assert_eq!(t.local_path("profile.dat").unwrap(), PathBuf::from("C:/Steam/userdata/1/10/remote/profile.dat"));
         assert_eq!(t.expand("{Steam3AccountID}/x"), "1/x");
@@ -1164,7 +1243,7 @@ mod tests {
                 },
             ],
         };
-        let t = Target { app_id: 457140, steam_id: 76561197960265729, install_dir: PathBuf::from("/g"), steam_root: Some(PathBuf::from("/s")), config: Some(oni.clone()), cell_id: 0 };
+        let t = Target { app_id: 457140, steam_id: 76561197960265729, install_dir: PathBuf::from("/g"), steam_root: Some(PathBuf::from("/s")), config: Some(oni.clone()), cell_id: 0, os: model::THIS_OS.into(), windows_user: None };
         let name = "%WinMyDocuments%Klei/OxygenNotIncluded/cloud_save_files/76561197960265729/Colony/Colony.sav";
         let path = t.local_path(name).expect("resolves");
         if model::THIS_OS == "macos" {
@@ -1198,10 +1277,83 @@ mod tests {
             save_files: vec![model::SaveRule { root: "GameInstall".into(), path: "saves/{64BitSteamID}".into(), pattern: "*.sav".into(), recursive: false }],
             ..Default::default()
         };
-        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: game.clone(), steam_root: Some(game.join("steam")), config: Some(cfg), cell_id: 0 };
+        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: game.clone(), steam_root: Some(game.join("steam")), config: Some(cfg), cell_id: 0, os: model::THIS_OS.into(), windows_user: None };
         let names: Vec<String> = t.scan_local().into_keys().collect();
         assert_eq!(names, vec!["%GameInstall%saves/76561197960265729/a.sav".to_string()]);
         let _ = std::fs::remove_dir_all(&game);
+    }
+
+    /// A game with only a Windows version, played with Proton.
+    #[cfg(not(windows))]
+    fn windows_game(user: Option<PathBuf>) -> Target {
+        Target {
+            app_id: 10,
+            steam_id: 76561197960265729,
+            install_dir: PathBuf::from("/g"),
+            steam_root: Some(PathBuf::from("/s")),
+            config: Some(CloudConfig {
+                quota: 1000,
+                max_files: 10,
+                save_files: vec![model::SaveRule { root: "WinMyDocuments".into(), path: "Klei/Saves".into(), pattern: "*.sav".into(), recursive: true }],
+                // Only for a native version.
+                root_overrides: vec![model::RootOverride { root: "WinMyDocuments".into(), os: model::THIS_OS.into(), use_instead: "LinuxHome".into(), ..Default::default() }],
+            }),
+            cell_id: 0,
+            os: "windows".into(),
+            windows_user: user,
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn windows_saves_are_in_the_games_own_windows_folders() {
+        let user = std::env::temp_dir().join(format!("sir-cloud-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&user);
+        // The game wrote its folders and file in its own way: Windows
+        // doesn't tell them apart, this system does.
+        let real = user.join("Documents").join("klei").join("Saves");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("SLOT1.sav"), b"x").unwrap();
+        std::fs::write(real.join("new.sav"), b"y").unwrap();
+        let t = windows_game(Some(user.clone()));
+
+        let scanned: Vec<String> = t.scan_local().into_keys().collect();
+        assert_eq!(scanned, ["%WinMyDocuments%Klei/Saves/SLOT1.sav", "%WinMyDocuments%Klei/Saves/new.sav"]);
+        assert_eq!(t.local_path("%WinMyDocuments%Klei/Saves/slot2.sav").unwrap(), real.join("slot2.sav"));
+        // One file, not one here and another in the cloud.
+        let cloud = ["%WinMyDocuments%Klei/Saves/slot1.sav".to_string()];
+        let files = t.files(cloud.iter());
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[&cloud[0]], real.join("SLOT1.sav"));
+        // API files stay with the Steam client, as for any game.
+        assert_eq!(t.local_path("profile.dat").unwrap(), PathBuf::from("/s/userdata/1/10/remote/profile.dat"));
+        let _ = std::fs::remove_dir_all(&user);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn nothing_goes_to_this_users_folders_before_the_first_run() {
+        let t = windows_game(None);
+        let name = "%WinMyDocuments%Klei/Saves/slot1.sav";
+        assert!(t.local_path(name).is_none());
+        assert!(t.scan_local().is_empty());
+        assert!(t.waits_for_first_run(name));
+        assert!(!t.waits_for_first_run("profile.dat"));
+        assert!(!Target { os: model::THIS_OS.into(), ..t }.waits_for_first_run(name));
+    }
+
+    /// A record made when the saves were looked for elsewhere would send an
+    /// old save over the cloud's newest: it has to ask instead.
+    #[cfg(not(windows))]
+    #[test]
+    fn records_from_another_place_dont_count() {
+        let old: Snapshot = serde_json::from_str(r#"{ "files": { "a.sav": "cloud" } }"#).unwrap();
+        assert_eq!(decide(Some("old"), Some("cloud"), old.files.get("a.sav").map(String::as_str)), Plan::Upload);
+        let snap = old.for_place(&windows_game(Some("/w".into())));
+        assert_eq!(decide(Some("old"), Some("cloud"), snap.files.get("a.sav").map(String::as_str)), Plan::Conflict);
+        // Still good where nothing moved.
+        let kept: Snapshot = serde_json::from_str(r#"{ "files": { "a.sav": "cloud" } }"#).unwrap();
+        assert_eq!(kept.for_place(&windows_game(None)).files.len(), 1);
     }
 
     #[test]
@@ -1213,6 +1365,8 @@ mod tests {
             steam_root: Some(PathBuf::from("/tmp/sir-cloud-steam")),
             config,
             cell_id: 0,
+            os: model::THIS_OS.into(),
+            windows_user: None,
         };
 
         let t_none = base_target(None);
@@ -1290,6 +1444,8 @@ mod tests {
                 ..Default::default()
             }),
             cell_id: 0,
+            os: model::THIS_OS.into(),
+            windows_user: None,
         };
         assert!(t.local_path("%GameInstall%saves/slot1.sav").is_none());
         assert!(prepare_parent_under_root(&t.install_dir, &["saves".into(), "slot1.sav".into()]).is_err());

@@ -39,6 +39,12 @@ pub fn steam_programs() -> Vec<PathBuf> {
     all
 }
 
+/// Proton gives each game a Windows disk of its own.
+pub fn windows_user_dir(steamapps: &Path, app_id: u32) -> Option<PathBuf> {
+    let dir = steamapps.join("compatdata").join(app_id.to_string()).join("pfx/drive_c/users/steamuser");
+    dir.is_dir().then_some(dir)
+}
+
 /// Steam starts every game, Proton's too, under a small program of its own
 /// (`reaper SteamLaunch AppId=570 -- …`) that lasts as long as the game.
 pub fn game_in_steam(app_id: u32) -> bool {

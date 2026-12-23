@@ -3167,6 +3167,7 @@
 
 # --- Installing ---
 "Not available" = "Недоступно"
+"This game's saves go in folders that Proton makes the first time you play. Start it once, then sync again." = "Сохранения этой игры хранятся в папках, которые Proton создаёт при первом запуске. Запустите её один раз и синхронизируйте снова."
 "Steam has no files of this version of the game for your account." = "В Steam нет файлов этой версии игры для вашего аккаунта."
 "Ludoxide can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one." = "Ludoxide не может записывать в эту папку библиотеки (изменять её могут только администраторы), поэтому игра скачается, но так и не будет считаться установленной. Установите её в другую папку или дайте своей учётной записи Windows право записи в эту."
 "Steam has no {os} files of this game for your account, so nothing would be installed." = "В Steam нет файлов игры для {os} для вашего аккаунта, поэтому ничего не установится."

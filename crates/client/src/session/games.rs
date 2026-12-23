@@ -5,8 +5,14 @@ use super::*;
 impl Online {
     /// What Steam Cloud needs for this game, if it uses the cloud.
     pub(super) fn cloud_target(&self, app_id: AppId, install_dir: &std::path::Path) -> Option<crate::cloud::Target> {
-        let config = self.apps.get(&app_id)?.cloud.clone()?;
-        Some(crate::cloud::Target { app_id, steam_id: self.me, install_dir: install_dir.to_path_buf(), steam_root: self.steam_root.clone(), config: Some(config), cell_id: self.cell_id })
+        let app = self.apps.get(&app_id)?;
+        let config = app.cloud.clone()?;
+        // `<library>/steamapps/common/<game>`
+        let steamapps = install_dir.parent()?.parent()?;
+        let os = crate::download::installed_os(steamapps, app).unwrap_or_else(|| model::THIS_OS.to_string());
+        let main = self.steam_root.as_ref().map(|r| r.join("steamapps"));
+        let windows_user = if os == "windows" { [Some(steamapps.to_path_buf()), main].into_iter().flatten().find_map(|s| plat::windows_user_dir(&s, app_id)) } else { None };
+        Some(crate::cloud::Target { app_id, steam_id: self.me, install_dir: install_dir.to_path_buf(), steam_root: self.steam_root.clone(), config: Some(config), cell_id: self.cell_id, os, windows_user })
     }
 
     pub(super) fn launch(

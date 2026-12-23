@@ -190,6 +190,12 @@ pub fn steam_programs() -> Vec<PathBuf> {
 /// This system in Steam's numbers (`EOSType`), said when signing in.
 pub const STEAM_OS_TYPE: i32 = imp::STEAM_OS_TYPE;
 
+/// The user folder (Documents, AppData…) a game's Windows version sees when
+/// it runs here, for a game in the `steamapps` folder. None until it exists.
+pub fn windows_user_dir(steamapps: &Path, app_id: u32) -> Option<PathBuf> {
+    imp::windows_user_dir(steamapps, app_id)
+}
+
 /// Is the official client running this game now?
 pub fn game_in_steam(app_id: u32) -> bool {
     imp::game_in_steam(app_id)

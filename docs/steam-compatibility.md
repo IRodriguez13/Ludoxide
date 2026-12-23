@@ -25,7 +25,8 @@ friend.
 
 - Hours played, including those played offline.
 - Syncing cloud saves around a game. **Sync now**, in a game's Properties,
-  is Ludoxide's.
+  is Ludoxide's: for a game run with Proton it uses the game's own Windows
+  folders (`compatdata/<appid>/pfx`), which exist once it has been started.
 - Choosing Proton for a game: in Steam, game → Properties → Compatibility.
 
 ## Not yet

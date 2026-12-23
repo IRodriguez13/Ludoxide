@@ -3167,6 +3167,7 @@
 
 # --- Installing ---
 "Not available" = "不可用"
+"This game's saves go in folders that Proton makes the first time you play. Start it once, then sync again." = "此游戏的存档位于 Proton 在首次游玩时创建的文件夹中。请先启动一次游戏，然后重新同步。"
 "Steam has no files of this version of the game for your account." = "Steam 没有为你的账户提供该游戏此版本的文件。"
 "Ludoxide can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one." = "Ludoxide 无法写入此库文件夹（只有管理员可以修改它），因此游戏会下载完成却始终不显示为已安装。请将其安装到其他文件夹，或为你的 Windows 帐户授予此文件夹的写入权限。"
 "Steam has no {os} files of this game for your account, so nothing would be installed." = "Steam 没有为你的账户提供此游戏的 {os} 文件，因此不会安装任何内容。"

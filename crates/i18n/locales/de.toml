@@ -3167,6 +3167,7 @@
 
 # --- Installing ---
 "Not available" = "Nicht verfügbar"
+"This game's saves go in folders that Proton makes the first time you play. Start it once, then sync again." = "Die Spielstände dieses Spiels liegen in Ordnern, die Proton beim ersten Spielen anlegt. Starte es einmal und synchronisiere dann erneut."
 "Steam has no files of this version of the game for your account." = "Steam hat für dein Konto keine Dateien dieser Version des Spiels."
 "Ludoxide can't write to this library folder (only administrators can change it), so the game would download but never show as installed. Install it in another folder, or give your Windows account write access to this one." = "Ludoxide kann nicht in diesen Bibliotheksordner schreiben (nur Administratoren dürfen ihn ändern), daher würde das Spiel heruntergeladen, aber nie als installiert angezeigt. Installiere es in einem anderen Ordner oder gib deinem Windows-Konto Schreibrechte für diesen."
 "Steam has no {os} files of this game for your account, so nothing would be installed." = "Steam hat für dein Konto keine {os}-Dateien dieses Spiels, es würde also nichts installiert."
