@@ -23,7 +23,17 @@ cumple su criterio, no antes.
   fontconfig, en lugar de verse como cuadros.
 - La X ya no esconde la aplicación en una bandeja que en Linux no responde.
 - Suspender, reiniciar y apagar usan logind. Falta probarlos en un equipo real.
-- Primeras piezas en `plat`: ventana, bandeja, fuentes y energía.
+- Los enlaces `steam://` se pueden abrir con la aplicación, mediante `xdg-mime`.
+  Si su ruta tiene espacios, avisa: `xdg-open` no arrancaría el programa.
+- Los accesos directos de juegos son ficheros `.desktop` y se borran al
+  desinstalar el juego.
+- «Mostrar en la carpeta» selecciona la captura en el gestor de archivos.
+- La memoria propia baja de 72 a 55 MB en la biblioteca y de 70 a 53 MB en la
+  tienda, solo con el asignador (mediana de 4 medidas, demo, compilación de
+  desarrollo, sin cambio apreciable de CPU al arrancar).
+- CI de Linux: compila y prueba en cada cambio.
+- En `plat`: ventana, bandeja, fuentes, energía, enlaces, accesos directos,
+  mostrar ficheros y arranque del proceso.
 
 ## Fase 1: que todo lo visible funcione
 
@@ -32,9 +42,6 @@ Controles con problemas en Linux, encontrados leyendo el código:
 | Control | Hoy en Linux | Trabajo |
 | --- | --- | --- |
 | Icono y menú de la bandeja | Desactivados: `tray-icon` no informa de clics | StatusNotifierItem por D-Bus; sin él, minimizar |
-| Abrir enlaces `steam://` | Da error al activarlo | Fichero `.desktop` y `xdg-mime` |
-| Acceso directo en el escritorio | Crea un `.url` de Windows, que no sirve | Crear un `.desktop` y borrarlo al quitar el juego |
-| Mostrar captura en su carpeta | Abre la carpeta sin seleccionar el fichero | D-Bus `FileManager1.ShowItems` |
 | Tráileres | Sin decodificador | Fase 5; hasta entonces, abrir en el navegador |
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
 | Ratón con mando, clic derecho y Alt+Tab en Big Picture | Funciones vacías | `uinput` o portal; si no hay permiso, ocultar |
@@ -48,8 +55,7 @@ Además:
    falla o no aplica. La tabla anterior es solo lo que se ve leyendo el código.
 2. Mover a `plat` los `cfg` de `apps/desktop` y `crates/client`, empezando por
    `launch.rs`, `updater.rs`, `links.rs` y `overlay.rs`.
-3. CI de Linux: compilar y probar en cada cambio.
-4. Que `rust-toolchain.toml` deje de fijar la herramienta de Windows, y corregir
+3. Que `rust-toolchain.toml` deje de fijar la herramienta de Windows, y corregir
    `rust-version`, que declara 1.85 pero las dependencias piden 1.92.
 
 **Listo cuando:** ningún control visible falla en silencio y la CI de Linux pasa.
@@ -60,8 +66,7 @@ Punto de partida, demo en la biblioteca, compilación release, una medición:
 186 MB residentes, de los que 72 MB son propios (33 MB en el heap y 31 MB en
 otras zonas anónimas).
 
-1. **Asignador.** Con dos arenas y umbrales fijos, la memoria propia bajó de 72
-   a 54 MB. Repetir la medición y fijarlo al arrancar con `mallopt`.
+1. **Asignador: hecho** con `mallopt` al arrancar (`plat::init`).
 2. **Carga bajo demanda.** Crear ventanas, menús e imágenes al mostrarlos y
    liberarlos cuando dejan de verse. Dibujar solo las filas visibles en las
    listas largas: hoy lo hacen cuatro.
@@ -133,10 +138,25 @@ del sistema o una claramente más rápida:
 | --- | --- |
 | Descompresión zstd | **Sí:** `libzstd` |
 | Audio y vídeo | **Sí:** PipeWire, y GStreamer o FFmpeg, por su API de C |
-| Asignador | **Sí:** `mallopt`, unas pocas llamadas |
+| Asignador | **Hecho:** `mallopt`, tres llamadas |
 | Biblioteca que cargan los juegos | Interfaz C, escrita en Rust, como ahora |
 | Seguimiento de procesos | Llamadas a Linux (`pidfd`, subreaper) desde Rust |
 | Bandeja, notificaciones, portales | No: es D-Bus, y Rust basta |
 | Interfaz y dibujo | No: el coste está en copias, no en el lenguaje |
 
 El C propio, si hace falta, va detrás de `plat`.
+
+## Qué aprovechar de otros proyectos propios
+
+| Proyecto | Uso aquí |
+| --- | --- |
+| Bitemu | `audio_alsa.c` como referencia para el audio de voz. ALSA `default` suele pasar por PipeWire o PulseAudio, y evita dos implementaciones |
+| RunGameScriptLinux | Variables de Proton, creación del prefijo y el aviso de no ponerlo en NTFS (fase 4) |
+| pack-unpack | Plantillas de PKGBUILD, Debian y publicación (fase 6) |
+| powergov | Opcional: perfil de energía mientras se juega, si el servicio está activo |
+| NTDL | Lectura de datos de la GPU, útil para el diagnóstico |
+| bitgrain | No por ahora: decodifica su formato `.bg`, y Steam sirve JPEG y PNG |
+
+Son GPL o LGPL, salvo `powergov` y `RunGameScriptLinux`, que no declaran
+licencia, y este repositorio es MIT: para copiar código, su autor tiene que
+publicarlo también bajo MIT.
