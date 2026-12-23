@@ -1144,6 +1144,26 @@ fn account_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Ac
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     egui::Popup::menu(&resp).width(t.dense(250.0)).show(|ui| account_menu_rows(app, ui, t, actions, &me));
 }
+/// The statuses to choose from, in a menu: the one picked just now.
+pub fn status_items(ui: &mut Ui, t: &Theme, current: PersonaState) -> Option<PersonaState> {
+    let pad = t.padding_of(&t.components.menu_item).x;
+    let mut picked = None;
+    for s in PersonaState::SELECTABLE {
+        let on = current == s;
+        let r = w::menu_item_tinted(ui, t, "", &i18n::tr_dyn(s.label()), on.then_some(t.accent));
+        let probe = model::Persona { state: s, ..Default::default() };
+        status_mark(ui.painter(), egui::pos2(r.rect.left() + pad, r.rect.center().y), t.dense(5.0), s, status_color(t, &probe));
+        if on {
+            ui.painter().text(egui::pos2(r.rect.right() - pad, r.rect.center().y), Align2::RIGHT_CENTER, icons::CHECK, t.font_of(&t.components.menu_item), t.accent);
+        }
+        if r.clicked() {
+            picked = Some(s);
+            ui.close();
+        }
+    }
+    picked
+}
+
 
 /// The rows of [`account_menu`], kept short: your status and the wallet
 /// open side menus on hover.
@@ -1155,18 +1175,8 @@ fn account_menu_rows(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut V
     status_mark(ui.painter(), egui::pos2(r.rect.left() + pad, r.rect.center().y), t.dense(5.0), me.state, status_color(t, me));
     egui::containers::menu::SubMenu::new().show(ui, &r, |ui| {
         ui.set_min_width(sub_width);
-        for s in PersonaState::SELECTABLE {
-            let on = me.state == s;
-            let r = w::menu_item_tinted(ui, t, "", &i18n::tr_dyn(s.label()), on.then_some(t.accent));
-            let probe = model::Persona { state: s, ..Default::default() };
-            status_mark(ui.painter(), egui::pos2(r.rect.left() + pad, r.rect.center().y), t.dense(5.0), s, status_color(t, &probe));
-            if on {
-                ui.painter().text(egui::pos2(r.rect.right() - pad, r.rect.center().y), Align2::RIGHT_CENTER, icons::CHECK, t.font_of(&t.components.menu_item), t.accent);
-            }
-            if r.clicked() {
-                app.client.send(Command::SetPersonaState(s));
-                ui.close();
-            }
+        if let Some(s) = status_items(ui, t, me.state) {
+            app.client.send(Command::SetPersonaState(s));
         }
     });
     ui.separator();

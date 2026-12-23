@@ -500,14 +500,8 @@ fn status_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, me: &Persona) {
     ui.painter().text(pos2(rect.right() - caret / 2.0, rect.center().y), Align2::CENTER_CENTER, if open { icons::CARET_UP } else { icons::CARET_DOWN }, w::font(caret), t.text_dim);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Change your status"));
     egui::Popup::menu(&resp).width(t.dense(200.0)).show(|ui| {
-        for s in PersonaState::SELECTABLE {
-            let r = w::menu_item(ui, t, "", &i18n::tr_dyn(s.label()));
-            let c = status_color(t, &Persona { state: s, ..Default::default() });
-            let pad = t.padding_of(&t.components.menu_item).x;
-            crate::shell::status_mark(ui.painter(), pos2(r.rect.left() + pad, r.rect.center().y), 5.0, s, c);
-            if r.clicked() {
-                app.client.send(Command::SetPersonaState(s));
-            }
+        if let Some(s) = crate::shell::status_items(ui, t, me.state) {
+            app.client.send(Command::SetPersonaState(s));
         }
     });
 }

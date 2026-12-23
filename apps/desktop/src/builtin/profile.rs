@@ -470,7 +470,9 @@ fn header(ui: &mut Ui, t: &Theme, d: &FrameData, here: Here, side: f32, go: &mut
                 });
                 let color = crate::shell::status_color(t, &d.persona);
                 let r = ui.add(egui::Label::new(w::body_m(t, &d.status, color)).sense(Sense::click()));
-                if let Some(game) = d.persona.game_app_id.filter(|_| d.persona.in_game()) {
+                if d.mine {
+                    status_menu(&r.clone().on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Change your status")), t, d, go);
+                } else if let Some(game) = d.persona.game_app_id.filter(|_| d.persona.in_game()) {
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         go.push(Go::Game(game));
                     }
@@ -567,6 +569,15 @@ fn header(ui: &mut Ui, t: &Theme, d: &FrameData, here: Here, side: f32, go: &mut
     });
 }
 
+/// Choose your own status from `r`.
+fn status_menu(r: &egui::Response, t: &Theme, d: &FrameData, go: &mut Vec<Go>) {
+    egui::Popup::menu(r).width(t.dense(200.0)).show(|ui| {
+        if let Some(s) = crate::shell::status_items(ui, t, d.persona.state) {
+            go.push(Go::Send(Command::SetPersonaState(s)));
+        }
+    });
+}
+
 /// Status, badges, links with counts; then friends.
 fn side_column(ui: &mut Ui, t: &Theme, d: &FrameData, here: Here, go: &mut Vec<Go>) {
     let row = &t.components.profile_row;
@@ -576,7 +587,13 @@ fn side_column(ui: &mut Ui, t: &Theme, d: &FrameData, here: Here, go: &mut Vec<G
         ui.spacing_mut().item_spacing.y = t.spacing.xs + 2.0;
         let color = crate::shell::status_color(t, &d.persona);
         let status = i18n::tr_dyn(d.persona.state.label());
-        w::list_row(ui, t, row, None, t!("Status"), &status, Some(color), false);
+        if d.mine {
+            // Yours: a menu to change it.
+            let r = w::list_row(ui, t, row, None, t!("Status"), &status, Some(color), false).on_hover_text(t!("Change your status"));
+            status_menu(&r, t, d, go);
+        } else {
+            w::list_row(ui, t, row, None, t!("Status"), &status, Some(color), false).on_hover_cursor(egui::CursorIcon::Default);
+        }
         if !d.open {
             ui.label(w::body_m(t, if d.visibility == Visibility::FriendsOnly { t!("This profile is visible to friends only") } else { t!("This profile is private") }, t.text_dim));
             return;
@@ -1230,7 +1247,9 @@ fn unlocked_text(b: &model::Badge) -> String {
 
 /// A badge picture with its name and details on hover.
 pub(super) fn badge_icon(ui: &mut Ui, t: &Theme, badge: &model::Badge, size: f32) {
-    let (r, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    // Some badges have no page on Steam.
+    let page = !badge.url.is_empty();
+    let (r, resp) = ui.allocate_exact_size(vec2(size, size), if page { Sense::click() } else { Sense::hover() });
     match &badge.icon {
         Some(u) => {
             if !w::paint_contain(ui, r, u, Align2::CENTER_CENTER) {
@@ -1240,7 +1259,8 @@ pub(super) fn badge_icon(ui: &mut Ui, t: &Theme, badge: &model::Badge, size: f32
         None => w::placeholder(ui, t, r, "", t.corner_small()),
     }
     let tip = [badge.title.clone(), badge.detail.clone(), unlocked_text(badge)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
-    if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !badge.url.is_empty() {
+    let resp = resp.on_hover_text(tip);
+    if page && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         crate::links::open_http(&badge.url);
     }
 }
