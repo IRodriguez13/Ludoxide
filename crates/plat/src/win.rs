@@ -20,6 +20,7 @@ pub const HAS_REGISTRY: bool = true;
 pub const LIBRARIES_ON_PATH: bool = true;
 pub const LAUNCHERS_LEAVE_GAMES: bool = true;
 pub const GAMES_MAY_BE_32_BIT: bool = true;
+pub const SEE_THROUGH_FROM_THE_START: bool = false;
 
 pub fn steamclient_files(is64: bool) -> &'static [&'static str] {
     if is64 { &["steamclient64.dll", "steamclient.dll"] } else { &["steamclient32.dll", "steamclient.dll"] }

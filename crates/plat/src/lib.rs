@@ -25,6 +25,10 @@ pub const DRAG_STRIP: f32 = imp::DRAG_STRIP;
 /// window, so the app never hears the button's release?
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = imp::WINDOW_DRAG_KEEPS_POINTER;
 
+/// Must the first window ask for a see-through one, for a later window (the
+/// overlay over a game) to be? The graphics setup is chosen with the first.
+pub const SEE_THROUGH_FROM_THE_START: bool = imp::SEE_THROUGH_FROM_THE_START;
+
 /// Who draws the tray icon's menu: we do, where clicks on the icon are
 /// reported; otherwise the system does, from a list of items.
 pub const TRAY_MENU_IS_OURS: bool = imp::TRAY_MENU_IS_OURS;

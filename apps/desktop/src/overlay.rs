@@ -1283,9 +1283,17 @@ fn friend_row(app: &mut SteamApp, ui: &mut Ui, t: &Theme, p: &Persona, actions: 
     }
     let color = crate::shell::status_color(t, p);
     let name_color = if p.in_game() { t.in_game } else if offline { t.text_dim } else { t.text };
-    ui.painter().text(pos2(av.right() + 10.0, rect.top() + 15.0), Align2::LEFT_CENTER, &p.name, w::font_semibold(13.5), name_color);
-    ui.painter().text(pos2(av.right() + 10.0, rect.top() + 32.0), Align2::LEFT_CENTER, crate::shell::status_text(&app.state, p), w::font(11.5), if offline { t.text_faint } else { color });
     let unread = app.state.unread.get(&p.steam_id).copied().unwrap_or(0);
+    // Up to the unread count, or the quick buttons.
+    let end = rect.right() - if unread > 0 { 28.0 } else if over { 72.0 } else { 6.0 };
+    let x = av.right() + 10.0;
+    for (y, text, font, color) in [
+        (15.0, p.name.clone(), w::font_semibold(13.5), name_color),
+        (32.0, crate::shell::status_text(&app.state, p), w::font(11.5), if offline { t.text_faint } else { color }),
+    ] {
+        let g = crate::builtin::friends::fit(ui, text, font, color, end - x);
+        ui.painter().galley(pos2(x, rect.top() + y - g.size().y / 2.0), g, color);
+    }
     if unread > 0 {
         let c = pos2(rect.right() - 14.0, rect.center().y);
         ui.painter().circle_filled(c, 9.0, t.accent);

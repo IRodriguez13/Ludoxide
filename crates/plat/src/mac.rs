@@ -16,6 +16,7 @@ const STEAM_ID: &str = "com.valvesoftware.steam";
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY_MENU_IS_OURS: bool = true;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = false;
+pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
 pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
     &["steamclient.dylib", "libsteamclient.dylib"]

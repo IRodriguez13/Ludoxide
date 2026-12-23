@@ -12,6 +12,7 @@ pub const DRAG_STRIP: f32 = 14.0;
 /// Desktops draw it from the items sent over D-Bus.
 pub const TRAY_MENU_IS_OURS: bool = false;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
+pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
 const NO_STEAMCLIENT: &str = "Steam features aren't available in Linux games yet";
 
