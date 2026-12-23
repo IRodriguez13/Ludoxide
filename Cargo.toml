@@ -79,11 +79,51 @@ strip = true
 [profile.dev]
 debug = "line-tables-only"
 
-# Fast image decoding even in debug builds; no debug info for dependencies.
-[profile.dev.package."*"]
-opt-level = 2
-debug = false
-
-# Video frames are converted pixel by pixel: keep that fast in debug builds.
-[profile.dev.package.video]
-opt-level = 3
+# Dependencies carry no debug info, and only those that do heavy work while
+# the app runs (drawing, pictures, unpacking, checksums) are optimized: doing
+# it for all of them took most of a first build.
+[profile.dev.package]
+"*" = { debug = false }
+adler2 = { opt-level = 2 }
+aes = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+ecolor = { opt-level = 2 }
+egui = { opt-level = 2 }
+egui_glow = { opt-level = 2 }
+emath = { opt-level = 2 }
+epaint = { opt-level = 2 }
+fast_image_resize = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+fearless_simd = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+hashbrown = { opt-level = 2 }
+harfrust = { opt-level = 2 }
+image = { opt-level = 2 }
+image-webp = { opt-level = 2 }
+kurbo = { opt-level = 2 }
+lzma-rust2 = { opt-level = 2 }
+memchr = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+moxcms = { opt-level = 2 }
+num-bigint-dig = { opt-level = 2 }
+opusic-sys = { opt-level = 2 }
+png = { opt-level = 2 }
+pxfm = { opt-level = 2 }
+read-fonts = { opt-level = 2 }
+resvg = { opt-level = 2 }
+ruzstd = { opt-level = 2 }
+serde_json = { opt-level = 2 }
+sha1 = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+simd-adler32 = { opt-level = 2 }
+skrifa = { opt-level = 2 }
+tiny-skia = { opt-level = 2 }
+tiny-skia-path = { opt-level = 2 }
+usvg = { opt-level = 2 }
+vello_common = { opt-level = 2 }
+vello_cpu = { opt-level = 2 }
+zune-core = { opt-level = 2 }
+zune-jpeg = { opt-level = 2 }
+# Video frames are converted pixel by pixel.
+video = { opt-level = 3 }
