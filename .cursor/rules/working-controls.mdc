@@ -9,5 +9,8 @@ alwaysApply: true
   can't, hide it or say why when it's used.
 - No fake success: no empty functions, no `Ok(())` for work not done. Return an
   error the user can read.
+- The demo answers every button too (`apps/desktop/src/demo/account.rs`): a new
+  `Command` gets an answer there. Pressing something always shows a change.
 - "Done" needs evidence: the control was used in the running app, or a test
-  covers what it calls.
+  covers what it calls. `make buttons PAGE=store:cart` presses everything on a
+  page and lists what does nothing.

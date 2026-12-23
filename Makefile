@@ -18,6 +18,7 @@ endif
 CARGO ?= cargo
 ARGS ?=
 DEMO := --demo --separate --no-local
+TARGET := $(abspath $(or $(CARGO_TARGET_DIR),target))
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' | expand -t 16
@@ -43,8 +44,15 @@ test: ## Run every test
 check: ## Look for compile errors, without building
 	$(CARGO) check --locked --workspace --all-targets
 
-buttons: ## Press every button of a page and list what does nothing (PAGE=store:cart)
-	$(CARGO) run --locked -p steam-rs -- $(DEMO) --check-buttons=$(or $(PAGE),store) $(ARGS)
+# It presses settings and links too: a home of its own (in target, so `make
+# clean` takes it away), and no browser or other programs.
+buttons: ## Press every button of a page and list what does nothing (PAGE=store:cart; Linux)
+	$(CARGO) build --locked -p steam-rs
+	@env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+		XAUTHORITY="$${XAUTHORITY:-$$HOME/.Xauthority}" \
+		HOME="$$(mktemp -d "$(TARGET)/button-check.XXXXXX")" \
+		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PATH=/nonexistent \
+		"$(TARGET)/debug/steam-rs" $(DEMO) --check-buttons=$(or $(PAGE),store) $(ARGS)
 
 layout: ## Look for overlapping text on every page (opens a window for a minute)
 	$(CARGO) run --locked -p steam-rs -- $(DEMO) --check-layout $(ARGS)

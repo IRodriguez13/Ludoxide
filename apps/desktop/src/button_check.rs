@@ -2,6 +2,10 @@
 //! a page of the demo, one at a time, menus and dialogs included, and prints
 //! what does nothing to be seen. Only in debug builds; `make buttons` runs it.
 //!
+//! It presses settings and links too, so it only runs with a home folder of
+//! its own: `make buttons` gives it one, and hides the browser, the file
+//! chooser and every other program from it.
+//!
 //! Some lines are fine (the tab that's already open does nothing): it's a
 //! list to go through, so it never fails.
 
@@ -59,6 +63,11 @@ pub struct ButtonCheck {
 impl ButtonCheck {
     pub fn new() -> Option<Self> {
         let v = std::env::args().find_map(|a| a.strip_prefix("--check-buttons=").map(String::from)).filter(|_| cfg!(debug_assertions))?;
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+        if !home.file_name().is_some_and(|n| n.to_string_lossy().starts_with("button-check.")) {
+            eprintln!("--check-buttons would change your own settings: run `make buttons` instead");
+            std::process::exit(2);
+        }
         let (page, arg) = v.split_once(':').map_or((v.as_str(), None), |(p, a)| (p, Some(a.to_string())));
         Some(Self { page: page.into(), arg, phase: Phase::Load, since: 0.0, tried: HashSet::new(), dead: 0, closed: 0, events: Vec::new() })
     }
