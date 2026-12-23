@@ -272,7 +272,7 @@
 "Install location detection looks for an existing Steam install." = "Поиск папок опирается на установленный Steam."
 "{n} games · {size}" = "игр: {n} · {size}"
 "Open" = "Открыть"
-"A native Steam client written in Rust." = "Нативный клиент Steam на Rust."
+"An unofficial client for Steam, written in Rust." = "Неофициальный клиент для Steam на Rust."
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "Не связано с Valve. Steam — товарный знак Valve Corporation."
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "Шрифты: Inter (OFL). Иконки: Phosphor (MIT). Описания протокола: SteamTracking/Protobufs."
 "Data folder: {path}" = "Папка данных: {path}"

@@ -272,7 +272,7 @@
 "Install location detection looks for an existing Steam install." = "La détection de l'emplacement cherche une installation Steam existante."
 "{n} games · {size}" = "{n} jeux · {size}"
 "Open" = "Ouvrir"
-"A native Steam client written in Rust." = "Un client Steam natif écrit en Rust."
+"An unofficial client for Steam, written in Rust." = "Un client non officiel pour Steam, écrit en Rust."
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "Sans lien avec Valve. Steam est une marque de Valve Corporation."
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "Polices : Inter (OFL). Icônes : Phosphor (MIT). Définitions du protocole : SteamTracking/Protobufs."
 "Data folder: {path}" = "Dossier des données : {path}"

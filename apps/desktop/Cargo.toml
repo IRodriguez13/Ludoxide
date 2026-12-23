@@ -1,6 +1,6 @@
 [package]
 name = "ludoxide"
-description = "A native Steam client written in Rust"
+description = "An unofficial client for Steam, written in Rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

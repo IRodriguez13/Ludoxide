@@ -1012,7 +1012,7 @@ fn about(ui: &mut Ui, t: &Theme) {
             w::app_icon(ui, t.dense(40.0));
             ui.vertical(|ui| {
                 ui.label(w::heading_s(t, format!("Ludoxide {}", env!("CARGO_PKG_VERSION")), t.text));
-                ui.label(w::body_m(t, t!("A native Steam client written in Rust."), t.text_dim));
+                ui.label(w::body_m(t, t!("An unofficial client for Steam, written in Rust."), t.text_dim));
             });
         });
         ui.label(w::body_s(t, t!("Not affiliated with Valve. Steam is a trademark of Valve Corporation."), t.text_faint));

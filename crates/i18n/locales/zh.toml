@@ -272,7 +272,7 @@
 "Install location detection looks for an existing Steam install." = "安装位置检测会查找已有的 Steam 安装。"
 "{n} games · {size}" = "{n} 款游戏 · {size}"
 "Open" = "打开"
-"A native Steam client written in Rust." = "用 Rust 编写的原生 Steam 客户端。"
+"An unofficial client for Steam, written in Rust." = "用 Rust 编写的非官方 Steam 客户端。"
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "与 Valve 无关。Steam 是 Valve Corporation 的商标。"
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "字体：Inter（OFL）。图标：Phosphor（MIT）。协议定义：SteamTracking/Protobufs。"
 "Data folder: {path}" = "数据文件夹：{path}"
