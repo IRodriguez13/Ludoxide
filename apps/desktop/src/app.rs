@@ -293,6 +293,7 @@ pub struct SteamApp {
     /// `--new-look-prompt`: show the "try the new look" question (previews).
     pub force_new_look_prompt: bool,
     layout_check: Option<crate::layout_check::LayoutCheck>,
+    button_check: Option<crate::button_check::ButtonCheck>,
     applied_zoom: f32,
     /// Sharp window icons for the display's scaling (Windows).
     window_icon: crate::window_icon::WindowIcon,
@@ -478,6 +479,7 @@ impl SteamApp {
             look_pending: None,
             force_new_look_prompt: std::env::args().any(|a| a == "--new-look-prompt"),
             layout_check: crate::layout_check::LayoutCheck::new(),
+            button_check: crate::button_check::ButtonCheck::new(),
             applied_zoom: 0.0,
             window_icon: Default::default(),
             icons_refreshed: false,
@@ -1387,6 +1389,9 @@ impl eframe::App for SteamApp {
         if raw_input.viewport_id != egui::ViewportId::ROOT {
             return;
         }
+        if let Some(c) = &mut self.button_check {
+            c.input(raw_input);
+        }
         self.preview_input(ctx, raw_input);
         let speed = self.prefs.scroll_speed.clamp(0.5, 3.0);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OtherWindowsScrollSpeed::ID), speed));
@@ -1592,6 +1597,10 @@ impl eframe::App for SteamApp {
         }
         if signed_in && let Some((page, arg)) = self.layout_check.as_mut().and_then(|c| c.tick(&ctx)) {
             self.go(page.into(), arg.map(String::from));
+        }
+        let here = format!("{} {}", self.prefs.page, self.current_arg.as_deref().unwrap_or_default());
+        if signed_in && let Some((page, arg)) = self.button_check.as_mut().and_then(|c| c.tick(&ctx, &here, self.toasts.len())) {
+            self.go(page, arg);
         }
     }
 

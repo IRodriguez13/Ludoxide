@@ -8,7 +8,7 @@
 -include local.mk
 
 .DEFAULT_GOAL := help
-.PHONY: help build release run demo demo-classic test check layout measure package clean
+.PHONY: help build release run demo demo-classic test check buttons layout measure package clean
 
 ifneq ($(OS),Windows_NT)
 TOOLCHAIN ?= $(or $(RUSTUP_TOOLCHAIN),stable)
@@ -42,6 +42,9 @@ test: ## Run every test
 
 check: ## Look for compile errors, without building
 	$(CARGO) check --locked --workspace --all-targets
+
+buttons: ## Press every button of a page and list what does nothing (PAGE=store:cart)
+	$(CARGO) run --locked -p steam-rs -- $(DEMO) --check-buttons=$(or $(PAGE),store) $(ARGS)
 
 layout: ## Look for overlapping text on every page (opens a window for a minute)
 	$(CARGO) run --locked -p steam-rs -- $(DEMO) --check-layout $(ARGS)
