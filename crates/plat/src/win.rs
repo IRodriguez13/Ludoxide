@@ -1,4 +1,10 @@
-use crate::{Font, Power};
+use crate::{Font, Power, Shortcut};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::os::windows::process::CommandExt;
+use std::process::Command;
+
+const NO_CONSOLE: u32 = 0x0800_0000;
 
 pub const DRAG_STRIP: f32 = 0.0;
 pub const TRAY: bool = true;
@@ -17,7 +23,6 @@ pub fn fallback_fonts() -> Vec<Font> {
 }
 
 pub fn power(what: Power) {
-    use std::os::windows::process::CommandExt;
     let flag = match what {
         // Comes back once the PC wakes up, so not on the UI's thread.
         Power::Sleep => {
@@ -36,8 +41,57 @@ pub fn power(what: Power) {
     // Windows' own tool, by its full path. "/t 0" closes programs normally.
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let tool = std::path::Path::new(&system).join("System32").join("shutdown.exe");
-    let no_console = 0x0800_0000;
-    if let Err(e) = std::process::Command::new(tool).args([flag, "/t", "0"]).creation_flags(no_console).spawn() {
+    if let Err(e) = Command::new(tool).args([flag, "/t", "0"]).creation_flags(NO_CONSOLE).spawn() {
         tracing::warn!("couldn't start shutdown.exe: {e}");
     }
+}
+
+pub fn init() {}
+
+const KEY: &str = r"HKCU\Software\Classes\steam\shell\open\command";
+
+fn reg(args: &[&str]) -> Option<String> {
+    let out = Command::new("reg").args(args).creation_flags(NO_CONSOLE).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The command registered for the links.
+pub fn link_handler() -> Option<String> {
+    let out = reg(&["query", KEY, "/ve"])?;
+    let line = out.lines().find(|l| l.contains("REG_SZ"))?;
+    Some(line.split("REG_SZ").nth(1)?.trim().to_string())
+}
+
+pub fn is_our_handler(handler: &str, exe: &Path) -> bool {
+    handler.to_lowercase().contains(&exe.display().to_string().to_lowercase())
+}
+
+pub fn claim_links(exe: &Path) -> Result<(), String> {
+    let cmd = format!("\"{}\" \"%1\"", exe.display());
+    let ok = reg(&["add", r"HKCU\Software\Classes\steam", "/ve", "/d", "URL:steam protocol", "/f"]).is_some()
+        && reg(&["add", r"HKCU\Software\Classes\steam", "/v", "URL Protocol", "/d", "", "/f"]).is_some()
+        && reg(&["add", KEY, "/ve", "/d", &cmd, "/f"]).is_some();
+    if ok { Ok(()) } else { Err("Windows refused the change".into()) }
+}
+
+pub fn release_links(old: Option<&str>, steam: Option<&Path>) -> Result<(), String> {
+    let official = steam.map(|root| format!("\"{}\" -- \"%1\"", root.join("steam.exe").display()));
+    let Some(cmd) = old.map(String::from).or(official) else { return Ok(()) };
+    reg(&["add", KEY, "/ve", "/d", &cmd, "/f"]).ok_or("Windows refused the change")?;
+    Ok(())
+}
+
+/// An internet shortcut.
+pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
+    let path = dir.join(format!("{}.url", s.file_name));
+    let mut text = format!("[InternetShortcut]\r\nURL={}\r\n", s.url);
+    if let Some(icon) = s.icon {
+        text.push_str(&format!("IconFile={}\r\nIconIndex=0\r\n", icon.display()));
+    }
+    std::fs::write(&path, text)?;
+    Ok(path)
+}
+
+pub fn reveal(path: &Path) -> bool {
+    Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn().is_ok()
 }

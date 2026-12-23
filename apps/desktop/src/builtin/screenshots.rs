@@ -867,16 +867,15 @@ impl Screenshots {
 
 /// Open the folder with the file selected, where the system can.
 fn show_on_disk(path: &Path) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn().is_ok() {
-            return;
+    let path = path.to_path_buf();
+    // The file manager may have to start first.
+    std::thread::spawn(move || {
+        if !plat::reveal(&path)
+            && let Some(dir) = path.parent()
+        {
+            local::open_folder(dir);
         }
-    }
-    if let Some(dir) = path.parent() {
-        local::open_folder(dir);
-    }
+    });
 }
 
 #[cfg(test)]

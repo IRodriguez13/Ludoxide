@@ -6,7 +6,8 @@
 //! must say so to its caller (an `Option`, an `Err`, a constant), never
 //! pretend it worked.
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
@@ -51,4 +52,54 @@ pub enum Power {
 /// power menu would: programs get to save and may object.
 pub fn power(what: Power) {
     imp::power(what)
+}
+
+/// Set the process up; call first thing in `main`.
+pub fn init() {
+    imp::init()
+}
+
+/// What opens `steam://` links now, in the system's own terms (a command, an
+/// app's id); only good for [`is_our_handler`] and [`release_links`].
+pub fn link_handler() -> Option<String> {
+    imp::link_handler()
+}
+
+/// Is `handler` this app, running from `exe`?
+pub fn is_our_handler(handler: &str, exe: &Path) -> bool {
+    imp::is_our_handler(handler, exe)
+}
+
+/// Open `steam://` links with `exe` from now on.
+pub fn claim_links(exe: &Path) -> Result<(), String> {
+    imp::claim_links(exe)
+}
+
+/// Give `steam://` links back to `old` (from [`link_handler`]), or else to the
+/// official client, installed in `steam`.
+pub fn release_links(old: Option<&str>, steam: Option<&Path>) -> Result<(), String> {
+    imp::release_links(old, steam)
+}
+
+/// A desktop shortcut that starts a game.
+pub struct Shortcut<'a> {
+    pub name: &'a str,
+    /// The name without what file names can't have.
+    pub file_name: &'a str,
+    pub app_id: u32,
+    pub url: &'a str,
+    /// The program that opens `url`.
+    pub exe: &'a Path,
+    pub icon: Option<&'a Path>,
+}
+
+/// Write it into `dir`, in the system's format. Returns the file.
+pub fn write_shortcut(dir: &Path, shortcut: &Shortcut) -> io::Result<PathBuf> {
+    imp::write_shortcut(dir, shortcut)
+}
+
+/// Show a file selected in the file manager. False if that isn't possible
+/// (then open its folder). May take a moment: not for the UI's thread.
+pub fn reveal(path: &Path) -> bool {
+    imp::reveal(path)
 }

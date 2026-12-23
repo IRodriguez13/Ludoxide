@@ -31,6 +31,7 @@ mod updater;
 mod window_icon;
 
 fn main() -> eframe::Result {
+    plat::init();
     // The elevated helper for a game's first-time setup (install scripts):
     // runs the steps it was given and exits, no window.
     let args: Vec<String> = std::env::args().collect();

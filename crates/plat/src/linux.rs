@@ -1,4 +1,7 @@
-use crate::{Font, Power};
+use crate::{Font, Power, Shortcut};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Taller than the resize edge (5 px) that covers its top.
 pub const DRAG_STRIP: f32 = 14.0;
@@ -11,7 +14,7 @@ pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
 pub fn fallback_fonts() -> Vec<Font> {
     let mut out = Vec::new();
     for pattern in ["lang=zh-cn", "lang=ja", "lang=ko", "lang=hi", "lang=th", "lang=ar", "lang=he", "charset=2726"] {
-        let Ok(found) = std::process::Command::new("fc-match").args(["-f", "%{index}\t%{file}", &format!("sans-serif:{pattern}")]).output() else {
+        let Ok(found) = Command::new("fc-match").args(["-f", "%{index}\t%{file}", &format!("sans-serif:{pattern}")]).output() else {
             break;
         };
         if let Some(font) = parse_fc_match(&String::from_utf8_lossy(&found.stdout))
@@ -41,11 +44,127 @@ pub fn power(what: Power) {
     };
     // It may wait for that password, so not on the UI's thread.
     std::thread::spawn(move || {
-        let done = ["systemctl", "loginctl"].iter().any(|tool| std::process::Command::new(tool).arg(action).status().is_ok_and(|s| s.success()));
+        let done = ["systemctl", "loginctl"].iter().any(|tool| Command::new(tool).arg(action).status().is_ok_and(|s| s.success()));
         if !done {
             tracing::warn!("neither systemctl nor loginctl could {action} the PC");
         }
     });
+}
+
+/// Memory goes back to the system sooner. By default glibc keeps a separate
+/// heap for up to eight threads per core, and stops returning big blocks
+/// (pictures, mostly) once it has freed a few.
+pub fn init() {
+    // SAFETY: only sets the allocator's options; no other thread runs yet.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
+}
+
+const SCHEME: &str = "x-scheme-handler/steam";
+const DESKTOP_ID: &str = "steaminrust-links.desktop";
+
+fn data_home() -> Option<PathBuf> {
+    let set = |var| std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute());
+    set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")))
+}
+
+/// The id of the .desktop file that opens them.
+pub fn link_handler() -> Option<String> {
+    let out = Command::new("xdg-mime").args(["query", "default", SCHEME]).output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+pub fn is_our_handler(handler: &str, exe: &Path) -> bool {
+    let file = data_home().map(|d| d.join("applications").join(DESKTOP_ID));
+    handler == DESKTOP_ID && file.and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|text| text.contains(&format!("Exec={} ", exec_word(exe))))
+}
+
+pub fn claim_links(exe: &Path) -> Result<(), String> {
+    // xdg-open passes over programs whose path has to be quoted.
+    if exec_word(exe).starts_with('"') {
+        return Err("Move SteamInRust to a folder without spaces or symbols in its path to open steam:// links.".into());
+    }
+    let dir = data_home().ok_or("No home folder found")?.join("applications");
+    let entry = format!("[Desktop Entry]\nType=Application\nName=SteamInRust\nExec={} %u\nNoDisplay=true\nMimeType={SCHEME};\n", exec_word(exe));
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(DESKTOP_ID), entry)).map_err(|e| e.to_string())?;
+    set_handler(DESKTOP_ID)
+}
+
+pub fn release_links(old: Option<&str>, _steam: Option<&Path>) -> Result<(), String> {
+    set_handler(old.unwrap_or("steam.desktop"))?;
+    if let Some(dir) = data_home() {
+        let _ = std::fs::remove_file(dir.join("applications").join(DESKTOP_ID));
+    }
+    Ok(())
+}
+
+fn set_handler(id: &str) -> Result<(), String> {
+    match Command::new("xdg-mime").args(["default", id, SCHEME]).status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(_) => Err("The system refused the change".into()),
+        Err(_) => Err("xdg-mime isn't installed (package xdg-utils)".into()),
+    }
+}
+
+/// A program's path as one word of a .desktop file's `Exec`: if it needs
+/// quotes, with the escapes for them and then those every value needs.
+fn exec_word(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if path.chars().all(|c| c.is_alphanumeric() || "/-_.+".contains(c)) {
+        return path.into_owned();
+    }
+    let mut out = String::from("\"");
+    for c in path.chars() {
+        match c {
+            '"' | '`' | '$' => out.extend(["\\\\", &c.to_string()]),
+            '\\' => out.push_str("\\\\\\\\"),
+            '%' => out.push_str("%%"),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
+/// A .desktop file, marked as one the user trusts to run.
+pub fn write_shortcut(dir: &Path, s: &Shortcut) -> io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(format!("{}.desktop", s.file_name));
+    // Windows programs' icons can't be used; Steam's own icon for the game may be there.
+    let icon = s.icon.filter(|i| i.extension().is_some_and(|e| ["png", "svg", "xpm"].iter().any(|x| e.eq_ignore_ascii_case(x))));
+    let icon = icon.map(|i| i.display().to_string()).unwrap_or_else(|| format!("steam_icon_{}", s.app_id));
+    let value = |v: &str| v.replace('\\', "\\\\").replace(['\n', '\r'], " ");
+    let entry = format!("[Desktop Entry]\nType=Application\nName={}\nExec={} {}\nIcon={}\nCategories=Game;\n", value(s.name), exec_word(s.exe), s.url, value(&icon));
+    std::fs::write(&path, entry)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    // GNOME wants this too; elsewhere it does nothing.
+    let _ = Command::new("gio").args(["set", "-t", "string"]).arg(&path).args(["metadata::trusted", "true"]).stderr(std::process::Stdio::null()).status();
+    Ok(path)
+}
+
+/// Every file manager that can answers this D-Bus call.
+pub fn reveal(path: &Path) -> bool {
+    let shown = Command::new("dbus-send")
+        .args(["--session", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems"])
+        .args([format!("array:string:{}", file_uri(path)), "string:".into()])
+        .output();
+    shown.is_ok_and(|o| o.status.success())
+}
+
+fn file_uri(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -60,5 +179,15 @@ mod tests {
         assert_eq!(parse_fc_match("65536\t/f/Noto[wght].ttf"), font("/f/Noto[wght].ttf", 0));
         assert_eq!(parse_fc_match("0\t/f/unifont.pcf.gz"), None);
         assert_eq!(parse_fc_match(""), None);
+    }
+
+    #[test]
+    fn paths_survive_the_formats() {
+        assert_eq!(exec_word(Path::new("/opt/steam-rs")), "/opt/steam-rs");
+        assert_eq!(exec_word(Path::new("/opt/my apps/steam-rs")), "\"/opt/my apps/steam-rs\"");
+        // The spec's own example: a dollar sign needs two backslashes in the file.
+        assert_eq!(exec_word(Path::new("/a$b%c")), "\"/a\\\\$b%%c\"");
+        // dbus-send splits lists at commas, so those are encoded as well.
+        assert_eq!(file_uri(Path::new("/tmp/año, 1.png")), "file:///tmp/a%C3%B1o%2C%201.png");
     }
 }
