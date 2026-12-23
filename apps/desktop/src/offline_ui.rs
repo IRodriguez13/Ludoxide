@@ -5,7 +5,7 @@
 
 use crate::app::SteamApp;
 use client::{Command, Event, Link};
-use egui::{Align2, Color32, CornerRadius, Margin, Sense, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, Margin, Sense, Stroke, Ui, vec2};
 use i18n::t;
 use ui::{Theme, icons, widgets as w};
 
@@ -59,10 +59,6 @@ pub fn on_event(app: &mut SteamApp, e: &Event, now: f64) {
                 }
                 Link::Reconnecting { .. } => {}
             }
-        }
-        Event::CloudSkipped { app_id } => {
-            let name = app.state.app_name(*app_id).unwrap_or_default().to_string();
-            app.toast(now, name, t!("Offline: Steam Cloud wasn't checked. Your saves upload when you're back online."));
         }
         _ => {}
     }
@@ -244,33 +240,4 @@ pub fn downloads_notice(app: &SteamApp, ui: &mut Ui, t: &Theme) {
             notice(ui, t, t!("Downloads are paused while you're offline. They continue once you're back online.").to_string());
         });
     }
-}
-
-/// Play time on a game's page, with time played offline in Ludoxide
-/// that Steam doesn't have yet.
-pub fn playtime_value(state: &client::State, app_id: model::AppId, steam_minutes: Option<u64>) -> (String, Option<String>) {
-    let (offline_total, not_sent) = state.offline_playtime.get(&app_id).copied().unwrap_or((0, 0));
-    let extra = not_sent / 60;
-    let value = match (steam_minutes, extra) {
-        (None, 0) => "—".to_string(),
-        (m, extra) => ui::playtime(m.unwrap_or(0) + extra),
-    };
-    let tip = (offline_total >= 60).then(|| {
-        if not_sent >= 60 {
-            t!("Includes {time} played offline that Steam doesn't have yet. It's sent to your Steam profile when you're back online.", time = ui::playtime(not_sent / 60))
-        } else {
-            t!("{time} of it was played offline and has been sent to Steam.", time = ui::playtime(offline_total / 60))
-        }
-    });
-    (value, tip)
-}
-
-/// Draw a small "cloud upload waiting" mark on a game page's play bar.
-pub fn cloud_pending(ui: &mut Ui, t: &Theme, state: &client::State, app_id: model::AppId) {
-    if !state.cloud_pending.contains(&app_id) {
-        return;
-    }
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icons::CLOUD_CHECK, w::font(16.0), t.away);
-    resp.on_hover_text(t!("Saves changed offline. They upload to Steam Cloud when you're back online."));
 }

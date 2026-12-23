@@ -31,23 +31,15 @@ pub struct Prefs {
     /// The shortcut that opens the in-game overlay (`"shift+Tab"`, as
     /// `global_hotkey` writes it).
     pub overlay_hotkey: String,
-    /// The key that takes a screenshot in a game (`"F12"`, as `global_hotkey`
-    /// writes it).
-    pub screenshot_hotkey: String,
     /// Account to sign in automatically at startup (cleared on log out).
     pub auto_login: Option<String>,
     /// Interface language code; `None` follows the system.
     pub language: Option<String>,
     pub close_to_tray: bool,
-    /// Close the official Steam client we started for a game once it's over.
-    #[serde(default = "yes")]
-    pub close_steam: bool,
     /// Show the account picker at startup instead of signing in automatically.
     pub ask_account: bool,
     #[serde(default = "yes")]
     pub auto_updates: bool,
-    #[serde(default = "yes")]
-    pub cloud: bool,
     #[serde(default = "yes")]
     pub toast_messages: bool,
     #[serde(default = "yes")]
@@ -85,8 +77,6 @@ pub struct Prefs {
     /// The one-time "try the new look" question has been answered (or
     /// wasn't needed: a new install starts on the new look).
     pub new_look_offered: bool,
-    /// The in-game FPS counter's corner (or off).
-    pub fps_corner: crate::builtin::settings::FpsCorner,
 }
 
 /// `--offscreen`: keep the window far off the screen (previews and
@@ -161,14 +151,11 @@ impl Default for Prefs {
             page: "library".into(),
             overlay_enabled: true,
             overlay_hotkey: crate::overlay::DEFAULT_HOTKEY.into(),
-            screenshot_hotkey: crate::overlay::DEFAULT_SCREENSHOT_KEY.into(),
             auto_login: None,
             language: None,
             close_to_tray: true,
-            close_steam: true,
             ask_account: false,
             auto_updates: true,
-            cloud: true,
             toast_messages: true,
             toast_notifications: true,
             wants_offline: false,
@@ -187,7 +174,6 @@ impl Default for Prefs {
             bigpicture_saver_pictures: Vec::new(),
             tray_icon: ui::brand::Logo::default(),
             new_look_offered: false,
-            fps_corner: Default::default(),
         }
     }
 }
@@ -266,14 +252,8 @@ pub struct SteamApp {
     launch_only: bool,
     /// Main window is hidden in the tray.
     pub(crate) hidden: bool,
-    /// The game whose launch waits on a question (a Steam Cloud conflict).
-    pub launch_question: Option<model::AppId>,
-    /// Where the main window was when that question brought it up.
-    question_raised: Option<crate::launch_question::WindowWas>,
-    /// When the raised window stops being kept above other windows.
-    question_on_top_until: Option<f64>,
-    /// `--demo`: feeds made-up events in (a link's "start this game" shows
-    /// a sample Steam Cloud conflict instead of starting anything).
+    /// `--demo`: feeds made-up events in (a link's "start this game" only
+    /// says it runs).
     demo_events: Option<mpsc::Sender<Event>>,
     /// Friends whose calls were already announced.
     ringing: Vec<model::SteamId>,
@@ -357,18 +337,14 @@ impl SteamApp {
 
         let flags = std::sync::Arc::new(std::sync::Mutex::new(crate::builtin::settings::AppFlags {
             close_to_tray: prefs.close_to_tray,
-            close_steam: prefs.close_steam,
             ask_account: prefs.ask_account,
             auto_updates: prefs.auto_updates,
-            cloud: prefs.cloud,
             toast_messages: prefs.toast_messages,
             toast_notifications: prefs.toast_notifications,
             tray_icon: prefs.tray_icon,
             start_big_picture: prefs.bigpicture_start,
             scroll_speed: prefs.scroll_speed,
-            fps_corner: prefs.fps_corner,
             overlay_hotkey: prefs.overlay_hotkey.clone(),
-            screenshot_hotkey: prefs.screenshot_hotkey.clone(),
         }));
         let mut registry = crate::builtin::registry(rt.handle().clone(), cc.egui_ctx.clone(), flags.clone());
         for id in &prefs.disabled {
@@ -453,9 +429,6 @@ impl SteamApp {
             launch_only: link.as_deref().is_some_and(|l| matches!(crate::links::parse(l), Some(crate::links::Link::Run(_)))),
             pending_links: link.into_iter().collect(),
             hidden: false,
-            launch_question: None,
-            question_raised: None,
-            question_on_top_until: None,
             demo_events: demo.then(|| demo_tx.clone()),
             ringing: Vec::new(),
             applied_theme: None,
@@ -473,9 +446,7 @@ impl SteamApp {
             unfullscreen_asked: f64::MIN,
             taskbar: Default::default(),
         };
-        // The overlay's shortcut from the saved settings (the game's
-        // steamclient gets it with every launch).
-        app.apply_hotkeys();
+        app.overlay.set_hotkey(&app.prefs.overlay_hotkey);
         // `--page=inventory --arg=listings`: open a page at startup (handy with --demo).
         let flag = |name: &str| std::env::args().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(String::from));
         if let Some(page) = flag("page") {
@@ -820,59 +791,6 @@ impl SteamApp {
         }
     }
 
-    /// A launch waiting on a question (a Steam Cloud conflict) shows it:
-    /// the main window comes back from the tray or the taskbar, goes on top
-    /// and flashes, and once answered goes back where it was. See
-    /// `launch_question`.
-    fn keep_launch_question_visible(&mut self, ctx: &egui::Context) {
-        use crate::launch_question::{Step, WindowWas, step};
-        self.launch_question = None;
-        if self.state.phase == Phase::LoggedIn {
-            let mut actions = Vec::new();
-            let env = Env { state: &self.state, local: &self.local, theme: &self.prefs.theme, zoom: self.prefs.zoom, client: &self.client, actions: &mut actions };
-            self.launch_question = self.registry.with_ext::<crate::builtin::library::Library, _>("library", env, |lib, _| lib.launch_question()).flatten();
-        }
-        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
-        match step(self.launch_question.is_some(), self.question_raised, self.hidden, minimized) {
-            Step::Raise(was) => {
-                self.question_raised = Some(was);
-                self.show_window(ctx);
-                // In front of the desktop, a browser or a game launcher,
-                // even when Windows won't hand over the keyboard focus: on
-                // top for a moment (then in front like any window, so it
-                // doesn't cover everything while you decide), and flashing
-                // on the taskbar.
-                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
-                if !offscreen() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Critical));
-                }
-                self.question_on_top_until = Some(ctx.input(|i| i.time) + 1.5);
-                ctx.request_repaint();
-            }
-            Step::PutBack(was) => {
-                self.question_raised = None;
-                if self.question_on_top_until.take().is_some() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
-                }
-                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
-                match was {
-                    WindowWas::Tray => self.to_background(ctx),
-                    WindowWas::Minimized => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
-                    WindowWas::Shown => {}
-                }
-            }
-            Step::Nothing => {}
-        }
-        if let Some(until) = self.question_on_top_until {
-            let now = ctx.input(|i| i.time);
-            if now >= until {
-                self.question_on_top_until = None;
-                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(until - now));
-            }
-        }
-    }
 
     fn handle_links(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         use crate::links::Link;
@@ -897,14 +815,13 @@ impl SteamApp {
             match crate::links::parse(&raw) {
                 // A non-Steam game: the library knows how to start it.
                 Some(Link::Run(id)) if id & 0x8000_0000 != 0 => actions.push(nav("library", Some(format!("play:{id}")))),
-                // The demo never starts anything: it asks the sample Steam
-                // Cloud question a real launch can ask.
+                // The demo never starts anything: it says the game runs.
                 Some(Link::Run(id)) if self.demo_events.is_some() && self.state.app_name(id).is_some() => {
                     let now = ctx.input(|i| i.time);
                     let name = self.state.app_name(id).unwrap_or_default().to_string();
                     self.launch_popup = Some(crate::launch_popup::LaunchPopup::new(id, name, now));
                     if let Some(tx) = &self.demo_events {
-                        let _ = tx.send(crate::demo::cloud_conflict(id));
+                        let _ = tx.send(Event::GameStarted { app_id: id });
                         ctx.request_repaint_after(std::time::Duration::from_millis(30));
                     }
                 }
@@ -1305,14 +1222,6 @@ impl SteamApp {
     pub(crate) fn shared_flags(&self) -> crate::builtin::settings::SharedFlags {
         self.flags.clone()
     }
-
-    /// Give the overlay (and the next game's steamclient) the shortcut and the
-    /// screenshot key.
-    fn apply_hotkeys(&mut self) {
-        self.overlay.set_hotkey(&self.prefs.overlay_hotkey);
-        client::ingame::set_hotkey(&self.prefs.overlay_hotkey);
-        client::ingame::set_screenshot_hotkey(&self.prefs.screenshot_hotkey);
-    }
 }
 
 impl eframe::App for SteamApp {
@@ -1382,27 +1291,19 @@ impl eframe::App for SteamApp {
         {
             let f = self.flags.lock().unwrap().clone();
             self.prefs.close_to_tray = f.close_to_tray;
-            self.prefs.close_steam = f.close_steam;
-            client::set_close_steam(f.close_steam);
             self.prefs.ask_account = f.ask_account;
             self.prefs.bigpicture_start = f.start_big_picture;
             self.prefs.scroll_speed = f.scroll_speed.clamp(0.5, 3.0);
             self.prefs.auto_updates = f.auto_updates;
             self.prefs.toast_messages = f.toast_messages;
             self.prefs.toast_notifications = f.toast_notifications;
-            self.prefs.fps_corner = f.fps_corner;
-            if self.prefs.overlay_hotkey != f.overlay_hotkey || self.prefs.screenshot_hotkey != f.screenshot_hotkey {
+            if self.prefs.overlay_hotkey != f.overlay_hotkey {
                 self.prefs.overlay_hotkey = f.overlay_hotkey.clone();
-                self.prefs.screenshot_hotkey = f.screenshot_hotkey.clone();
-                self.apply_hotkeys();
+                self.overlay.set_hotkey(&self.prefs.overlay_hotkey);
             }
             if self.prefs.tray_icon != f.tray_icon {
                 self.prefs.tray_icon = f.tray_icon;
                 self.tray.set_icon(f.tray_icon);
-            }
-            if self.prefs.cloud != f.cloud {
-                self.prefs.cloud = f.cloud;
-                self.client.send(Command::CloudSettings { steam_root: Some(self.local.steam_root.clone()), disabled: if f.cloud { vec![] } else { self.state.apps.as_ref().map(|a| a.keys().copied().collect()).unwrap_or_default() } });
             }
         }
         self.drain_events(&ctx, &mut actions);
@@ -1410,7 +1311,6 @@ impl eframe::App for SteamApp {
         crate::bigpicture::poll(self, &ctx);
         self.handle_tray(&ctx, &mut actions);
         self.handle_links(&ctx, &mut actions);
-        self.keep_launch_question_visible(&ctx);
 
         self.finish_exit_with_game(&ctx);
 

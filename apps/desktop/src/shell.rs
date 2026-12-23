@@ -1289,54 +1289,21 @@ pub fn status_color(t: &Theme, p: &Persona) -> egui::Color32 {
     }
 }
 
-/// What a friend can be invited to while you play, like Steam's friend menu.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Invite {
-    /// The game's matchmaking lobby.
-    Lobby(model::AppId, u64),
-    /// The game itself, with its join string (rich presence `connect`).
-    Game(model::AppId, String),
-    /// Just start the game (it says nothing about how to join).
-    Play(model::AppId),
+/// The game a friend can be invited to while you play, with the button's label.
+pub fn invite_option(state: &client::State) -> Option<(model::AppId, String)> {
+    let app = state.playing?;
+    let game = state.app_name(app).unwrap_or_default().to_string();
+    Some((app, t!("Invite to play {game}", game = game).to_string()))
 }
 
-/// The invites that make sense right now, best first, with their labels.
-pub fn invite_options(state: &client::State) -> Vec<(Invite, String)> {
-    let Some(app) = state.playing else { return Vec::new() };
-    let mut out = Vec::new();
-    if let Some(lobby) = state.game_lobby {
-        out.push((Invite::Lobby(app, lobby), t!("Invite to lobby").to_string()));
-    }
-    if let Some(connect) = state.game_connect.clone() {
-        out.push((Invite::Game(app, connect), t!("Invite to game").to_string()));
-    }
-    if out.is_empty() {
-        let game = state.app_name(app).unwrap_or_default().to_string();
-        out.push((Invite::Play(app), t!("Invite to play {game}", game = game).to_string()));
-    }
-    out
-}
-
-/// Send an invite. Lobby invites are Steam's own (every client shows them).
-/// The others are a `steam://run` link with the join arguments: Steam
-/// strips invite markup that doesn't come from its own client, and any Steam
-/// client opens the link. Ours shows it as an invite card.
-pub fn send_invite(app: &mut SteamApp, to: &Persona, invite: Invite, actions: &mut Vec<Action>) {
-    let friend = to.steam_id;
-    let game = |id| app.state.app_name(id).unwrap_or_default().to_string();
-    match invite {
-        Invite::Lobby(app_id, lobby) => app.client.send(Command::InviteToLobby { app_id, lobby, friend }),
-        Invite::Game(app_id, connect) => {
-            let link = model::GameInvite { app_id, connect }.link();
-            let text = t!("Join me in {game}! {link}", game = game(app_id), link = link).to_string();
-            app.client.send(Command::SendMessage { to: friend, text });
-        }
-        Invite::Play(app_id) => {
-            let link = model::GameInvite { app_id, connect: String::new() }.link();
-            let text = t!("Play {game} with me! {link}", game = game(app_id), link = link).to_string();
-            app.client.send(Command::SendMessage { to: friend, text });
-        }
-    }
+/// Send an invite: a `steam://run` link, which any Steam client opens. Steam
+/// strips invite markup that doesn't come from its own client. Ours shows it
+/// as an invite card.
+pub fn send_invite(app: &mut SteamApp, to: &Persona, game: model::AppId, actions: &mut Vec<Action>) {
+    let link = model::GameInvite { app_id: game, connect: String::new() }.link();
+    let name = app.state.app_name(game).unwrap_or_default().to_string();
+    let text = t!("Play {game} with me! {link}", game = name, link = link).to_string();
+    app.client.send(Command::SendMessage { to: to.steam_id, text });
     let offline = to.state == PersonaState::Offline;
     actions.push(Action::Toast(if offline { t!("Invite sent. {name} will see it when they come online.", name = to.name) } else { t!("Invite sent to {name}", name = to.name) }));
 }

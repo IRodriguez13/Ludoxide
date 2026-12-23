@@ -15,8 +15,6 @@ const MAX_LINES: usize = 200;
 const REPO_ISSUES_URL: &str = "https://github.com/IRodriguez13/Ludoxide/issues/new";
 const MAX_URL_BYTES: usize = 6_500;
 const CRASH_FILE: &str = "last_crash.txt";
-const STEAMCLIENT_LOG_FILE: &str = "steamclient.log";
-const MAX_STEAMCLIENT_LINES: usize = 120;
 
 static RING: LazyLock<Mutex<VecDeque<String>>> = LazyLock::new(|| Mutex::new(VecDeque::with_capacity(MAX_LINES)));
 
@@ -73,31 +71,11 @@ pub fn recent_logs() -> String {
     scrub(&raw)
 }
 
-fn steamclient_log_path() -> Option<std::path::PathBuf> {
-    if let Some(p) = std::env::var_os("LUDOXIDE_STEAMCLIENT_LOG") {
-        return Some(std::path::PathBuf::from(p));
-    }
-    let dirs = directories::ProjectDirs::from("", "", "Ludoxide")?;
-    Some(dirs.data_local_dir().join(STEAMCLIENT_LOG_FILE))
-}
-
-/// Tail the most recent scrubbed lines from the steamclient DLL log, if present.
-pub fn steamclient_log_tail() -> String {
-    let Some(path) = steamclient_log_path() else { return String::new() };
-    let Ok(bytes) = std::fs::read(&path) else { return String::new() };
-    // Avoid loading gigantic files into memory; keep at most the last 64 KiB.
-    let start = bytes.len().saturating_sub(64 * 1024);
-    let text = String::from_utf8_lossy(&bytes[start..]);
-    let lines: Vec<&str> = text.lines().collect();
-    let from = lines.len().saturating_sub(MAX_STEAMCLIENT_LINES);
-    scrub(&lines[from..].join("\n"))
-}
-
 fn crash_path() -> Option<std::path::PathBuf> {
     Some(logs_dir()?.join(CRASH_FILE))
 }
 
-/// Directory containing local diagnostics (`steamclient.log`, `last_crash.txt`).
+/// Directory containing local diagnostics (`last_crash.txt`).
 pub fn logs_dir() -> Option<std::path::PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", "Ludoxide")?;
     Some(dirs.data_local_dir().to_path_buf())
@@ -231,12 +209,6 @@ pub fn report_markdown(error: &str, note: &str, logs: &str) -> String {
     if !logs.trim().is_empty() {
         out.push_str("\n### Recent logs\n```\n");
         out.push_str(&scrub(logs.trim()));
-        out.push_str("\n```\n");
-    }
-    let dll_logs = steamclient_log_tail();
-    if !dll_logs.trim().is_empty() {
-        out.push_str("\n### steamclient DLL logs\n```\n");
-        out.push_str(dll_logs.trim());
         out.push_str("\n```\n");
     }
     out

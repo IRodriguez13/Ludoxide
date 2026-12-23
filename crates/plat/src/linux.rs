@@ -28,29 +28,8 @@ pub const TRAY_MENU_IS_OURS: bool = false;
 pub const WINDOW_DRAG_KEEPS_POINTER: bool = true;
 pub const SEE_THROUGH_FROM_THE_START: bool = true;
 
-/// Ours is never made for Linux: every game runs in the official client.
-pub const GAMES_RUN_IN_STEAM: bool = true;
 /// EOSType `LinuxUnknown`.
 pub const STEAM_OS_TYPE: i32 = -203;
-const NO_STEAMCLIENT: &str = "Games run in the official Steam client on Linux";
-
-pub fn steamclient_files(_is64: bool) -> &'static [&'static str] {
-    &[]
-}
-
-pub fn missing_steamclient(_is64: bool) -> &'static str {
-    NO_STEAMCLIENT
-}
-
-pub fn offer_steamclient(_: &crate::SteamclientOffer) -> Result<(), String> {
-    Err(NO_STEAMCLIENT.into())
-}
-
-// Nothing is ever offered here, so there's nothing to take back.
-pub fn steamclient_loaded(_: &str) {}
-pub fn steamclient_done(_: &str) {}
-pub fn withdraw_steamclient() {}
-pub fn repair_steamclient() {}
 
 pub fn steam_programs() -> Vec<PathBuf> {
     let flatpak = "flatpak/exports/bin/com.valvesoftware.Steam";
@@ -74,10 +53,6 @@ fn launches(cmdline: &[u8], app_id: u32) -> bool {
     let id = format!("AppId={app_id}");
     let mut args = cmdline.split(|&b| b == 0).skip(1);
     args.next() == Some(b"SteamLaunch") && args.take_while(|a| *a != b"--").any(|a| a == id.as_bytes())
-}
-
-pub fn plist_value(_: &Path, _: &str) -> Option<String> {
-    None
 }
 
 /// Wayland has no way to, so winit ignores it there. Same test as winit's for

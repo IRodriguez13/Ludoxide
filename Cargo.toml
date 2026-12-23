@@ -7,7 +7,7 @@ default-members = ["apps/desktop"]
 version = "0.24.1" # x-release-please-version
 edition = "2024"
 rust-version = "1.95"
-# crates/steamclient and what it uses (vdf, sonypad) are MIT: games load them.
+# The original project's code is MIT; this fork's work is GPL (see the README).
 license = "GPL-2.0-or-later AND MIT"
 
 [workspace.dependencies]
@@ -29,7 +29,6 @@ depot = { path = "crates/depot" }
 plat = { path = "crates/plat" }
 video = { path = "crates/video" }
 voice = { path = "crates/voice" }
-sonypad = { path = "crates/sonypad" }
 
 # Protocol
 prost = "0.14"

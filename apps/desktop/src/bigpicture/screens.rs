@@ -200,7 +200,6 @@ fn main_button(a: MainAction) -> (String, &'static str, Kind, Option<f32>) {
         MainAction::Update => (t!("Update").into(), icons::DOWNLOAD, Kind::Primary, None),
         MainAction::Install => (t!("Install").into(), icons::DOWNLOAD, Kind::Primary, None),
         MainAction::Syncing => (t!("Syncing Steam Cloud…").into(), icons::CLOUD_CHECK, Kind::Muted, None),
-        MainAction::FirstTimeSetup => (t!("Performing first-time setup…").into(), icons::DOWNLOAD, Kind::Muted, None),
         MainAction::Queued => (t!("Queued").into(), icons::CLOCK, Kind::Muted, None),
         MainAction::Uninstalling => (t!("Uninstalling…").into(), icons::TRASH, Kind::Muted, None),
         MainAction::Moving => (t!("Moving…").into(), icons::DRIVES, Kind::Muted, None),
@@ -217,9 +216,6 @@ fn main_button(a: MainAction) -> (String, &'static str, Kind, Option<f32>) {
             (label, if paused { icons::PLAY } else { icons::DOWNLOAD }, Kind::Secondary, Some(fraction))
         }
         MainAction::StorePage => (t!("Store page").into(), icons::STORE, Kind::Primary, None),
-        // Steam Play on a Mac: a Windows-only game with no CrossOver or Wine yet.
-        MainAction::GetWine => (t!("Install Wine to play").into(), icons::DOWNLOAD, Kind::Primary, None),
-        MainAction::WineInstalling(f) => (t!("Installing Wine…").into(), icons::DOWNLOAD, Kind::Muted, Some(f)),
         MainAction::Unavailable => (t!("Not available").into(), icons::X, Kind::Muted, None),
     }
 }
@@ -510,40 +506,17 @@ fn game(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: AppId) ->
         }
         x = r.right() + 20.0 * s;
     }
-    if installed.is_some() {
-        let choices = f.app.state.apps.as_ref().and_then(|a| a.get(&id)).map(crate::builtin::library::Library::launch_options).unwrap_or_default();
-        if choices.len() > 1 {
-            let current_idx = with_library(f.app, f.actions, |lib, _| lib.launch_index(id)).flatten();
-            let current_label = current_idx
-                .and_then(|idx| choices.iter().find(|(i, _)| *i == idx).map(|(_, l)| l.clone()))
-                .unwrap_or_else(|| t!("Default").to_string());
-            let (r, hit) = button(bp, ui, f, Id::unique(("bp-game-launch-opt", id)), pos2(x, y), 0.0, Some(icons::SLIDERS), &current_label, Kind::Secondary, None);
-            if hit.activated {
-                let next = match current_idx.and_then(|idx| choices.iter().position(|(i, _)| *i == idx)) {
-                    None => Some(choices[0].0),
-                    Some(pos) if pos + 1 < choices.len() => Some(choices[pos + 1].0),
-                    Some(_) => None,
-                };
-                with_library(f.app, f.actions, |lib, _| lib.set_launch_index(id, next));
-            }
-            x = r.right() + 20.0 * s;
-        }
-    }
     if let MainAction::Busy { verifying, .. } = action {
         let (_, hit) = button(bp, ui, f, Id::unique(("bp-game-cancel", id)), pos2(x, y), 0.0, Some(icons::X), t!("Cancel"), Kind::Secondary, None);
         if hit.activated {
             f.app.client.send(if verifying { Command::CancelVerify { app_id: id } } else { Command::CancelDownload { app_id: id } });
         }
     }
-    // Steam Play on a Mac: why it can't play, or what installing Wine does.
+    // Why it can't be installed here.
     let why = match action {
         MainAction::Unavailable => with_library(f.app, f.actions, |lib, cx| lib.unavailable_reason(cx, id)).flatten(),
-        MainAction::GetWine | MainAction::WineInstalling(_) => Some(t!("This game is for Windows. Ludoxide can run it through Wine, free software that runs Windows games on a Mac (a 225 MB download). Games with anti-cheat can't run this way.").to_string()),
         _ => None,
     };
-    if matches!(action, MainAction::WineInstalling(_)) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-    }
     y += 72.0 * s + 20.0 * s;
     let extra = super::plugins::game_buttons(bp, ui, f, f.view.left() + f.pad, y, id);
     if extra > 0.0 {
@@ -912,18 +885,16 @@ fn install_page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: A
     let s = f.s;
     bp.bg_want = Some(id);
     let Some(plan) = with_library(f.app, f.actions, |lib, cx| lib.install_plan(cx, id)) else { return 0.0 };
-    if bp.install.as_ref().is_none_or(|(g, _, _, _)| *g != id) {
-        bp.install = Some((id, plan.default.clone(), true, plan.os.clone()));
+    if bp.install.as_ref().is_none_or(|(g, _, _)| *g != id) {
+        bp.install = Some((id, plan.default.clone(), true));
     }
     if f.x {
         if let Some(choice) = bp.install.as_mut() {
             choice.2 = !choice.2;
         }
     }
-    let (_, chosen, shortcut, version) = bp.install.clone().expect("just set");
-    // The picked version's size (each version can differ; 0 = empty).
-    let size = plan.versions.iter().find(|v| v.0 == version).map_or(plan.size, |v| v.1);
-    let empty = if plan.versions.is_empty() { plan.empty } else { size == 0 };
+    let (_, chosen, shortcut) = bp.install.clone().expect("just set");
+    let (size, empty) = (plan.size, plan.empty);
     let name = f.app.state.app_name(id).unwrap_or_default().to_string();
     let left = f.view.left() + f.pad;
     let mut y = top + 20.0 * s;
@@ -951,29 +922,10 @@ fn install_page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: A
     if !enough {
         p.text(pos2(tx, y + 200.0 * s), Align2::LEFT_TOP, t!("There isn't enough free space on this drive."), w::font_semibold(19.0 * s), f.t.danger);
     } else if empty {
-        let os = client::download::os_name(if version.is_empty() { model::THIS_OS } else { &version });
+        let os = client::download::os_name(model::THIS_OS);
         paint::wrapped(&p, pos2(tx, y + 200.0 * s), &t!("Steam has no {os} files of this game for your account, so nothing would be installed.", os = os), w::font_semibold(19.0 * s), f.t.danger, tw, 2);
     }
     y = header.bottom() + 50.0 * s;
-
-    if !plan.versions.is_empty() {
-        // Like the desktop dialog: each version with its size, so an empty
-        // one (0 B) is plain to see.
-        heading(ui, f, &mut y, t!("Version"));
-        for (os, vsize) in &plan.versions {
-            let name = if os == "windows" { t!("Windows (Steam Play)").to_string() } else { client::download::os_name(os).to_string() };
-            let label = format!("{name}   ·   {}", ui::bytes(*vsize));
-            let on = *os == version;
-            let (_, hit) = button(bp, ui, f, Id::unique(("bp-install-os", os.as_str())), pos2(left, y), 900.0 * s, Some(if on { icons::CHECK } else { icons::DOWNLOAD }), &label, if on { Kind::Primary } else { Kind::Secondary }, None);
-            if hit.activated {
-                if let Some(choice) = bp.install.as_mut() {
-                    choice.3 = os.clone();
-                }
-            }
-            y += 72.0 * s + 14.0 * s;
-        }
-        y += 20.0 * s;
-    }
 
     heading(ui, f, &mut y, t!("Install location"));
     for (k, (lib, free)) in plan.libraries.iter().enumerate() {
@@ -1001,7 +953,7 @@ fn install_page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: A
     let ok = enough && !empty;
     let (r, go) = button(bp, ui, f, go_id, pos2(left, y), 280.0 * s, Some(icons::DOWNLOAD), t!("Install"), if ok { Kind::Play } else { Kind::Muted }, None);
     if go.activated && ok {
-        with_library(f.app, f.actions, |lib, cx| lib.install_to(cx, id, chosen.clone(), shortcut, &version));
+        with_library(f.app, f.actions, |lib, cx| lib.install_to(cx, id, chosen.clone(), shortcut));
         bp.install = None;
         bp.back(f.now);
     }
@@ -1579,10 +1531,10 @@ fn friend_page(bp: &mut BigPicture, ui: &mut Ui, f: &mut Frame, top: f32, id: mo
     if next(bp, ui, f, "chat", icons::CHAT, t!("Send a message"), if game.is_some() { Kind::Secondary } else { Kind::Primary }) {
         bp.open(Page::Chat(client::ChatTarget::Friend(id)), f.now);
     }
-    for (i, (invite, label)) in crate::shell::invite_options(&f.app.state).into_iter().enumerate() {
-        if next(bp, ui, f, &format!("invite{i}"), icons::USER_PLUS, &label, Kind::Secondary) {
-            crate::shell::send_invite(f.app, &fr, invite, f.actions);
-        }
+    if let Some((invite, label)) = crate::shell::invite_option(&f.app.state)
+        && next(bp, ui, f, "invite", icons::USER_PLUS, &label, Kind::Secondary)
+    {
+        crate::shell::send_invite(f.app, &fr, invite, f.actions);
     }
     if let Some(g) = game {
         if next(bp, ui, f, "game", icons::CONTROLLER, t!("Game details"), Kind::Secondary) {

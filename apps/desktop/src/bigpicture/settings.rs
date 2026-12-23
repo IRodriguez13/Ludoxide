@@ -6,7 +6,7 @@
 use super::focus::{Dir, Place};
 use super::{BigPicture, Frame, paint, screensaver};
 use crate::builtin::downloads::{DownloadSettings, Downloads};
-use crate::builtin::settings::{AppFlags, FpsCorner};
+use crate::builtin::settings::AppFlags;
 use client::Command;
 use egui::{Align2, Color32, Id, Rect, Ui, pos2, vec2};
 use extensions::Action;
@@ -37,7 +37,6 @@ const SCROLL_SPEEDS: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 const SPEEDS_KBPS: [u32; 7] = [1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000];
 const CONNECTIONS: [u32; 6] = [4, 8, 16, 24, 32, 48];
 const STATUSES: [PersonaState; 5] = [PersonaState::Online, PersonaState::Away, PersonaState::Busy, PersonaState::Invisible, PersonaState::Offline];
-const CORNERS: [FpsCorner; 5] = [FpsCorner::Off, FpsCorner::TopLeft, FpsCorner::TopRight, FpsCorner::BottomLeft, FpsCorner::BottomRight];
 
 type Act = Box<dyn FnOnce(&mut BigPicture, &mut Frame, &egui::Context)>;
 
@@ -73,10 +72,6 @@ fn flag(get: fn(&mut AppFlags) -> &mut bool) -> Act {
         let v = get(&mut l);
         *v = !*v;
     })
-}
-
-fn with_library<R>(f: &mut Frame, g: impl FnOnce(&mut crate::builtin::library::Library, &mut extensions::Ctx) -> R) -> Option<R> {
-    super::screens::with_library(f.app, f.actions, g)
 }
 
 fn with_downloads<R>(f: &mut Frame, g: impl FnOnce(&mut Downloads, &mut extensions::Ctx) -> R) -> Option<R> {
@@ -168,58 +163,14 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
         }
         2 => {
             let v = f.app.prefs.bigpicture_library;
-            let mut out = vec![
+            vec![
                 choice(t!("Library opens on"), "", library_name(v).to_string(), act(|bp, f, _| {
                     let next = (f.app.prefs.bigpicture_library + 1) % 3;
                     f.app.prefs.bigpicture_library = next;
                     // The library picks it up on its next draw.
                     bp.installed_only = None;
                 })),
-                toggle(t!("Steam Cloud"), t!("Enable Steam Cloud for games that support it. Each game can also be turned off in its Properties."), flags.cloud, flag(|x| &mut x.cloud)),
-            ];
-            // Like Settings → Appearance in the normal window.
-            // Steam Play on a Mac: Windows games through CrossOver or Wine.
-            if client::compat::SUPPORTED {
-                let cfg = client::compat::load();
-                let runners = client::compat::runners();
-                out.push(toggle(t!("Enable Steam Play for all other titles"), t!("Windows-only games install their Windows version and run through the default tool."), cfg.other_titles, act(|_, _, _| {
-                    let mut c = client::compat::load();
-                    c.other_titles = !c.other_titles;
-                    let _ = client::compat::save(&c);
-                })));
-                out.push(toggle(t!("Use DXVK for DirectX 10 and 11 games"), t!("Most DirectX 11 games need it to start with Wine. It's downloaded once (3 MB) the first time a game starts. CrossOver has its own and doesn't use it."), cfg.dxvk, act(|_, _, _| {
-                    let mut c = client::compat::load();
-                    c.dxvk = !c.dxvk;
-                    let _ = client::compat::save(&c);
-                })));
-                match client::compat::runner_for(0, &client::compat::Config { games: Default::default(), ..cfg.clone() }, &runners) {
-                    Some(current) => {
-                        let ids: Vec<String> = runners.iter().map(|r| r.id.clone()).collect();
-                        let next = ids[(ids.iter().position(|i| *i == current.id).unwrap_or(0) + 1) % ids.len()].clone();
-                        out.push(choice(t!("Default compatibility tool"), t!("Used by Windows games that don't have their own choice in Properties → Compatibility."), current.name, act(move |_, _, _| {
-                            let mut c = client::compat::load();
-                            c.default = next;
-                            let _ = client::compat::save(&c);
-                        })));
-                    }
-                    None => {
-                        let busy = with_library(f, |lib, _| lib.wine_progress()).flatten();
-                        out.push(Row::Button {
-                            icon: icons::DOWNLOAD,
-                            label: match busy {
-                                Some(p) => t!("Downloading Wine… {pct}%", pct = (p * 100.0) as u32).to_string(),
-                                None => t!("Install Wine").to_string(),
-                            },
-                            danger: false,
-                            checked: false,
-                            act: act(|_, f, _| {
-                                with_library(f, |lib, cx| lib.start_wine_install(cx));
-                            }),
-                        });
-                    }
-                }
-            }
-            out
+            ]
         }
         3 => vec![
             toggle(t!("New chat messages"), t!("Show a pop-up when a friend messages you."), flags.toast_messages, flag(|x| &mut x.toast_messages)),
@@ -236,23 +187,9 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
             ]
         }
         5 => {
-            let corner = match flags.fps_corner {
-                FpsCorner::Off => t!("Off"),
-                FpsCorner::TopLeft => t!("Top left"),
-                FpsCorner::TopRight => t!("Top right"),
-                FpsCorner::BottomLeft => t!("Bottom left"),
-                FpsCorner::BottomRight => t!("Bottom right"),
-            };
-            let overlay_tip = t!("Open it in a game with {key} or the Guide button. A change applies to the next game you start.", key = crate::builtin::settings::hotkey_label(&f.app.prefs.overlay_hotkey));
-            let shot_key = crate::builtin::settings::hotkey_label(&f.app.prefs.screenshot_hotkey);
+            let overlay_tip = t!("Open it in a game with {key}.", key = crate::builtin::settings::hotkey_label(&f.app.prefs.overlay_hotkey));
             vec![
                 toggle(t!("Show the overlay in games"), &overlay_tip, f.app.prefs.overlay_enabled, act(|_, f, _| f.app.prefs.overlay_enabled = !f.app.prefs.overlay_enabled)),
-                Row::Info { label: t!("Screenshot key").to_string(), value: shot_key },
-                choice(t!("FPS counter"), t!("Shows how many frames per second the game draws, in a corner of the screen."), corner.to_string(), act(|_, f, _| {
-                    let flags = f.app.shared_flags();
-                    let mut l = flags.lock().unwrap();
-                    l.fps_corner = next_in(&CORNERS, l.fps_corner);
-                })),
             ]
         }
         6 => {

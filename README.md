@@ -28,7 +28,7 @@ A native, unofficial Steam desktop client written in Rust with [egui](https://gi
 - **Big Picture mode** — Controller-driven TV UI with right-stick & drag scrolling, power menu, and screensaver.
 - **Games run in Steam** — On Linux every game starts through the official Steam client, Proton and anti-cheat included. It has to be installed.
 - **Extensible** — Custom themes ([docs/themes.md](docs/themes.md)) and sandboxed Rhai plugins ([docs/plugin-api.md](docs/plugin-api.md)).
-- **Built-in bug reports** — Error toasts, failed launches, and crashes capture scrubbed logs (`steamclient.log` included) for one-click GitHub issue drafts.
+- **Built-in bug reports** — Error toasts, failed launches, and crashes capture scrubbed logs for one-click GitHub issue drafts.
 - **7 languages** — English, Russian, Simplified Chinese, Spanish, Brazilian Portuguese, German, and French.
 
 ---
@@ -141,7 +141,7 @@ The plan, step by step: [docs/plan-linux.md](docs/plan-linux.md) (in Spanish).
 | [docs/parity.md](docs/parity.md) | Area-by-area feature coverage vs official Steam |
 | [docs/plan-linux.md](docs/plan-linux.md) | Linux work plan: what's done and what's next (in Spanish) |
 | [docs/steam-boundary.md](docs/steam-boundary.md) | What the app never does with Steam's servers and payments |
-| [docs/steam-compatibility.md](docs/steam-compatibility.md) | `steamclient` library and anti-cheat handling |
+| [docs/steam-compatibility.md](docs/steam-compatibility.md) | How games start through the official Steam client |
 | [docs/benchmarks.md](docs/benchmarks.md) | Benchmark methodology, ranges, and history |
 | [docs/plugin-api.md](docs/plugin-api.md) | Rhai plugin authoring guide |
 | [docs/themes.md](docs/themes.md) | Custom theme format and tokens |
@@ -159,8 +159,7 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 
 - The work of this fork is under the [GPL, version 2 or later](LICENSE).
 - The code from the original project and its contributors is still under the [MIT license](LICENSE-MIT).
-- The game networking comes from Valve's open-source GameNetworkingSockets, under its [BSD license](crates/steamclient/LICENSE-GameNetworkingSockets).
-- `crates/steamclient`, `crates/vdf` and `crates/sonypad` are only `MIT`, because games load them.
+- `crates/vdf` is only `MIT`.
 
 The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
 

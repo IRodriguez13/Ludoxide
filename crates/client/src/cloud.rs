@@ -41,9 +41,6 @@ pub struct Target {
     pub steam_root: Option<PathBuf>,
     pub config: Option<CloudConfig>,
     pub cell_id: u32,
-    /// Steam Play on a Mac: the Windows version runs in this Wine prefix,
-    /// so Windows save folders (Documents, AppData…) are the ones in it.
-    pub wine_prefix: Option<PathBuf>,
 }
 
 impl Target {
@@ -63,24 +60,6 @@ impl Target {
         let user = directories::UserDirs::new();
         let base = directories::BaseDirs::new();
         let home = base.as_ref().map(|b| b.home_dir().to_path_buf());
-        // A Windows game under Wine saves into the prefix's user folders.
-        if let Some(prefix) = &self.wine_prefix {
-            let u = crate::compat::wine_user_dir(prefix);
-            let found = match key.as_str() {
-                "winmydocuments" => Some(u.join("Documents")),
-                "winappdatalocal" => Some(u.join("AppData").join("Local")),
-                "winappdataroaming" => Some(u.join("AppData").join("Roaming")),
-                "winappdatalocallow" => Some(u.join("AppData").join("LocalLow")),
-                "winsavedgames" => Some(u.join("Saved Games")),
-                "winpictures" => Some(u.join("Pictures")),
-                "winvideos" => Some(u.join("Videos")),
-                "winmusic" => Some(u.join("Music")),
-                _ => None,
-            };
-            if found.is_some() {
-                return found;
-            }
-        }
         Some(match key.as_str() {
             "gameinstall" => self.install_dir.clone(),
             "steamclouddocuments" => self.remote_dir(),
@@ -112,11 +91,7 @@ impl Target {
     /// on a Mac. Cloud names keep the rule's own root and path, like Steam.
     fn rule_location(&self, rule: &model::SaveRule) -> Option<(PathBuf, String)> {
         let path = rule_dir(&rule.path);
-        let over = self
-            .wine_prefix
-            .is_none()
-            .then(|| self.config.as_ref()?.root_overrides.iter().find(|o| o.applies(model::THIS_OS) && canonical_root(&o.root).eq_ignore_ascii_case(&canonical_root(&rule.root))))
-            .flatten();
+        let over = self.config.as_ref().and_then(|c| c.root_overrides.iter().find(|o| o.applies(model::THIS_OS) && canonical_root(&o.root).eq_ignore_ascii_case(&canonical_root(&rule.root))));
         let Some(o) = over else { return Some((self.root_dir(&rule.root)?, path)) };
         let mut sub = path;
         for (find, replace) in &o.transforms {
@@ -1158,7 +1133,7 @@ mod tests {
             save_files: vec![model::SaveRule { root: "GameInstall".into(), path: "saves".into(), pattern: "*.sav".into(), recursive: false }],
             ..Default::default()
         };
-        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: PathBuf::from("C:/Games/X"), steam_root: Some(PathBuf::from("C:/Steam")), config: Some(cfg), cell_id: 0, wine_prefix: None };
+        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: PathBuf::from("C:/Games/X"), steam_root: Some(PathBuf::from("C:/Steam")), config: Some(cfg), cell_id: 0 };
         assert_eq!(t.local_path("%GameInstall%saves/a.sav").unwrap(), PathBuf::from("C:/Games/X").join("saves").join("a.sav"));
         assert_eq!(t.local_path("profile.dat").unwrap(), PathBuf::from("C:/Steam/userdata/1/10/remote/profile.dat"));
         assert_eq!(t.expand("{Steam3AccountID}/x"), "1/x");
@@ -1189,9 +1164,9 @@ mod tests {
                 },
             ],
         };
-        let t = |pfx: Option<PathBuf>| Target { app_id: 457140, steam_id: 76561197960265729, install_dir: PathBuf::from("/g"), steam_root: Some(PathBuf::from("/s")), config: Some(oni.clone()), cell_id: 0, wine_prefix: pfx };
+        let t = Target { app_id: 457140, steam_id: 76561197960265729, install_dir: PathBuf::from("/g"), steam_root: Some(PathBuf::from("/s")), config: Some(oni.clone()), cell_id: 0 };
         let name = "%WinMyDocuments%Klei/OxygenNotIncluded/cloud_save_files/76561197960265729/Colony/Colony.sav";
-        let path = t(None).local_path(name).expect("resolves");
+        let path = t.local_path(name).expect("resolves");
         if model::THIS_OS == "macos" {
             let support = directories::BaseDirs::new().unwrap().data_dir().to_path_buf();
             assert_eq!(path, support.join("unity.Klei.Oxygen Not Included").join("cloud_save_files").join("76561197960265729").join("Colony").join("Colony.sav"));
@@ -1202,12 +1177,6 @@ mod tests {
             // No override for Windows: Documents, as before.
             assert!(path.ends_with("Klei/OxygenNotIncluded/cloud_save_files/76561197960265729/Colony/Colony.sav"));
         }
-        // The Windows version under Wine keeps Windows' folders.
-        let pfx = std::env::temp_dir().join(format!("sir-cloud-oni-{}", std::process::id()));
-        std::fs::create_dir_all(pfx.join("drive_c").join("users").join("crossover")).unwrap();
-        let wine = t(Some(pfx.clone())).local_path(name).unwrap();
-        assert!(wine.starts_with(crate::compat::wine_user_dir(&pfx).join("Documents").join("Klei")));
-        let _ = std::fs::remove_dir_all(&pfx);
         // "!=" applies everywhere but the named system.
         let o = model::RootOverride { os: "windows".into(), not_os: true, ..Default::default() };
         assert!(o.applies("macos"));
@@ -1229,28 +1198,10 @@ mod tests {
             save_files: vec![model::SaveRule { root: "GameInstall".into(), path: "saves/{64BitSteamID}".into(), pattern: "*.sav".into(), recursive: false }],
             ..Default::default()
         };
-        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: game.clone(), steam_root: Some(game.join("steam")), config: Some(cfg), cell_id: 0, wine_prefix: None };
+        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: game.clone(), steam_root: Some(game.join("steam")), config: Some(cfg), cell_id: 0 };
         let names: Vec<String> = t.scan_local().into_keys().collect();
         assert_eq!(names, vec!["%GameInstall%saves/76561197960265729/a.sav".to_string()]);
         let _ = std::fs::remove_dir_all(&game);
-    }
-
-    #[test]
-    fn windows_save_folders_come_from_the_wine_prefix() {
-        let pfx = std::env::temp_dir().join(format!("sir-cloud-pfx-{}", std::process::id()));
-        std::fs::create_dir_all(pfx.join("drive_c").join("users").join("crossover")).unwrap();
-        let cfg = CloudConfig {
-            quota: 1000,
-            max_files: 10,
-            save_files: vec![model::SaveRule { root: "WinAppDataLocalLow".into(), path: "Studio/Game".into(), pattern: "*.sav".into(), recursive: false }],
-            ..Default::default()
-        };
-        let t = Target { app_id: 10, steam_id: 76561197960265729, install_dir: PathBuf::from("/g"), steam_root: Some(PathBuf::from("/s")), config: Some(cfg), cell_id: 0, wine_prefix: Some(pfx.clone()) };
-        let user = crate::compat::wine_user_dir(&pfx);
-        assert_eq!(t.local_path("%WinAppDataLocalLow%Studio/Game/a.sav").unwrap(), user.join("AppData").join("LocalLow").join("Studio").join("Game").join("a.sav"));
-        // API files stay in Steam's userdata folder (the game reaches it through Z:).
-        assert_eq!(t.local_path("profile.dat").unwrap(), PathBuf::from("/s/userdata/1/10/remote/profile.dat"));
-        let _ = std::fs::remove_dir_all(&pfx);
     }
 
     #[test]
@@ -1262,7 +1213,6 @@ mod tests {
             steam_root: Some(PathBuf::from("/tmp/sir-cloud-steam")),
             config,
             cell_id: 0,
-            wine_prefix: None,
         };
 
         let t_none = base_target(None);
@@ -1340,7 +1290,6 @@ mod tests {
                 ..Default::default()
             }),
             cell_id: 0,
-            wine_prefix: None,
         };
         assert!(t.local_path("%GameInstall%saves/slot1.sav").is_none());
         assert!(prepare_parent_under_root(&t.install_dir, &["saves".into(), "slot1.sav".into()]).is_err());

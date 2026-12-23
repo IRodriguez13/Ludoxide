@@ -25,10 +25,7 @@ enum Section {
     Appearance,
     Library,
     Downloads,
-    /// Steam Play on a Mac: CrossOver and Wine runners.
-    Compatibility,
     Folders,
-    Cloud,
     Overlay,
     Accessibility,
     Plugins,
@@ -36,7 +33,7 @@ enum Section {
 }
 
 /// The sections, in the design's order; `None` draws a divider.
-const SECTIONS: [Option<(Section, &str)>; 22] = [
+const SECTIONS: [Option<(Section, &str)>; 20] = [
     Some((Section::Account, "Account")),
     Some((Section::Friends, "Friends & Chat")),
     Some((Section::Family, "Family")),
@@ -51,9 +48,7 @@ const SECTIONS: [Option<(Section, &str)>; 22] = [
     Some((Section::Appearance, "Appearance")),
     Some((Section::Library, "Library")),
     Some((Section::Downloads, "Downloads")),
-    Some((Section::Compatibility, "Compatibility")),
     Some((Section::Folders, "Storage")),
-    Some((Section::Cloud, "Cloud")),
     Some((Section::Overlay, "In game")),
     Some((Section::Accessibility, "Accessibility")),
     None,
@@ -61,28 +56,13 @@ const SECTIONS: [Option<(Section, &str)>; 22] = [
     Some((Section::About, "About")),
 ];
 
-/// Where the in-game FPS counter shows, like Steam's setting.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum FpsCorner {
-    #[default]
-    Off,
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
 /// App-level options the Settings page edits (owned by the app, shared here).
 #[derive(Debug, Clone, Default)]
 pub struct AppFlags {
     pub close_to_tray: bool,
-    /// Close the official Steam client we started for a game once it's over.
-    pub close_steam: bool,
     pub ask_account: bool,
     /// Master switch: keep games updated automatically (like Steam's).
     pub auto_updates: bool,
-    /// Steam Cloud for every game that supports it.
-    pub cloud: bool,
     /// Pop-ups for new chat messages / Steam notifications.
     pub toast_messages: bool,
     pub toast_notifications: bool,
@@ -92,11 +72,8 @@ pub struct AppFlags {
     pub start_big_picture: bool,
     /// How fast pages scroll with the mouse wheel or trackpad (1.0 = normal).
     pub scroll_speed: f32,
-    pub fps_corner: FpsCorner,
     /// The shortcut that opens the in-game overlay (`"shift+Tab"`).
     pub overlay_hotkey: String,
-    /// The key that takes a screenshot in a game (`"F12"`).
-    pub screenshot_hotkey: String,
 }
 
 pub type SharedFlags = std::sync::Arc<std::sync::Mutex<AppFlags>>;
@@ -201,8 +178,6 @@ impl Extension for Settings {
                     match entry {
                         None if q.is_empty() => nav_divider(ui, &t),
                         None => {}
-                        // Steam Play is for the Mac only.
-                        Some((Section::Compatibility, _)) if !client::compat::SUPPORTED => {}
                         Some((s, en)) => {
                             let label = i18n::tr_dyn(en);
                             if !q.is_empty() && !label.to_lowercase().contains(&q) && !en.to_lowercase().contains(&q) {
@@ -226,8 +201,6 @@ impl Extension for Settings {
                 Section::Notifications => notifications(ui, &t, &self.flags),
                 Section::Library => library(ui, &t, ctx),
                 Section::Downloads => downloads(ui, &t, ctx, &self.flags),
-                Section::Compatibility => compatibility(ui, &t),
-                Section::Cloud => cloud(ui, &t, &self.flags),
                 Section::Accessibility => accessibility(ui, &t, ctx, &self.flags),
                 Section::Appearance => self.appearance(ui, &t, ctx),
                 Section::Language => language(ui, &t, ctx),
@@ -944,98 +917,6 @@ fn downloads(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
     *flags.lock().unwrap() = f;
 }
 
-/// Steam Play, like Steam's Compatibility settings: the runners found on
-/// this Mac, the default one, and whether Windows-only games use it.
-fn compatibility(ui: &mut Ui, t: &Theme) {
-    let mut cfg = client::compat::load();
-    let runners = client::compat::runners();
-    group(ui, t, t!("Steam Play"), |ui| {
-        ui.label(w::body_m(t, t!("Windows games can run on this Mac through CrossOver or Wine. Games with anti-cheat can't."), t.text_dim));
-        if switch_row(ui, t, t!("Enable Steam Play for all other titles"), t!("Windows-only games install their Windows version and run through the default tool."), &mut cfg.other_titles) {
-            let _ = client::compat::save(&cfg);
-        }
-        if switch_row(ui, t, t!("Use DXVK for DirectX 10 and 11 games"), t!("Most DirectX 11 games need it to start with Wine. It's downloaded once (3 MB) the first time a game starts. CrossOver has its own and doesn't use it."), &mut cfg.dxvk) {
-            let _ = client::compat::save(&cfg);
-        }
-        if runners.iter().any(|r| r.kind == client::compat::Kind::CrossOver) {
-            row(
-                ui,
-                t,
-                t!("CrossOver bottle"),
-                t!("Uses the selected bottle inside CrossOver's configured BottleDir."),
-                |ui| {
-                    let bottles = client::compat::crossover_bottles();
-                    let mut options = vec![(String::new(), format!("Default ({})", client::compat::CROSSOVER_BOTTLE))];
-                    for b in bottles {
-                        if b != client::compat::CROSSOVER_BOTTLE {
-                            options.push((b.clone(), b));
-                        }
-                    }
-                    let mut pick = cfg.crossover_bottle.clone();
-                    let width = ui.available_width().min(260.0);
-                    if w::select(ui, t, &mut pick, &options, width) {
-                        cfg.crossover_bottle = pick;
-                        let _ = client::compat::save(&cfg);
-                    }
-                },
-                |_| {},
-            );
-            if switch_row(
-                ui,
-                t,
-                t!("Force WINEMSYNC/WINEESYNC on CrossOver"),
-                t!("Off by default so CrossOver's own bottle synchronization settings are respected."),
-                &mut cfg.force_sync_env,
-            ) {
-                let _ = client::compat::save(&cfg);
-            }
-            if let Some(bottle_path) = client::compat::crossover_bottle() {
-                let metal_gl = if client::compat::detect_winemetalgl(&bottle_path) { "detected" } else { "not detected" };
-                let sync_mode = if cfg.force_sync_env { "forced WINEMSYNC+WINEESYNC" } else { "CrossOver bottle default" };
-                ui.label(w::body_s(
-                    t,
-                    format!("Bottle: {} · WineMetalGL: {metal_gl} · Sync: {sync_mode}", bottle_path.display()),
-                    t.text_faint,
-                ));
-            }
-        }
-        if runners.is_empty() {
-            row(ui, t, t!("Compatibility tools"), "", |ui| {
-                ui.label(w::body_m(t, t!("None found. Install CrossOver (codeweavers.com) or a Wine build into Applications."), t.text_dim));
-            }, |_| {});
-        } else {
-            row(ui, t, t!("Default compatibility tool"), t!("Used by Windows games that don't have their own choice in Properties → Compatibility."), |ui| {
-                let best = client::compat::runner_for(0, &client::compat::Config { games: Default::default(), ..cfg.clone() }, &runners).map(|r| r.id).unwrap_or_default();
-                let mut pick = if runners.iter().any(|r| r.id == cfg.default) { cfg.default.clone() } else { best };
-                let options: Vec<(String, String)> = runners.iter().map(|r| (r.id.clone(), r.name.clone())).collect();
-                let width = ui.available_width().min(260.0);
-                if w::select(ui, t, &mut pick, &options, width) {
-                    cfg.default = pick;
-                    let _ = client::compat::save(&cfg);
-                }
-            }, |_| {});
-            for r in &runners {
-                ui.label(w::body_s(t, format!("{} — {}", r.name, r.wine.display()), t.text_faint));
-            }
-        }
-        if w::button(ui, t, Some(icons::REFRESH), t!("Look again"), w::Kind::Secondary, w::Size::Sm).clicked() {
-            client::compat::rescan();
-        }
-        if client::compat::windows_dll().is_none() {
-            ui.label(w::body_s(t, t!("This copy has no Windows steamclient: Windows games start without achievements or cloud saves."), t.danger));
-        }
-    });
-}
-
-fn cloud(ui: &mut Ui, t: &Theme, flags: &SharedFlags) {
-    let mut f = flags.lock().unwrap().clone();
-    group(ui, t, t!("Cloud"), |ui| {
-        ui.label(w::body_m(t, t!("Steam Cloud keeps your game data the same on every PC."), t.text_dim));
-        switch_row(ui, t, t!("Steam Cloud"), t!("Enable Steam Cloud for games that support it. Each game can also be turned off in its Properties."), &mut f.cloud);
-    });
-    *flags.lock().unwrap() = f;
-}
-
 fn accessibility(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
     let mut f = flags.lock().unwrap().clone();
     group(ui, t, t!("Accessibility"), |ui| {
@@ -1091,7 +972,7 @@ fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
     group(ui, t, t!("In-game overlay"), |ui| {
         ui.add(egui::Label::new(w::body_m(
             t,
-            t!("While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game."),
+            t!("While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. It's a window over the game."),
             t.text_dim,
         )).wrap());
         ui.add_space(t.spacing.md);
@@ -1101,7 +982,7 @@ fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
             ui,
             t,
             t!("Open the overlay"),
-            t!("Works inside the game. Shift+Tab is Steam's; pick another if the game uses it."),
+            t!("Shift+Tab is Steam's; pick another if the game uses it."),
             |ui| {
                 ui.add(egui::Label::new(w::heading_s(t, &shown, if capturing { t.text_faint } else { t.text })));
             },
@@ -1127,59 +1008,6 @@ fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
         if w::button(ui, t, Some(icons::EYE), t!("Preview overlay"), w::Kind::Secondary, w::Size::Md).clicked() {
             ctx.act(Action::ToggleOverlay);
         }
-    });
-    group(ui, t, t!("Screenshots"), |ui| {
-        ui.add(egui::Label::new(w::body_m(
-            t,
-            t!("Press the screenshot key in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile."),
-            t.text_dim,
-        )).wrap());
-        ui.add_space(t.spacing.md);
-        let capturing = capturing(ui, "screenshot");
-        let shown = if capturing { t!("Press the keys…").to_string() } else { hotkey_label(&f.screenshot_hotkey) };
-        row(
-            ui,
-            t,
-            t!("Take a screenshot"),
-            t!("F12 is Steam's; pick another if the game uses it. A change applies to the next game you start."),
-            |ui| {
-                ui.add(egui::Label::new(w::heading_s(t, &shown, if capturing { t.text_faint } else { t.text })));
-            },
-            |ui| {
-                let label = if capturing { t!("Cancel") } else { t!("Change") };
-                if w::button(ui, t, None, label, w::Kind::Secondary, w::Size::Md).clicked() {
-                    set_capturing(ui, "screenshot", !capturing);
-                }
-            },
-        );
-        if capturing {
-            match capture(ui) {
-                Some(hotkey) => {
-                    f.screenshot_hotkey = hotkey.into_string();
-                    set_capturing(ui, "screenshot", false);
-                }
-                // Escape gives up.
-                None if ui.input(|i| i.key_pressed(egui::Key::Escape)) => set_capturing(ui, "screenshot", false),
-                None => {}
-            }
-        }
-    });
-    group(ui, t, t!("FPS counter"), |ui| {
-        ui.add(egui::Label::new(w::body_m(t, t!("Shows how many frames per second the game draws, in a corner of the screen."), t.text_dim)).wrap());
-        ui.add_space(t.spacing.sm);
-        ui.horizontal_wrapped(|ui| {
-            for (corner, label) in [
-                (FpsCorner::Off, t!("Off")),
-                (FpsCorner::TopLeft, t!("Top left")),
-                (FpsCorner::TopRight, t!("Top right")),
-                (FpsCorner::BottomLeft, t!("Bottom left")),
-                (FpsCorner::BottomRight, t!("Bottom right")),
-            ] {
-                if w::chip(ui, t, &label, f.fps_corner == corner).clicked() {
-                    f.fps_corner = corner;
-                }
-            }
-        });
     });
     *flags.lock().unwrap() = f;
 }

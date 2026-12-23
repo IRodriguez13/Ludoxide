@@ -7,17 +7,14 @@ mod diagnostics;
 mod friends_window;
 mod image_cache;
 mod sized_images;
-mod ingame;
 mod launch_popup;
 mod layout_check;
 mod button_check;
-mod launch_question;
 mod links;
 mod memlog;
 mod login;
 mod offline_ui;
 mod overlay;
-mod pad_focus;
 mod shell;
 mod taskbar;
 mod texture_cache;
@@ -27,13 +24,6 @@ mod window_icon;
 
 fn main() -> eframe::Result {
     plat::init();
-    // The elevated helper for a game's first-time setup (install scripts):
-    // runs the steps it was given and exits, no window.
-    let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--install-script-steps") {
-        let code = args.get(2).map(|f| client::installscript::helper_main(std::path::Path::new(f))).unwrap_or(2);
-        std::process::exit(code);
-    }
     // Before anything opens or makes the app's folders.
     client::store::adopt_old_name();
     // A `steam://` link (or a plain second launch) goes to the running copy.

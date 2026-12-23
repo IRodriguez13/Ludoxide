@@ -78,7 +78,7 @@ fn blocked(lib: &Library, ctx: &Ctx, g: &InstalledGame, dest: Option<&Path>) -> 
     if lib.uninstalling.contains_key(&id) {
         return Some(t!("Uninstalling…").to_string());
     }
-    if ctx.state.cloud_syncing.contains(&id) || ctx.state.first_time_setup.contains_key(&id) {
+    if ctx.state.cloud_syncing.contains(&id) {
         return Some(t!("Busy").to_string());
     }
     if dest.is_some_and(|d| local::same_path(&g.library, d)) {

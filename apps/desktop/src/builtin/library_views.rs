@@ -125,12 +125,7 @@ impl Library {
             let os = model::THIS_OS;
             let on = self.adv.systems.len() == 1 && self.adv.systems.contains(os);
             let icon = if os == "macos" { icons::APPLE } else { icons::LINUX };
-            let tip = if client::compat::SUPPORTED && !client::compat::runners().is_empty() {
-                t!("Only games that run on {os}, including Windows games through Steam Play", os = client::download::os_name(os)).to_string()
-            } else {
-                t!("Only games that run on {os}", os = client::download::os_name(os)).to_string()
-            };
-            if w::icon_box(ui, t, icon, &tip, on).clicked() {
+            if w::icon_box(ui, t, icon, &t!("Only games that run on {os}", os = client::download::os_name(os)), on).clicked() {
                 self.adv.systems.clear();
                 if !on {
                     self.adv.systems.insert(os);
@@ -629,11 +624,6 @@ impl Library {
             }
             MainAction::Queued => b(ui, icons::CLOCK, t!("Queued"), w::Kind::Pause).then_some(MenuAct::Downloads),
             MainAction::StorePage => b(ui, icons::STORE, t!("Store page"), w::Kind::Primary).then_some(MenuAct::Store),
-            MainAction::GetWine => b(ui, icons::DOWNLOAD, t!("Install Wine to play"), w::Kind::Install).then_some(MenuAct::InstallWine),
-            MainAction::WineInstalling(_) => {
-                ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), t!("Installing Wine…"), w::Kind::Install, size));
-                None
-            }
             MainAction::Unavailable => {
                 let why = self.unavailable_reason(ctx, id).unwrap_or_default();
                 ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), &t!("Not available on {os}", os = client::download::os_name(model::THIS_OS)), w::Kind::Install, size))
@@ -643,10 +633,6 @@ impl Library {
             }
             MainAction::Syncing => {
                 ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::CLOUD_CHECK), t!("Syncing Steam Cloud…"), w::Kind::Play, size));
-                None
-            }
-            MainAction::FirstTimeSetup => {
-                ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), t!("Performing first-time setup…"), w::Kind::Play, size));
                 None
             }
             MainAction::Uninstalling => {
@@ -754,9 +740,6 @@ impl Library {
 
             egui::Frame::new().inner_margin(Margin::symmetric(side as i8 - 9, 0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                // Steam Play: offer to install Wine for a Windows-only game.
-                self.wine_install_tick(ui, ctx);
-                self.wine_offer(ui, t, ctx, id, &name, owned.as_ref());
                 self.links(ui, t, ctx, id);
                 ui.add_space(t.spacing.xl + 3.0);
                 // Two columns when there's room, stacked in a narrow window
@@ -854,7 +837,6 @@ impl Library {
             self.props = Some(props::Props { app: id, tab: props::PropTab::Controller, ..Default::default() });
         }
         ctx.game_actions(id, &mut right);
-        crate::offline_ui::cloud_pending(&mut right, t, ctx.state, id);
         let left = Rect::from_min_max(rr.min, pos2(right.min_rect().left() - t.spacing.xl, rr.bottom()));
         if left.width() < 120.0 {
             return;
@@ -864,8 +846,7 @@ impl Library {
         let mut facts: Vec<Fact> = Vec::new();
         if let Some(g) = installed {
             facts.push(Fact::new(icons::CALENDAR, t!("Last played"), g.last_played.map(ui::date).unwrap_or_else(|| t!("Never").to_string())));
-            let (value, tip) = crate::offline_ui::playtime_value(ctx.state, id, g.playtime_minutes);
-            facts.push(Fact { tip, ..Fact::new(icons::CLOCK, t!("Play time"), value) });
+            facts.push(Fact::new(icons::CLOCK, t!("Play time"), g.playtime_minutes.map_or_else(|| "—".into(), ui::playtime)));
         }
         if let Some((got, total)) = achievements(ctx.state, id) {
             facts.push(Fact { bar: Some(got as f32 / total as f32), ..Fact::new(icons::TROPHY, t!("Achievements"), format!("{got}/{total}")) });
@@ -881,8 +862,7 @@ impl Library {
             let tip = (workshop > 0).then(|| t!("{game} game + {workshop} Workshop items", game = ui::bytes(g.size_on_disk), workshop = ui::bytes(workshop)).to_string());
             facts.push(Fact { tip, ..Fact::new(icons::DRIVES, t!("Size"), ui::bytes(g.size_on_disk + workshop)) });
         } else if let Some(o) = owned {
-            let os = if super::steam_play_runner(o).is_some() { "windows" } else { model::THIS_OS };
-            let size: u64 = o.depots.iter().filter(|d| d.dlc_app.is_none() && !d.shared_install && model::os_matches(&d.os, os)).filter_map(|d| d.manifest("public").map(|m| m.1)).sum();
+            let size: u64 = o.depots.iter().filter(|d| d.dlc_app.is_none() && !d.shared_install && model::os_matches(&d.os, model::THIS_OS)).filter_map(|d| d.manifest("public").map(|m| m.1)).sum();
             if size > 0 {
                 facts.push(Fact::new(icons::DRIVES, t!("Download size"), format!("≈ {}", ui::bytes(size))));
             }
@@ -893,47 +873,12 @@ impl Library {
             if !systems.is_empty() {
                 let here = client::download::os_name(model::THIS_OS);
                 let names: Vec<&str> = systems.iter().map(|s| client::download::os_name(s)).collect();
-                let why = if let Some(r) = installed.is_none().then(|| super::steam_play_runner(o)).flatten() {
-                    t!("Installs the Windows version, which runs through {runner} (Steam Play).", runner = r.name).to_string()
-                } else if o.runs_on_this_os() {
+                let why = if o.runs_on_this_os() {
                     t!("Has a version made for {os}: it runs here as it is.", os = here).to_string()
                 } else {
                     t!("Made for {list} only: it doesn't run on {os}.", list = names.join(", "), os = here).to_string()
                 };
                 facts.push(Fact { tip: Some(why), ..Fact::new(icons::DESKTOP, t!("Runs on"), names.join(" · ")) });
-            }
-        }
-        if let Some(g) = installed {
-            // Where the game's Steam features come from (see docs/steam-compatibility.md).
-            // Worked out in the background: reading the install folder
-            // would hold up the frame (the fact appears a moment later).
-            let mode = owned.and_then(|o| client::launch_mode_peek(o, &g.install_dir));
-            if owned.is_some() && mode.is_none() {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-            }
-            if let Some(mode) = mode {
-                let (mode, why) = match mode {
-                    client::LaunchMode::Ludoxide => (t!("Ludoxide").to_string(), t!("Achievements, cloud saves and friends work through Ludoxide.").to_string()),
-                    client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::EVERY_GAME => {
-                        (t!("Runs through Steam").to_string(), t!("It starts through the official Steam client, which opens in the background.").to_string())
-                    }
-                    client::LaunchMode::OfficialSteam { anti_cheat } if anti_cheat == client::STEAM_DRM => {
-                        (t!("Runs through Steam (DRM)").to_string(), t!("Its copy protection needs the official Steam client: it starts through Steam, which opens in the background.").to_string())
-                    }
-                    client::LaunchMode::OfficialSteam { anti_cheat } => (t!("Runs through Steam (anti-cheat)").to_string(), t!("Uses {name}: starts through the official Steam client, which opens in the background.", name = anti_cheat)),
-                    client::LaunchMode::NoSteam { reason } => (t!("Starts without Steam").to_string(), i18n::tr_dyn(&reason).to_string()),
-                    client::LaunchMode::Compat { runner, steam: true } => (
-                        t!("Steam Play ({runner})", runner = runner).to_string(),
-                        t!("The Windows version runs through {runner}. Achievements and cloud saves work through Ludoxide.", runner = runner).to_string(),
-                    ),
-                    client::LaunchMode::Compat { runner, steam: false } => (
-                        t!("Steam Play ({runner})", runner = runner).to_string(),
-                        t!("The Windows version runs through {runner}, without Steam features.", runner = runner).to_string(),
-                    ),
-                    client::LaunchMode::AntiCheatOnMac { anti_cheat } => (t!("Can't run on a Mac").to_string(), t!("Uses {name}. Games with anti-cheat can't run on a Mac.", name = anti_cheat).to_string()),
-                    client::LaunchMode::Unsupported { reason } => (t!("Can't start").to_string(), i18n::tr_dyn(&reason).to_string()),
-                };
-                facts.push(Fact { tip: Some(why), ..Fact::new(icons::LIGHTNING, t!("Steam features"), mode) });
             }
         }
 
@@ -965,7 +910,7 @@ impl Library {
     }
 
     /// The play bar's big button, with what's going on beside it (a
-    /// download, Workshop items, first-time setup…).
+    /// download, a sync…).
     #[allow(clippy::too_many_arguments)]
     fn main_big_button(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, id: AppId, installed: Option<&InstalledGame>, owned: Option<&model::OwnedApp>, download: Option<&model::DownloadStatus>, queued: bool) {
         let lg = w::Size::Lg;
@@ -995,56 +940,16 @@ impl Library {
                     self.queue_install(ctx, id, Some(g.library.clone()));
                 }
             }
-            // Like Steam: Workshop items the game needs download before it starts.
-            Some(_) if ctx.state.workshop_preparing.contains_key(&id) => {
-                let (done, total, title) = ctx.state.workshop_preparing[&id].clone();
-                ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), t!("Preparing to play"), w::Kind::Play, lg));
-                ui.vertical(|ui| {
-                    ui.label(w::body_m(t, t!("Updating Workshop items: {done} of {total}", done = done + 1, total = total), t.text));
-                    w::progress(ui, t, done as f32 / total.max(1) as f32, 260.0);
-                    ui.label(w::body_s(t, &title, t.text_faint));
-                });
-            }
-            Some(_) if ctx.state.first_time_setup.contains_key(&id) => {
-                // Like Steam: DirectX, Visual C++ and the game's own setup first.
-                let (done, total, step) = ctx.state.first_time_setup[&id].clone();
-                ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), t!("Performing first-time setup…"), w::Kind::Play, lg));
-                ui.vertical(|ui| {
-                    ui.label(w::body_m(t, t!("Installing: {step}", step = step), t.text));
-                    w::progress(ui, t, done as f32 / total.max(1) as f32, 260.0);
-                    ui.label(w::body_s(t, t!("Step {n} of {total}", n = (done + 1).min(total), total = total), t.text_faint));
-                });
-            }
             Some(_) if ctx.state.cloud_syncing.contains(&id) => {
-                // Like Steam: the game starts once its saves are in sync.
                 ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::CLOUD_CHECK), t!("Syncing Steam Cloud…"), w::Kind::Play, lg));
                 ui.add(egui::Spinner::new().color(t.accent));
             }
             Some(g) => {
-                // The Windows version of an anti-cheat game on a Mac (or no runner left): say why instead.
-                if let Some(why) = owned.and_then(|o| super::blocked_launch(o, &g.install_dir)) {
-                    ui.add_enabled_ui(false, |ui| w::play_button(ui, t, t!("Play"))).response.on_disabled_hover_text(why);
-                } else if w::play_button(ui, t, t!("Play")).clicked() {
+                if w::play_button(ui, t, t!("Play")).clicked() {
                     self.launch_game(ctx, id, g.install_dir.clone());
                 }
             }
-            // Steam Play: no CrossOver or Wine yet, and Wine would let it play.
-            None if owned.is_some_and(super::wine_would_help) => match self.wine_progress() {
-                Some(f) => {
-                    ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), t!("Installing Wine…"), w::Kind::Install, lg));
-                    w::progress(ui, t, f, 200.0);
-                }
-                None => {
-                    if w::button(ui, t, Some(icons::DOWNLOAD), t!("Install Wine to play"), w::Kind::Install, lg)
-                        .on_hover_text(t!("This game is for Windows. Install CrossOver or Wine to play it on {os}.", os = client::download::os_name(model::THIS_OS)))
-                        .clicked()
-                    {
-                        self.start_wine_install(ctx);
-                    }
-                }
-            },
-            // Like Steam on a Mac: Windows-only games stay listed; they install
-            // through Steam Play when there's a runner, and say why not otherwise.
+            // Games for other systems stay listed, and say why they can't be installed.
             None if let Some(why) = owned.and_then(super::install_blocker) => {
                 let os = client::download::os_name(model::THIS_OS);
                 ui.add_enabled_ui(false, |ui| w::button(ui, t, Some(icons::DOWNLOAD), &t!("Not available on {os}", os = os), w::Kind::Install, lg))
@@ -1066,15 +971,8 @@ impl Library {
 
     /// Steam Cloud for an installed game, when there's something to say.
     fn cloud_status(&self, ctx: &Ctx, id: AppId) -> Option<String> {
-        let all_off = self.flags.as_ref().is_some_and(|f| !f.lock().unwrap().cloud);
-        if all_off || self.games.get(&id).is_some_and(|s| s.cloud_off) {
-            return Some(t!("Off").to_string());
-        }
         if ctx.state.cloud_syncing.contains(&id) {
             return Some(t!("Syncing…").to_string());
-        }
-        if ctx.state.cloud_pending.contains(&id) {
-            return Some(t!("Waiting to upload").to_string());
         }
         match ctx.state.cloud.get(&id) {
             Some(r) if !r.errors.is_empty() => Some(t!("Couldn't sync").to_string()),

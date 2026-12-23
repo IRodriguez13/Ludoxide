@@ -128,9 +128,7 @@ pub struct BigPicture {
     /// Library filter: only games that run on this computer.
     this_os_only: bool,
     /// The install screen's choices: (game, library folder, desktop shortcut).
-    /// The install page's choices: game, library, desktop shortcut, version
-    /// ("" = the usual one).
-    install: Option<(AppId, std::path::PathBuf, bool, String)>,
+    install: Option<(AppId, std::path::PathBuf, bool)>,
     /// A trailer was playing (stopped when its page closes).
     video_on: bool,
     // Search (on-screen keyboard).
@@ -443,7 +441,7 @@ impl BigPicture {
             crate::chrome::set_fullscreen(&ctx, true);
         }
 
-        let busy = matches!(self.page(), Page::Video(..)) || self.chat.sheet.is_some() || app.launch_question.is_some();
+        let busy = matches!(self.page(), Page::Video(..)) || self.chat.sheet.is_some();
         if self.saver.frame(app, ui, actions, !self.queued.is_empty(), busy) {
             self.queued.clear();
             return;

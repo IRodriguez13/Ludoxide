@@ -1,4 +1,4 @@
-//! Losing the connection, playing without it and catching up afterwards.
+//! Losing the connection, going on without it and catching up afterwards.
 
 use super::*;
 
@@ -11,7 +11,7 @@ impl Online {
     }
 
     /// Stop using the connection: it dropped, or the player chose "Go offline".
-    /// Games keep running; their time from now on is kept here.
+    /// Games keep running.
     pub(super) fn drop_connection(&mut self, sink: &Sink, offline_mode: bool) -> (mpsc::UnboundedSender<Packet>, net::connection::Events) {
         if self.cache_dirty {
             self.save_cache();
@@ -21,12 +21,6 @@ impl Online {
         self.generation += 1;
         self.probing = false;
         self.from_offline = false;
-        let now = unix_now();
-        for app in self.running.keys() {
-            if !self.official.contains_key(app) {
-                self.unconnected_play.entry(*app).or_insert((now, offline_mode));
-            }
-        }
         // Downloads wait for the connection (Steam pauses them too).
         if let Some((_, p)) = &self.active {
             if !p.paused.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -47,12 +41,7 @@ impl Online {
         self.from_offline = false;
         self.me = info.steam_id;
         self.cell_id = info.cell_id;
-        self.auth = crate::ipc::Auth::new(info.public_ip);
         self.web = Default::default();
-        let now = unix_now();
-        for (app_id, (start, offline_mode)) in std::mem::take(&mut self.unconnected_play) {
-            offline::record_play(self.me, offline::PlaySession { app_id, start, seconds: now.saturating_sub(start), offline: offline_mode, reported: false });
-        }
         self.set_link(Link::Online, sink);
         sink(Event::LoggedIn { steam_id: self.me, account: self.account.clone() });
         self.connected(sink);
@@ -62,25 +51,13 @@ impl Online {
                 p.paused.store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        self.flush_offline(sink);
-        self.flush_cloud(sink);
-        self.send_offline_lists(sink);
     }
 
-    /// Tell Steam what we're playing now.
-    pub(super) fn send_played(&self) -> Result<(), Error> {
-        games_played(&self.conn, self.playing.as_slice())
-    }
-
-    /// What a fresh connection needs: our status, the game we're in, level
+    /// What a fresh connection needs: our status, level
     /// and notifications. Steam sends licenses, friends and personas itself.
     pub(super) fn connected(&self, sink: &Sink) {
         self.voice.set_connection(self.conn.clone(), self.me);
         let _ = set_persona(&self.conn, self.persona_state);
-        let played = self.playing.as_slice();
-        if !played.is_empty() {
-            let _ = games_played(&self.conn, played);
-        }
         let (conn, sink2) = (self.conn.clone(), sink.clone());
         tokio::spawn(async move {
             let r: Result<CPlayerGetGameBadgeLevelsResponse, _> = conn.call("Player.GetGameBadgeLevels#1", &CPlayerGetGameBadgeLevelsRequest { appid: Some(0) }).await;
@@ -117,12 +94,6 @@ impl Online {
         sink(Event::Personas(self.personas.values().cloned().collect()));
     }
 
-    /// Offline play time and waiting cloud uploads, for the UI.
-    pub(super) fn send_offline_lists(&self, sink: &Sink) {
-        sink(Event::OfflinePlaytime(offline::playtime_totals(&offline::play_sessions(self.me))));
-        sink(Event::CloudPending(offline::cloud_pending(self.me).into_iter().map(|p| p.0).collect()));
-    }
-
     /// Write the offline cache (only from live data).
     pub(super) fn save_cache(&mut self) {
         if self.link != Link::Online || self.apps.is_empty() {
@@ -149,115 +120,5 @@ impl Online {
             saved: unix_now(),
         };
         tokio::task::spawn_blocking(move || offline::save_account(&cache));
-    }
-
-    /// Send a game's changed saves up; if that fails, try again once online.
-    pub(super) fn upload_saves(&self, app_id: AppId, target: crate::cloud::Target, sink: &Sink) {
-        if !self.cloud_flushing.lock().unwrap().insert(app_id) {
-            return;
-        }
-        sink(Event::CloudSyncing { app_id });
-        let (conn, sink, me, flushing) = (self.conn.clone(), sink.clone(), self.me, self.cloud_flushing.clone());
-        tokio::spawn(async move {
-            let dir = target.install_dir.clone();
-            let report = crate::cloud::sync(&conn, &target, crate::cloud::Mode::Upload, &[], &[]).await;
-            flushing.lock().unwrap().remove(&app_id);
-            if report.errors.is_empty() && report.conflicts.is_empty() {
-                offline::remove_cloud_pending(me, app_id);
-            } else {
-                // Not reachable, or the player must pick a side first.
-                offline::add_cloud_pending(me, app_id, &dir);
-            }
-            sink(Event::CloudPending(offline::cloud_pending(me).into_iter().map(|p| p.0).collect()));
-            sink(Event::CloudReport { report, held_launch: None });
-        });
-    }
-
-    /// Upload the saves of games played while offline.
-    pub(super) fn flush_cloud(&self, sink: &Sink) {
-        // Needs the cloud settings of the library (and where userdata is).
-        if self.link != Link::Online || self.apps.is_empty() || self.steam_root.is_none() {
-            return;
-        }
-        for (app_id, dir) in offline::cloud_pending(self.me) {
-            if self.running.contains_key(&app_id) {
-                continue; // goes up when it closes
-            }
-            match self.cloud_target(app_id, &dir) {
-                Some(t) => {
-                    tracing::info!("uploading saves of {app_id} changed while offline");
-                    self.upload_saves(app_id, t, sink);
-                }
-                // Cloud turned off for it, or no longer owned.
-                None => offline::remove_cloud_pending(self.me, app_id),
-            }
-        }
-    }
-
-    /// Back online: send play time and game stats recorded while offline.
-    pub(super) fn flush_offline(&self, sink: &Sink) {
-        let (conn, sink, me) = (self.conn.clone(), sink.clone(), self.me);
-        tokio::spawn(async move {
-            let unsent: Vec<offline::PlaySession> = offline::play_sessions(me).into_iter().filter(|s| !s.reported).collect();
-            if !unsent.is_empty() && offline::SEND_TO_STEAM {
-                // What Steam's own client sends for time played while disconnected.
-                let req = CPlayerRecordDisconnectedPlaytimeRequest {
-                    play_sessions: unsent
-                        .iter()
-                        .map(|s| c_player_record_disconnected_playtime_request::PlayHistory {
-                            appid: Some(s.app_id),
-                            session_time_start: Some(s.start as u32),
-                            seconds: Some(s.seconds.min(u32::MAX as u64) as u32),
-                            offline: Some(s.offline),
-                            owner: Some(model::account_id(me)),
-                        })
-                        .collect(),
-                };
-                match conn.call::<_, CPlayerRecordDisconnectedPlaytimeResponse>("Player.RecordDisconnectedPlaytime#1", &req).await {
-                    Ok(_) => {
-                        tracing::info!("sent {} offline play session(s) to Steam", unsent.len());
-                        offline::mark_reported(me, &unsent);
-                    }
-                    Err(e) => tracing::warn!("offline play time not sent: {e}"),
-                }
-                sink(Event::OfflinePlaytime(offline::playtime_totals(&offline::play_sessions(me))));
-            }
-            if offline::SEND_TO_STEAM {
-                for app_id in offline::stats_pending(me) {
-                    send_offline_stats(&conn, me, app_id).await;
-                }
-            }
-        });
-    }
-}
-
-/// Send stats and achievements a game stored while offline.
-pub(super) async fn send_offline_stats(conn: &Connection, me: SteamId, app_id: AppId) {
-    let pending = offline::load_stats(me, app_id);
-    if pending.pending.is_empty() && !pending.reset {
-        return;
-    }
-    let current = match crate::ipc::user_stats(conn, app_id, me, "english").await {
-        Ok(s) => s,
-        Err(e) => return tracing::warn!("offline stats of {app_id} not sent: {e}"),
-    };
-    let values: Vec<(u32, u32)> = pending
-        .pending
-        .iter()
-        .map(|(&id, &v)| match current.stats.iter().find(|s| s.id == id) {
-            // Achievements unlocked elsewhere in the meantime stay unlocked.
-            Some(s) if s.kind == 4 && !pending.reset => (id, v | s.value),
-            _ => (id, v),
-        })
-        .collect();
-    let (result, _) = crate::ipc::store_stats(conn, app_id, me, &values, current.crc, pending.reset).await;
-    if result == eresult::OK {
-        tracing::info!("sent {} stat(s) of {app_id} stored while offline", values.len());
-        offline::stats_sent(me, app_id);
-        if let Ok(fresh) = crate::ipc::user_stats(conn, app_id, me, "english").await {
-            offline::remember_stats(me, app_id, &fresh);
-        }
-    } else {
-        tracing::warn!("Steam didn't take the offline stats of {app_id}: result {result}");
     }
 }

@@ -10,7 +10,7 @@
 
 use crate::app::SteamApp;
 use crate::builtin::friends::{Friends, fit, group_name, paint_group_avatar, strong};
-use crate::shell::{FriendDialog, game_page, invite_options, send_invite, status_color, status_text};
+use crate::shell::{FriendDialog, game_page, invite_option, send_invite, status_color, status_text};
 use client::Command;
 use egui::{Align, Align2, Layout, Rect, Sense, Stroke, Ui, pos2, vec2};
 use extensions::{Action, Env};
@@ -676,11 +676,11 @@ fn friend_menu(app: &mut SteamApp, resp: &egui::Response, t: &Theme, persona: &P
             }
         }
         // While you're in a game: invite them to it, its lobby or its match.
-        for (invite, label) in invite_options(&app.state) {
-            if w::menu_item(ui, t, icons::USER_PLUS, &label).clicked() {
-                send_invite(app, persona, invite, actions);
-                ui.close();
-            }
+        if let Some((invite, label)) = invite_option(&app.state)
+            && w::menu_item(ui, t, icons::USER_PLUS, &label).clicked()
+        {
+            send_invite(app, persona, invite, actions);
+            ui.close();
         }
         ui.separator();
         if w::menu_item(ui, t, icons::USER_CIRCLE, t!("View profile")).clicked() {

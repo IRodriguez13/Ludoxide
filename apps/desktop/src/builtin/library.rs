@@ -12,8 +12,6 @@ mod props;
 pub(crate) mod game_move;
 #[path = "library_views.rs"]
 mod views;
-#[path = "library_steamplay.rs"]
-mod steamplay;
 #[path = "library_dynamic.rs"]
 mod dynamic;
 #[path = "library_shortcuts.rs"]
@@ -35,8 +33,6 @@ use ui::{Theme, icons, widgets as w};
 struct GameSettings {
     /// Extra launch arguments.
     args: String,
-    /// Optional index into `OwnedApp::launch` selected by the player.
-    launch_index: Option<usize>,
     /// DLC the user turned off.
     disabled_dlc: BTreeSet<AppId>,
     /// DLC the user turned on after installing (added on the next update).
@@ -56,8 +52,6 @@ struct GameSettings {
     /// Download language ("" = interface language).
     language: String,
     notes: String,
-    /// Steam Cloud turned off for this game (on by default, like Steam).
-    cloud_off: bool,
     /// Player-defined Workshop addon load order (item IDs).
     workshop_order: Vec<u64>,
     /// Workshop addons toggled off without unsubscribing.
@@ -69,38 +63,10 @@ fn yes() -> bool {
 }
 
 /// Why a game can't be installed on this computer (in the player's
-/// words), or `None` if it can: its own version, or on a Mac the Windows
-/// one through CrossOver or Wine (Steam Play, see client::compat).
+/// words), or `None` if it can.
 pub(crate) fn install_blocker(o: &model::OwnedApp) -> Option<String> {
-    use client::compat::Blocker;
     let os = client::download::os_name(model::THIS_OS);
-    let found = client::compat::runners();
-    Some(match client::compat::install_blocker(o, &client::compat::load(), &found)? {
-        Blocker::OtherSystem => t!("This game doesn't run on {os}.", os = os).to_string(),
-        Blocker::NoRunner => t!("This game is for Windows. Install CrossOver or Wine to play it on {os}.", os = os).to_string(),
-        Blocker::AntiCheat(name) => t!("Uses {name}. Games with anti-cheat can't run on a Mac.", name = name).to_string(),
-    })
-}
-
-/// Why an installed game can't start here (the Windows version of an
-/// anti-cheat game on a Mac, or no runner left), or `None`.
-pub(crate) fn blocked_launch(o: &model::OwnedApp, dir: &std::path::Path) -> Option<String> {
-    match client::launch_mode_peek(o, dir)? {
-        client::LaunchMode::AntiCheatOnMac { anti_cheat } => Some(t!("Uses {name}. Games with anti-cheat can't run on a Mac.", name = anti_cheat).to_string()),
-        client::LaunchMode::Unsupported { reason } => Some(i18n::tr_dyn(&reason).to_string()),
-        _ => None,
-    }
-}
-
-pub(crate) use steamplay::wine_would_help;
-
-/// On a Mac: the runner a new install of this game goes through (its
-/// Windows version), if any.
-pub(crate) fn steam_play_runner(o: &model::OwnedApp) -> Option<client::compat::Runner> {
-    match client::compat::plan(o, &client::compat::load(), &client::compat::runners()) {
-        client::compat::Plan::Windows { runner } => Some(runner),
-        _ => None,
-    }
+    (!o.runs_on_this_os()).then(|| t!("This game doesn't run on {os}.", os = os).to_string())
 }
 
 enum Dialog {
@@ -159,13 +125,6 @@ struct Collection {
     steam_id: Option<String>,
 }
 
-/// A launch held back because saves changed both here and in Steam Cloud.
-struct CloudHold {
-    app: AppId,
-    args: client::LaunchArgs,
-    report: model::CloudReport,
-}
-
 /// The page bar's tabs.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -216,8 +175,6 @@ enum MenuAct {
     Play,
     Stop,
     Install,
-    /// Steam Play: install Wine so this Windows-only game can play.
-    InstallWine,
     PauseDownload,
     ResumeDownload,
     CancelDownload,
@@ -300,7 +257,6 @@ pub(crate) enum MainAction {
     Install,
     Syncing,
     /// Running the game's install scripts before it starts.
-    FirstTimeSetup,
     Queued,
     Uninstalling,
     /// Its files are moving to another library folder.
@@ -309,10 +265,6 @@ pub(crate) enum MainAction {
     Busy { fraction: f32, verifying: bool, paused: bool },
     /// Not owned: only the store page.
     StorePage,
-    /// Steam Play: a Windows-only game, and installing Wine would let it play.
-    GetWine,
-    /// Wine is being installed (how far).
-    WineInstalling(f32),
     /// Can't be installed or started here (see [`Library::unavailable_reason`]).
     Unavailable,
 }
@@ -413,11 +365,6 @@ pub struct Library {
     /// The game page's facts that didn't fit in its play bar (label, value).
     more_facts: Vec<(String, String)>,
     /// Launch waiting on a Steam Cloud conflict choice.
-    cloud_hold: Option<CloudHold>,
-    /// Steam Play: Wine being installed from a game page (or how that ended).
-    wine_install: Option<Arc<client::compat::WineInstall>>,
-    /// Games whose offer to install Wine was put off ("Not now").
-    wine_offer_hidden: BTreeSet<AppId>,
     flags: Option<super::settings::SharedFlags>,
     /// Updates already queued automatically this session.
     auto_queued: BTreeSet<AppId>,
@@ -490,11 +437,9 @@ impl Extension for Library {
             client::Event::SteamCollectionsSaved(Err(e)) => {
                 ctx.toast(t!("Couldn't save your collections to Steam: {error}", error = i18n::tr_dyn(e)));
             }
-            client::Event::CloudReport { report, held_launch } => {
+            client::Event::CloudReport(report) => {
                 let name = ctx.state.app_name(report.app_id).unwrap_or_default().to_string();
-                if let Some(args) = held_launch {
-                    self.cloud_hold = Some(CloudHold { app: report.app_id, args: args.clone(), report: report.clone() });
-                } else if report.uploaded > 0 {
+                if report.uploaded > 0 {
                     ctx.toast(t!("{name}: saves uploaded to Steam Cloud", name = name));
                 } else if report.downloaded > 0 {
                     ctx.toast(t!("{name}: newer saves downloaded from Steam Cloud", name = name));
@@ -651,18 +596,10 @@ impl Library {
         }
     }
 
-    /// Tell the client where Steam's `userdata` is and which games have
-    /// Steam Cloud turned off.
-    pub(super) fn send_cloud_settings(&self, ctx: &Ctx) {
-        // Settings → Cloud can turn it off for every game.
-        let all_off = self.flags.as_ref().is_some_and(|f| !f.lock().unwrap().cloud);
-        let disabled = if all_off {
-            ctx.state.apps.as_ref().map(|a| a.keys().copied().collect()).unwrap_or_default()
-        } else {
-            self.games.iter().filter(|(_, s)| s.cloud_off).map(|(id, _)| *id).collect()
-        };
+    /// Tell the client where Steam's `userdata` is.
+    fn send_cloud_settings(&self, ctx: &Ctx) {
         let root = Some(ctx.local.steam_root.clone()).filter(|p| !p.as_os_str().is_empty());
-        ctx.send(Command::CloudSettings { steam_root: root, disabled });
+        ctx.send(Command::CloudSettings { steam_root: root });
     }
 
     /// Our collections by Steam id. Collections made here get an id first.
@@ -816,71 +753,6 @@ impl Library {
             Some(false) => self.naming = None,
             None if ui.input(|i| i.key_pressed(egui::Key::Escape)) => self.naming = None,
             None => {}
-        }
-    }
-
-    /// Saves changed both here and in the cloud: ask which to keep, like Steam.
-    fn cloud_conflict_dialog(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {
-        let Some(hold) = &self.cloud_hold else { return };
-        let app = hold.app;
-        let name = ctx.state.app_name(app).unwrap_or_default().to_string();
-        let dir = ctx.local.games.iter().find(|g| g.app_id == app).map(|g| g.install_dir.clone());
-        let names: Vec<String> = hold.report.conflicts.iter().map(|c| c.name.clone()).collect();
-        let mut choice = None;
-        ui::widgets::modal(t, egui::Id::unique(("cloud-conflict", app))).show(ui.ctx(), |ui| {
-            ui.set_width(560.0);
-            ui.horizontal(|ui| {
-                ui.label(w::text(icons::CLOUD_CHECK, t.typography.heading_l.size, t.away));
-                ui.vertical(|ui| {
-                    ui.label(w::heading_s(t, t!("Steam Cloud conflict"), t.text));
-                    ui.label(w::body_m(t, &name, t.text_dim));
-                });
-            });
-            ui.add_space(6.0);
-            ui.add(egui::Label::new(w::body_m(t, t!("Your saves on this PC and in Steam Cloud both changed since the last sync. Pick which to keep. The other copy is backed up, not lost."), t.text_dim)).wrap());
-            ui.add_space(10.0);
-            for c in hold.report.conflicts.iter().take(6) {
-                w::panel(t).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let file = c.name.rsplit(['/', '%']).next().unwrap_or(&c.name);
-                    ui.label(w::body_m(t, file, t.text)).on_hover_text(&c.name);
-                    ui.columns(2, |cols| {
-                        cols[0].label(w::styled(t!("ON THIS PC"), t.typography.caption, t.text_faint));
-                        cols[0].label(w::body_s(t, format!("{} · {}", ui::date(c.local_time), ui::bytes(c.local_size)), t.text));
-                        cols[1].label(w::styled(t!("IN STEAM CLOUD"), t.typography.caption, t.text_faint));
-                        cols[1].label(w::body_s(t, format!("{} · {}", ui::date(c.cloud_time), ui::bytes(c.cloud_size)), t.text));
-                    });
-                });
-                ui.add_space(4.0);
-            }
-            if hold.report.conflicts.len() > 6 {
-                ui.label(w::body_s(t, t!("and {n} more files", n = hold.report.conflicts.len() - 6), t.text_faint));
-            }
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                if w::button(ui, t, Some(icons::DOWNLOAD), t!("Use the cloud's saves"), w::Kind::Primary, w::Size::Md).clicked() {
-                    choice = Some(1);
-                }
-                if w::button(ui, t, Some(icons::DESKTOP), t!("Keep this PC's saves"), w::Kind::Secondary, w::Size::Md).clicked() {
-                    choice = Some(2);
-                }
-                if w::button(ui, t, Some(icons::PLAY), t!("Play without syncing"), w::Kind::Ghost, w::Size::Md).clicked() {
-                    choice = Some(3);
-                }
-                if w::button(ui, t, None, t!("Cancel"), w::Kind::Ghost, w::Size::Md).clicked() {
-                    choice = Some(0);
-                }
-            });
-        });
-        let Some(choice) = choice else { return };
-        let hold = self.cloud_hold.take().expect("checked above");
-        let Some(dir) = dir else { return };
-        match choice {
-            1 => ctx.send(Command::CloudSync { app_id: app, install_dir: dir, mode: client::cloud::Mode::Sync, keep_local: vec![], keep_cloud: names, then_launch: Some(hold.args) }),
-            2 => ctx.send(Command::CloudSync { app_id: app, install_dir: dir, mode: client::cloud::Mode::Sync, keep_local: names, keep_cloud: vec![], then_launch: Some(hold.args) }),
-            3 => ctx.send(Command::LaunchWithoutCloud { app_id: app, install_dir: dir, args: hold.args }),
-            _ => {}
         }
     }
 
@@ -1050,7 +922,6 @@ impl Library {
                 ctx.toast(why);
             }
             MenuAct::Install => self.install_dialog = Some(InstallDialog::new(id, ctx)),
-            MenuAct::InstallWine => self.start_wine_install(ctx),
             MenuAct::Favorite => {
                 if !self.favorites.remove(&id) {
                     self.favorites.insert(id);
@@ -1156,7 +1027,7 @@ impl Library {
             .map(|g| (g.app_id, g.library.clone()))
             .collect();
         for (id, lib) in due {
-            self.queue_request(ctx, id, Some(lib), None, true);
+            self.queue_request(ctx, id, Some(lib), true);
         }
     }
 
@@ -1230,9 +1101,8 @@ impl Library {
         let feature_ok = f.features.is_empty() || o.is_some_and(|o| f.features.iter().all(|c| o.categories.contains(c)));
         let deck_ok = f.deck.is_empty() || f.deck.contains(&o.map(|o| o.deck).unwrap_or(0));
         // Installed games with no app info yet count as runnable here.
-        // "This system" also counts Windows games that run through Steam Play (CrossOver or Wine on a Mac).
         let system_ok = f.systems.is_empty()
-            || f.systems.iter().any(|os| o.map_or(*os == model::THIS_OS && e.installed.is_some(), |o| o.runs_on(os) || (*os == model::THIS_OS && client::compat::playable_here(o))));
+            || f.systems.iter().any(|os| o.map_or(*os == model::THIS_OS && e.installed.is_some(), |o| o.runs_on(os)));
         play_ok && kind_ok && genre_ok && feature_ok && deck_ok && system_ok
     }
 
@@ -1560,17 +1430,11 @@ impl Library {
     }
 
     fn queue_install(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>) {
-        self.queue_install_as(ctx, id, library, None);
-    }
-
-    /// [`Self::queue_install`] with the version picked in the install
-    /// dialog (`Some("windows")` for Steam Play on a Mac).
-    fn queue_install_as(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>, version: Option<String>) {
-        self.queue_request(ctx, id, library, version, false);
+        self.queue_request(ctx, id, library, false);
     }
 
     /// `auto`: an automatic update, which keeps to the hours picked for them.
-    fn queue_request(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>, version: Option<String>, auto: bool) {
+    fn queue_request(&mut self, ctx: &mut Ctx, id: AppId, library: Option<std::path::PathBuf>, auto: bool) {
         if local::relocate::is_moving(id) {
             ctx.toast(t!("This game is being moved. Try again when that finishes."));
             return;
@@ -1579,9 +1443,6 @@ impl Library {
         let library = library.or_else(|| ctx.local.libraries.first().cloned()).unwrap_or_else(|| ctx.local.steam_root.clone());
         let steam_root = if ctx.local.steam_root.as_os_str().is_empty() { library.clone() } else { ctx.local.steam_root.clone() };
         let language = if s.language.is_empty() { i18n::language().steam_name().to_string() } else { s.language.clone() };
-        // Steam Play: the Windows version through a runner (an installed
-        // game keeps the version it has; the downloader checks).
-        let os = version.filter(|v| v != model::THIS_OS).unwrap_or_else(|| ctx.state.apps.as_ref().and_then(|a| a.get(&id)).and_then(steam_play_runner).map(|_| "windows".to_string()).unwrap_or_default());
         ctx.send(Command::Install(client::download::InstallRequest {
             app_id: id,
             library,
@@ -1590,7 +1451,6 @@ impl Library {
             language,
             skip_dlc: s.disabled_dlc.iter().copied().collect(),
             add_dlc: s.enabled_dlc.iter().copied().collect(),
-            os,
             auto,
         }));
         ctx.toast(t!("Added to downloads"));
@@ -1650,24 +1510,15 @@ impl Library {
                     }
                 }
             }
-            if !dlg.versions.is_empty() {
-                // Each with its size, so an empty version (0 B) is plain to see.
-                ui.add_space(8.0);
-                ui.label(w::body_s(t, t!("Version"), t.text_dim));
-                for (os, size) in dlg.versions.clone() {
-                    let name = if os == "windows" { t!("Windows (Steam Play)").to_string() } else { client::download::os_name(&os).to_string() };
-                    w::radio_value(ui, t, &mut dlg.os, os, w::body_m(t, format!("{name}   ·   {}", ui::bytes(size)), t.text));
-                }
-            }
             ui.add_space(8.0);
-            let size = dlg.size();
+            let size = dlg.size;
             if size > 0 {
                 ui.label(w::body_m(t, t!("Space required: {size}", size = ui::bytes(size)), t.text));
                 if fs4_free(&dlg.library).is_some_and(|f| f < size) {
                     ui.label(w::body_m(t, format!("{}  {}", icons::WARNING, t!("Not enough free space on this drive.")), t.danger));
                 }
-            } else if dlg.empty() {
-                let os = client::download::os_name(if dlg.os.is_empty() { model::THIS_OS } else { &dlg.os });
+            } else if dlg.empty {
+                let os = client::download::os_name(model::THIS_OS);
                 ui.label(w::body_m(t, format!("{}  {}", icons::WARNING, t!("Steam has no {os} files of this game for your account, so nothing would be installed.", os = os)), t.danger));
             }
             // The download would finish but the game never show as installed.
@@ -1678,7 +1529,7 @@ impl Library {
             ui.add_space(6.0);
             w::check(ui, t, &mut dlg.desktop, t!("Create a desktop shortcut"));
             ui.add_space(14.0);
-            let empty = dlg.empty() || read_only;
+            let empty = dlg.empty || read_only;
             ui.horizontal(|ui| {
                 // Nothing would be downloaded: the game would show as
                 // installed but not start.
@@ -1702,8 +1553,7 @@ impl Library {
             if d.desktop {
                 self.shortcut_after_install.insert(id, d.library.clone());
             }
-            let version = d.version();
-            self.queue_install_as(ctx, id, Some(d.library), version);
+            self.queue_install(ctx, id, Some(d.library));
         } else if close {
             self.install_dialog = None;
         }
@@ -1742,37 +1592,8 @@ impl Library {
 
     /// Start an installed game with its saved launch options.
     fn launch_game(&mut self, ctx: &mut Ctx, id: AppId, install_dir: std::path::PathBuf) {
-        let (user, launch_index) = self.games.get(&id).map(|s| (s.args.clone(), s.launch_index)).unwrap_or_default();
-        let args = client::LaunchArgs::user_with_option(user, launch_index);
+        let args = client::LaunchArgs::user(self.games.get(&id).map(|s| s.args.clone()).unwrap_or_default());
         ctx.send(Command::Launch { app_id: id, install_dir, args });
-    }
-
-    /// Launch options matching this OS.
-    pub(crate) fn launch_options(owned: &model::OwnedApp) -> Vec<(usize, String)> {
-        owned
-            .launch
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| !l.executable.is_empty() && l.runs_on_this_os())
-            .map(|(i, l)| {
-                let label = if !l.description.trim().is_empty() {
-                    l.description.trim().to_string()
-                } else if !l.arguments.trim().is_empty() {
-                    format!("{} {}", l.executable, l.arguments.trim())
-                } else {
-                    l.executable.clone()
-                };
-                (i, label)
-            })
-            .collect()
-    }
-
-    pub(crate) fn launch_index(&self, id: AppId) -> Option<usize> {
-        self.games.get(&id).and_then(|s| s.launch_index)
-    }
-
-    pub(crate) fn set_launch_index(&mut self, id: AppId, index: Option<usize>) {
-        self.games.entry(id).or_default().launch_index = index;
     }
 
     /// Recent news posts (last 45 days) from these games, newest first, as
@@ -1811,13 +1632,7 @@ impl Library {
             Some(_) if ctx.state.playing == Some(id) => MainAction::Running,
             Some(g) if self.needs_update(ctx, &g) => MainAction::Update,
             Some(_) if ctx.state.cloud_syncing.contains(&id) => MainAction::Syncing,
-            Some(_) if ctx.state.first_time_setup.contains_key(&id) => MainAction::FirstTimeSetup,
-            Some(g) if owned.and_then(|o| blocked_launch(o, &g.install_dir)).is_some() => MainAction::Unavailable,
             Some(_) => MainAction::Play,
-            None if owned.is_some_and(steamplay::wine_would_help) => match self.wine_progress() {
-                Some(f) => MainAction::WineInstalling(f),
-                None => MainAction::GetWine,
-            },
             None if owned.and_then(install_blocker).is_some() => MainAction::Unavailable,
             None if owned.is_some() => MainAction::Install,
             None => MainAction::StorePage,
@@ -1827,10 +1642,7 @@ impl Library {
     /// Why a game's main button says it isn't available here.
     pub(crate) fn unavailable_reason(&self, ctx: &Ctx, id: AppId) -> Option<String> {
         let owned = ctx.state.apps.as_ref().and_then(|a| a.get(&id))?;
-        match ctx.local.games.iter().find(|g| g.app_id == id) {
-            Some(g) => blocked_launch(owned, &g.install_dir),
-            None => install_blocker(owned),
-        }
+        install_blocker(owned)
     }
 
     /// Do what the main button says: play, stop, update or install (to the
@@ -1843,12 +1655,10 @@ impl Library {
             (MainAction::Update, Some(g)) => self.queue_install(ctx, id, Some(g.library.clone())),
             (MainAction::Install, _) => {
                 let dialog = InstallDialog::new(id, ctx);
-                let version = dialog.version();
-                self.queue_install_as(ctx, id, Some(dialog.library), version);
+                self.queue_install(ctx, id, Some(dialog.library));
             }
             (MainAction::Busy { paused: true, .. }, _) => ctx.send(Command::ResumeDownload { app_id: id }),
             (MainAction::Busy { verifying: false, .. }, _) => ctx.send(Command::PauseDownload { app_id: id }),
-            (MainAction::GetWine, _) => self.start_wine_install(ctx),
             _ => {}
         }
     }
@@ -1873,19 +1683,10 @@ impl Library {
         self.hidden.contains(&id)
     }
 
-    /// Questions the library may need answered whatever page is open (a
-    /// Steam Cloud conflict before a game starts): the app draws these
-    /// every frame, so a launch from a shortcut, a plugin or another page
-    /// isn't left waiting on a dialog that isn't shown.
+    /// Windows that show whatever page is open: the app draws these every frame.
     pub(crate) fn background_dialogs(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
         let t = ctx.theme.clone();
-        self.cloud_conflict_dialog(ui, &t, ctx);
         self.move_window(ui, &t, ctx);
-    }
-
-    /// The game whose launch waits on an answer (a Steam Cloud conflict).
-    pub(crate) fn launch_question(&self) -> Option<AppId> {
-        self.cloud_hold.as_ref().map(|h| h.app)
     }
 
     /// Is a newer build of the installed version out? (Cached: it reads the
@@ -2084,13 +1885,7 @@ pub(crate) struct InstallDialog {
     library: std::path::PathBuf,
     size: u64,
     desktop: bool,
-    /// On a Mac, the versions to pick from with their download sizes (the
-    /// game has both, and Steam Play can run the Windows one). Empty = no
-    /// choice.
-    versions: Vec<(String, u64)>,
-    /// The picked version's system ("" = no choice: the usual one).
-    os: String,
-    /// No choice, and the usual version has no files for this account.
+    /// This system's version has no files for this account.
     empty: bool,
     /// Library folders this Windows account can't write to (see
     /// [`client::download::LIBRARY_READ_ONLY`]).
@@ -2131,8 +1926,8 @@ impl InstallDialog {
         let has_files = |l: &std::path::PathBuf| folder.as_deref().filter(|f| local::is_valid_folder_name(f)).is_some_and(|f| l.join("steamapps").join("common").join(f).is_dir());
         let read_only: Vec<std::path::PathBuf> = libraries.iter().filter(|l| !Self::writable(l, folder.as_deref(), fresh)).cloned().collect();
         let library = Self::pick_library(&libraries, &read_only, has_files, |l| fs4_free(l).unwrap_or(0));
-        let (versions, os, empty) = ctx.state.apps.as_ref().and_then(|a| Some((a, a.get(&app)?))).map(|(all, o)| Self::versions(o, all)).unwrap_or_default();
-        Self { app, libraries, library, size, desktop: true, versions, os, empty, read_only }
+        let empty = ctx.state.apps.as_ref().and_then(|a| Some((a, a.get(&app)?))).is_some_and(|(all, o)| Self::no_files(o, all));
+        Self { app, libraries, library, size, desktop: true, empty, read_only }
     }
 
     /// Can this account install the game (folder `folder`) into `lib`?
@@ -2179,38 +1974,11 @@ impl InstallDialog {
         pool.iter().find(|l| has_files(l)).or_else(|| pool.iter().max_by_key(|l| free(l))).map(|l| (*l).clone()).unwrap_or_default()
     }
 
-    /// The version choice for `o`: (versions with sizes, the default, is the
-    /// only version empty). The default is Steam Play's plan (the Windows
-    /// version for a game set to it), but never an empty version when the
-    /// other has files.
-    fn versions(o: &model::OwnedApp, all: &BTreeMap<AppId, model::OwnedApp>) -> (Vec<(String, u64)>, String, bool) {
+    /// Has Steam no files of this system's version of `o` for this account?
+    /// Only known with depot info.
+    fn no_files(o: &model::OwnedApp, all: &BTreeMap<AppId, model::OwnedApp>) -> bool {
         let owned: std::collections::HashSet<AppId> = all.keys().copied().collect();
-        let lang = i18n::language().steam_name();
-        let size = |os: &str| client::download::version_size(os, o, &owned, "public", lang);
-        let planned = if steam_play_runner(o).is_some() { "windows" } else { model::THIS_OS };
-        if !client::compat::version_choice(o, &client::compat::load(), &client::compat::runners()) {
-            // Sizes are only known with depot info.
-            return (Vec::new(), String::new(), !o.depots.is_empty() && size(planned) == 0);
-        }
-        let versions: Vec<(String, u64)> = [model::THIS_OS, "windows"].iter().map(|v| (v.to_string(), size(v))).collect();
-        let planned_empty = versions.iter().any(|v| v.0 == planned && v.1 == 0);
-        let os = versions.iter().find(|v| planned_empty && v.1 > 0).map_or(planned, |v| v.0.as_str()).to_string();
-        (versions, os, false)
-    }
-
-    /// The download size of what will be installed.
-    fn size(&self) -> u64 {
-        self.versions.iter().find(|v| v.0 == self.os).map_or(self.size, |v| v.1)
-    }
-
-    /// Nothing to download for the version that would be installed.
-    fn empty(&self) -> bool {
-        if self.versions.is_empty() { self.empty } else { self.size() == 0 }
-    }
-
-    /// The version to ask the downloader for (`None` = the usual one).
-    fn version(&self) -> Option<String> {
-        (!self.os.is_empty()).then(|| self.os.clone())
+        !o.depots.is_empty() && client::download::version_size(model::THIS_OS, o, &owned, "public", i18n::language().steam_name()) == 0
     }
 }
 
@@ -2310,12 +2078,7 @@ pub(crate) struct InstallPlan {
     pub default: std::path::PathBuf,
     /// Size on disk.
     pub size: u64,
-    /// The versions to pick from with their sizes (see [`InstallDialog`]);
-    /// empty = no choice.
-    pub versions: Vec<(String, u64)>,
-    /// The version picked by default ("" = no choice).
-    pub os: String,
-    /// No choice, and the usual version has no files for this account.
+    /// This system's version has no files for this account.
     pub empty: bool,
 }
 
@@ -2323,16 +2086,15 @@ impl Library {
     pub(crate) fn install_plan(&self, ctx: &Ctx, id: AppId) -> InstallPlan {
         let d = InstallDialog::build(id, ctx, false);
         let libraries = d.libraries.iter().map(|l| (l.clone(), fs4_free(l).unwrap_or(0))).collect();
-        InstallPlan { libraries, default: d.library, size: d.size, versions: d.versions, os: d.os, empty: d.empty }
+        InstallPlan { libraries, default: d.library, size: d.size, empty: d.empty }
     }
 
     /// Install to a chosen folder, with a desktop shortcut afterwards if asked.
-    /// `version`: the picked system ("" = the usual one).
-    pub(crate) fn install_to(&mut self, ctx: &mut Ctx, id: AppId, library: std::path::PathBuf, shortcut: bool, version: &str) {
+    pub(crate) fn install_to(&mut self, ctx: &mut Ctx, id: AppId, library: std::path::PathBuf, shortcut: bool) {
         if shortcut {
             self.shortcut_after_install.insert(id, library.clone());
         }
-        self.queue_install_as(ctx, id, Some(library), (!version.is_empty()).then(|| version.to_string()));
+        self.queue_install(ctx, id, Some(library));
     }
 }
 

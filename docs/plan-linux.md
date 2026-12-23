@@ -54,8 +54,8 @@ Además:
 
 1. Recorrer en la aplicación todas las pantallas y anotar cada control: funciona,
    falla o no aplica. La tabla anterior es solo lo que se ve leyendo el código.
-2. Quitar lo que quedó de Windows y macOS en el lanzamiento: el `steamclient`
-   propio, su comunicación con los juegos y Wine. En Linux no se usa.
+2. **Hecho:** quitar el `steamclient` propio, su comunicación con los juegos y
+   Wine. En Linux no se usaban.
 
 **Listo cuando:** ningún control visible falla en silencio y la CI de Linux pasa.
 

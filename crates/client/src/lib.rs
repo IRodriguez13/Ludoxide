@@ -14,8 +14,6 @@ pub mod hub;
 pub mod broadcast;
 pub mod feed;
 pub mod community_actions;
-pub mod ingame;
-pub mod ipc;
 mod launch;
 pub mod market;
 pub mod trade;
@@ -29,16 +27,9 @@ pub mod friends_add;
 pub mod discovery;
 pub mod wishlist;
 pub mod points;
-pub mod installscript;
-pub mod compat;
 pub mod reviews;
 pub mod regions;
 pub mod a2s;
-pub mod game_ugc;
-pub mod game_inventory;
-pub mod game_servers;
-mod gameserver;
-mod input_config;
 pub mod account;
 mod notify;
 pub mod offline;
@@ -47,7 +38,6 @@ mod pics;
 mod session;
 pub mod state;
 pub mod store;
-mod steam_registry;
 pub mod chat_admin;
 pub mod voice;
 pub mod economy;
@@ -55,7 +45,7 @@ pub mod screenshots;
 pub mod store_user;
 
 pub use auth::Guard;
-pub use launch::{EVERY_GAME, LaunchArgs, LaunchMode, STEAM_DRM, mode as launch_mode, mode_cached as launch_mode_cached, mode_peek as launch_mode_peek, safe_connect_args, set_close_steam};
+pub use launch::{LaunchArgs, safe_connect_args};
 pub use state::State;
 pub use store::SavedAccount;
 
@@ -88,28 +78,14 @@ pub enum Command {
     SetPersonaState(PersonaState),
     /// Start an installed game from its folder.
     Launch { app_id: AppId, install_dir: PathBuf, args: LaunchArgs },
-    /// Start a game without the Steam Cloud check (after a conflict, "play anyway").
-    LaunchWithoutCloud { app_id: AppId, install_dir: PathBuf, args: LaunchArgs },
-    /// Where Steam keeps `userdata`, and games with Steam Cloud turned off.
-    CloudSettings { steam_root: Option<PathBuf>, disabled: Vec<AppId> },
+    /// Where Steam keeps `userdata`.
+    CloudSettings { steam_root: Option<PathBuf> },
     /// Sync a game's saves now. Conflicts listed in `keep_local` are uploaded,
-    /// in `keep_cloud` downloaded. `then_launch` starts the game afterwards.
-    CloudSync { app_id: AppId, install_dir: PathBuf, mode: cloud::Mode, keep_local: Vec<String>, keep_cloud: Vec<String>, then_launch: Option<LaunchArgs> },
+    /// in `keep_cloud` downloaded.
+    CloudSync { app_id: AppId, install_dir: PathBuf, mode: cloud::Mode, keep_local: Vec<String>, keep_cloud: Vec<String> },
     /// Close a running game (and the processes it started).
     StopGame { app_id: AppId },
-    /// For developers: let a game started by hand (a debugger, a test probe)
-    /// use this session's Steam features. Answered with
-    /// [`Event::GameAttached`]; nothing is reported to Steam as played.
-    AttachGame { app_id: AppId, install_dir: PathBuf },
-    /// The player accepted an invite (or "Join game") for a game that's
-    /// running: hand it to the game like Steam does (GameLobbyJoinRequested_t
-    /// for "+connect_lobby <id>", else GameRichPresenceJoinRequested_t).
-    /// Start a game that isn't running with `connect` as its arguments instead.
-    JoinRunningGame { app_id: AppId, friend: SteamId, connect: String },
     SendMessage { to: SteamId, text: String },
-    /// Invite a friend into the running game's lobby: lets them in (private
-    /// lobbies) and sends a game invite that joins it.
-    InviteToLobby { app_id: AppId, lobby: u64, friend: SteamId },
     /// Send a friend request, or accept one you received.
     AddFriend { steam_id: SteamId },
     /// Remove a friend, or ignore a friend request.
@@ -379,14 +355,10 @@ impl std::fmt::Debug for Command {
             Command::ForgetAccount { account } => f.debug_struct("ForgetAccount").field("account", account).finish(),
             Command::SetPersonaState(s) => f.debug_tuple("SetPersonaState").field(s).finish(),
             Command::Launch { app_id, install_dir, args } => f.debug_struct("Launch").field("app_id", app_id).field("install_dir", install_dir).field("args", args).finish(),
-            Command::LaunchWithoutCloud { app_id, install_dir, args } => f.debug_struct("LaunchWithoutCloud").field("app_id", app_id).field("install_dir", install_dir).field("args", args).finish(),
-            Command::CloudSettings { steam_root, disabled } => f.debug_struct("CloudSettings").field("steam_root", steam_root).field("disabled", disabled).finish(),
-            Command::CloudSync { app_id, install_dir, mode, keep_local, keep_cloud, then_launch } => f.debug_struct("CloudSync").field("app_id", app_id).field("install_dir", install_dir).field("mode", mode).field("keep_local", keep_local).field("keep_cloud", keep_cloud).field("then_launch", then_launch).finish(),
+            Command::CloudSettings { steam_root } => f.debug_struct("CloudSettings").field("steam_root", steam_root).finish(),
+            Command::CloudSync { app_id, install_dir, mode, keep_local, keep_cloud } => f.debug_struct("CloudSync").field("app_id", app_id).field("install_dir", install_dir).field("mode", mode).field("keep_local", keep_local).field("keep_cloud", keep_cloud).finish(),
             Command::StopGame { app_id } => f.debug_struct("StopGame").field("app_id", app_id).finish(),
-            Command::AttachGame { app_id, install_dir } => f.debug_struct("AttachGame").field("app_id", app_id).field("install_dir", install_dir).finish(),
-            Command::JoinRunningGame { app_id, friend, connect } => f.debug_struct("JoinRunningGame").field("app_id", app_id).field("friend", friend).field("connect", connect).finish(),
             Command::SendMessage { to, text } => f.debug_struct("SendMessage").field("to", to).field("text", text).finish(),
-            Command::InviteToLobby { app_id, lobby, friend } => f.debug_struct("InviteToLobby").field("app_id", app_id).field("lobby", lobby).field("friend", friend).finish(),
             Command::AddFriend { steam_id } => f.debug_struct("AddFriend").field("steam_id", steam_id).finish(),
             Command::RemoveFriend { steam_id } => f.debug_struct("RemoveFriend").field("steam_id", steam_id).finish(),
             Command::SetNickname { steam_id, nickname } => f.debug_struct("SetNickname").field("steam_id", steam_id).field("nickname", nickname).finish(),
@@ -529,13 +501,6 @@ pub enum Event {
     ConnectionError { account: String, message: String, offline_ready: bool },
     /// The connection to Steam changed (online, offline mode, reconnecting).
     Link(Link),
-    /// Play sessions recorded while not connected: (game, seconds in all,
-    /// seconds not on Steam yet). Replaces the earlier list.
-    OfflinePlaytime(Vec<(AppId, u64, u64)>),
-    /// Games whose Steam Cloud upload waits for a connection (full list).
-    CloudPending(Vec<AppId>),
-    /// A game started offline without its Steam Cloud download.
-    CloudSkipped { app_id: AppId },
     LoggedIn { steam_id: SteamId, account: String },
     AccountInfo { persona_name: String, country: String },
     /// Every package on the account; owned apps follow in [`Event::Apps`].
@@ -550,29 +515,11 @@ pub enum Event {
     /// Names of games outside your library (e.g. what friends are playing).
     AppNames(Vec<(AppId, String)>),
     GameStarted { app_id: AppId },
-    /// The `LUDOXIDE_IPC` value for a game started by hand ([`Command::AttachGame`]).
-    GameAttached { app_id: AppId, env: String },
-    /// A game asked for Steam's overlay (see `ipc::protocol::Request::Overlay`
-    /// for `dialog` and `target`): Ludoxide's overlay should open there.
-    GameOverlay { app_id: AppId, dialog: String, target: String },
-    /// How a game is being started: with Ludoxide's steamclient, through
-    /// the official Steam client (anti-cheat), or without Steam features.
-    LaunchMode { app_id: AppId, mode: LaunchMode },
-    /// Steam Cloud is syncing a game's saves (before launch or after exit).
+    /// Steam Cloud is syncing a game's saves.
     CloudSyncing { app_id: AppId },
-    /// Before a launch: subscribed Workshop items downloading (`done` of
-    /// `total`, the current one's title). `total` 0 = finished.
-    WorkshopPreparing { app_id: AppId, done: u32, total: u32, title: String },
-    /// Result of a Steam Cloud sync. `held_launch` is set when the game
-    /// wasn't started because of conflicts (its launch arguments).
-    CloudReport { report: model::CloudReport, held_launch: Option<LaunchArgs> },
+    /// Result of a Steam Cloud sync.
+    CloudReport(model::CloudReport),
     GameStopped { app_id: AppId },
-    /// The running game entered (`Some`) or left a matchmaking lobby, so
-    /// friends can be invited to it.
-    GameLobby { app_id: AppId, lobby: Option<u64> },
-    /// The running game's join string (rich presence `connect`), so friends
-    /// can be invited to the game itself.
-    GameConnect { app_id: AppId, connect: Option<String> },
     /// A chat message, incoming or sent by you (`from == your SteamID`).
     Message(ChatMessage),
     Typing { from: SteamId },
@@ -662,9 +609,6 @@ pub enum Event {
     Regions(Vec<model::DownloadRegion>),
     DownloadQueue(Vec<AppId>),
     DownloadFinished { app_id: AppId, result: Result<String, String> },
-    /// A game's first-time setup (Steam's install scripts) before it starts:
-    /// step `done` of `total` is running; `total` 0 = finished.
-    FirstTimeSetup { app_id: AppId, done: usize, total: usize, step: String },
     /// The running download was set aside for another ("download now") and
     /// is back in the queue; it continues from what's on disk.
     DownloadStopped { app_id: AppId },

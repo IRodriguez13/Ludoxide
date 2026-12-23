@@ -1,29 +1,7 @@
-//! What Unix systems share: processes, looked up with `ps`, and no registry.
+//! What Unix systems share: processes, looked up with `ps`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-pub const HAS_REGISTRY: bool = false;
-pub const LIBRARIES_ON_PATH: bool = false;
-pub const LAUNCHERS_LEAVE_GAMES: bool = false;
-/// Steam's own games for them are 64-bit.
-pub const GAMES_MAY_BE_32_BIT: bool = false;
-
-pub fn registry_string(_: &str, _: &str) -> Option<String> {
-    None
-}
-
-pub fn registry_number(_: &str, _: &str) -> Option<u32> {
-    None
-}
-
-pub fn set_registry_string(_: &str, _: &str, _: &str) -> Result<(), String> {
-    Err("no registry on this system".into())
-}
-
-pub fn delete_registry_value(_: &str, _: &str) -> Result<(), String> {
-    Err("no registry on this system".into())
-}
 
 pub fn process(pid: u32) -> Option<String> {
     if pid == 0 {
@@ -48,13 +26,9 @@ pub fn processes_in(dir: &Path) -> Vec<u32> {
         .collect()
 }
 
-/// The program leads its own group (see [`lead_group`]), or else alone.
+/// With its group, if it leads one.
 pub fn kill_tree(pid: u32) {
     let _ = Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
     let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
 }
 
-pub fn lead_group(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0);
-}

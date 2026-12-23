@@ -4,12 +4,8 @@
 //! can move, resize and pin. A pinned window stays over the game after the
 //! overlay closes, at the opacity you pick, and lets clicks through to it.
 //!
-//! For D3D11 and D3D12 games we start with our steamclient DLL it is drawn inside the
-//! game, like Steam's (see `ingame.rs` and `crates/steamclient/src/overlay`),
-//! so it works in exclusive fullscreen and the game keeps focus. Other games
-//! (other graphics APIs, anti-cheat games real Steam runs) get it as a
-//! separate always-on-top window, which shows over windowed and
-//! borderless-fullscreen games only.
+//! It's a separate always-on-top window, never drawn inside the game: it
+//! shows over windowed and borderless-fullscreen games only.
 
 use ui::widgets::EditMenu;
 use i18n::t;
@@ -28,9 +24,6 @@ use ui::{Theme, icons, widgets as w};
 
 /// The overlay's shortcut until the player picks another one (Steam's).
 pub const DEFAULT_HOTKEY: &str = "shift+Tab";
-
-/// The key that takes a screenshot until the player picks another one (Steam's).
-pub const DEFAULT_SCREENSHOT_KEY: &str = "F12";
 
 /// The overlay's windows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -99,10 +92,6 @@ pub struct Overlay {
     /// `--overlay-open=guides|discussions|hub|store|achievements|power`: a window to
     /// open for previews.
     preview: Option<String>,
-    /// The running game draws the overlay itself.
-    pub ingame: Option<crate::ingame::Session>,
-    /// Actions from in-game overlay frames, for the main window to apply.
-    pub(crate) pending: Vec<Action>,
 }
 
 impl Overlay {
@@ -117,18 +106,6 @@ impl Overlay {
                 repaint.request_repaint();
             }
         }));
-        // A game's in-game overlay sent something: run the UI.
-        let main = ctx.clone();
-        client::ingame::set_waker(move || {
-            // A new game is picked up by the main window, which then opens
-            // the overlay's helper window (waking that one too early showed
-            // an empty window); after that its input only wakes the helper.
-            if client::ingame::has_new() {
-                main.request_repaint();
-            } else {
-                crate::ingame::wake(&main, std::time::Duration::ZERO);
-            }
-        });
         let closed = WinState { open: false, pinned: false, opacity: 0.85 };
         let mut wins = [closed; 8];
         // Like Steam: the game overview and friends open by default.
@@ -159,8 +136,6 @@ impl Overlay {
             achievements: Default::default(),
             store_app: None,
             preview: std::env::args().find_map(|a| a.strip_prefix("--overlay-open=").map(String::from)),
-            ingame: None,
-            pending: Vec::new(),
         }
     }
 
@@ -203,9 +178,7 @@ impl Overlay {
         }
         self.checked = Some(Instant::now());
         self.game_front = self.game.is_some() && game_dir.is_some_and(foreground_is_in);
-        // A game drawing the overlay itself handles the shortcut; grabbing it
-        // here would keep it from the game.
-        let want = self.enabled && self.game.is_some() && self.ingame.is_none() && (self.open || self.game_front);
+        let want = self.enabled && self.game.is_some() && (self.open || self.game_front);
         let Some(m) = &self.manager else { return };
         if want && !self.registered {
             match m.register(self.hotkey) {
@@ -226,7 +199,6 @@ impl Overlay {
 
     pub fn game_stopped(&mut self) {
         self.game = None;
-        self.ingame = None;
         self.open = false;
         for w in &mut self.wins {
             w.pinned = false;
@@ -269,44 +241,10 @@ impl Overlay {
     }
 }
 
-/// Is a program from `dir` in front? Not asked on Linux yet, so the shortcut
-/// waits for a game that draws the overlay itself.
+/// Is a program from `dir` in front? Not asked on Linux yet, so there
+/// the shortcut never opens it (see docs/plan-linux.md).
 fn foreground_is_in(_: &std::path::Path) -> bool {
     false
-}
-
-/// Pick up games that draw the overlay themselves and read what they sent.
-fn poll_ingame(app: &mut SteamApp, ctx: &egui::Context) {
-    for conn in client::ingame::take_new() {
-        if app.overlay.game.is_some_and(|(id, _)| id != conn.app_id) {
-            tracing::info!("in-game overlay from app {} while {:?} runs; using it anyway", conn.app_id, app.overlay.game);
-        }
-        tracing::info!("in-game overlay connected: app {} (pid {}), {}x{}", conn.app_id, conn.pid, conn.size.0, conn.size.1);
-        app.overlay.ingame = Some(crate::ingame::Session::new(conn, ctx, &app._rt, &app.prefs.theme));
-        // Let go of the shortcut now: the game handles it.
-        app.overlay.checked = None;
-        app.overlay.open = false;
-    }
-    let enabled = app.overlay.enabled;
-    let Some(s) = app.overlay.ingame.as_mut() else { return };
-    let (alive, opened) = s.poll();
-    if !alive {
-        tracing::info!("in-game overlay connection closed");
-        app.overlay.ingame = None;
-        app.overlay.open = false;
-        app.overlay.checked = None;
-        return;
-    }
-    match opened {
-        // Overlay turned off for this game: don't open.
-        Some(true) if !enabled => s.set_open(false),
-        Some(open) => {
-            app.overlay.open = open;
-            // No window to focus: the game keeps focus.
-            app.overlay.focused = true;
-        }
-        None => {}
-    }
 }
 
 /// What the overview and achievements need, once per game session.
@@ -326,147 +264,7 @@ fn load_once(app: &mut SteamApp) {
     }
 }
 
-/// One in-game overlay frame, when one is due: the game's input in, the UI
-/// run, the triangles out to the game.
-fn ingame_frame(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) {
-    load_once(app);
-    let Some(mut s) = app.overlay.ingame.take() else { return };
-    let t = app.prefs.theme.clone();
-    s.theme(&t);
-    // Opened or closed here (tray, a game's dialog request): tell the game.
-    s.set_open(app.overlay.open);
-    let active = app.overlay.open;
-    let corner = app.prefs.fps_corner;
-    let fps = s.fps.filter(|_| corner != crate::builtin::settings::FpsCorner::Off);
-    // With the overlay open there's a pointer, so the notice stays to be clicked.
-    let shot = s.shot.filter(|(ok, at)| at.elapsed() < if active && *ok { SHOT_NOTICE_OPEN } else { SHOT_NOTICE });
-    let draw = active || app.overlay.any_pinned() || fps.is_some() || shot.is_some();
-    let mut close = false;
-    let mut open_shots = false;
-    s.run(ctx, draw, |ui| {
-        close |= content(app, ui, &t, actions, active);
-        open_shots = ingame_extras(ui, &t, corner, fps, shot, active);
-    });
-    if close {
-        app.overlay.open = false;
-    }
-    // "Screenshot saved" clicked: the manager, on this game, in the main window.
-    if open_shots {
-        app.overlay.open = false;
-        s.shot = None;
-        let arg = app.overlay.game.map(|(id, _)| id.to_string());
-        actions.push(Action::Navigate { page: crate::builtin::screenshots::PAGE.into(), arg });
-        for cmd in [egui::ViewportCommand::Visible(true), egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus] {
-            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, cmd);
-        }
-    }
-    s.set_open(app.overlay.open);
-    app.overlay.ingame = Some(s);
-}
-
-/// How long "Screenshot saved" shows in the game.
-const SHOT_NOTICE: std::time::Duration = std::time::Duration::from_secs(3);
-/// How long it stays while the overlay is open and it can be clicked.
-const SHOT_NOTICE_OPEN: std::time::Duration = std::time::Duration::from_secs(20);
-
-/// The FPS counter and the screenshot notice, drawn over the game. True
-/// when the notice was clicked (it can be while the overlay is open).
-fn ingame_extras(ui: &mut Ui, t: &Theme, corner: crate::builtin::settings::FpsCorner, fps: Option<u32>, shot: Option<(bool, Instant)>, active: bool) -> bool {
-    let mut clicked = false;
-    use crate::builtin::settings::FpsCorner;
-    let ctx = ui.ctx().clone();
-    if let Some(n) = fps {
-        let (align, offset) = match corner {
-            FpsCorner::TopLeft | FpsCorner::Off => (Align2::LEFT_TOP, vec2(12.0, 12.0)),
-            FpsCorner::TopRight => (Align2::RIGHT_TOP, vec2(-12.0, 12.0)),
-            FpsCorner::BottomLeft => (Align2::LEFT_BOTTOM, vec2(12.0, -12.0)),
-            FpsCorner::BottomRight => (Align2::RIGHT_BOTTOM, vec2(-12.0, -12.0)),
-        };
-        egui::Area::new(egui::Id::unique("ingame-fps")).order(egui::Order::Foreground).anchor(align, offset).interactable(false).show(&ctx, |ui| {
-            egui::Frame::new().fill(Color32::from_black_alpha(150)).corner_radius(CornerRadius::same(4)).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
-                // Never wrapped: at a screen edge the first layout is very narrow.
-                ui.add(egui::Label::new(w::text_bold(n.to_string(), 14.0, Color32::from_rgb(120, 230, 120))).wrap_mode(egui::TextWrapMode::Extend));
-            });
-        });
-    }
-    if let Some((ok, at)) = shot {
-        let (icon, text) = if ok { (icons::CAMERA, t!("Screenshot saved")) } else { (icons::WARNING, t!("Couldn't save the screenshot")) };
-        let can_click = ok && active;
-        egui::Area::new(egui::Id::unique("ingame-shot")).order(egui::Order::Foreground).anchor(Align2::CENTER_TOP, vec2(0.0, 24.0)).interactable(can_click).show(&ctx, |ui| {
-            let frame = egui::Frame::new().fill(t.surface).stroke(Stroke::new(1.0, t.border)).corner_radius(t.corner()).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(w::text(icon, 16.0, if ok { t.accent } else { t.danger }));
-                    ui.label(w::text_semibold(text, 14.0, t.text));
-                    if can_click {
-                        ui.label(w::body_s(t, t!("View screenshots"), t.accent));
-                    }
-                });
-            });
-            if can_click {
-                clicked = frame.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-            }
-        });
-        // Come back to take it away.
-        let shown_for = if can_click { SHOT_NOTICE_OPEN } else { SHOT_NOTICE };
-        ctx.request_repaint_after(shown_for.saturating_sub(at.elapsed()) + std::time::Duration::from_millis(50));
-    }
-    clicked
-}
-
-/// eframe runs the main window's frames at most every 100 ms while it's
-/// minimized or in the tray, which is how it usually is during a game: the
-/// in-game overlay would run at 10 fps. So a 1×1 helper window that never
-/// takes focus or shows in the taskbar gets the frames instead, and runs the
-/// in-game overlay at full speed.
-fn keep_ticking(app: &mut SteamApp, ctx: &egui::Context) {
-    // Without real windows the callback would run inside this frame, while
-    // `app` is borrowed: the main window's frames have to do then.
-    if ctx.embed_viewports() {
-        return;
-    }
-    struct AppPtr(*mut SteamApp);
-    // SAFETY: only used on the UI thread (see below).
-    unsafe impl Send for AppPtr {}
-    unsafe impl Sync for AppPtr {}
-    impl AppPtr {
-        fn get(&self) -> *mut SteamApp {
-            self.0
-        }
-    }
-    let app = AppPtr(app);
-    let builder = egui::ViewportBuilder::default()
-        .with_title("Ludoxide overlay timer")
-        .with_decorations(false)
-        // Opaque and off the screen, so Windows never has to blend it with
-        // the game's frames (it was a see-through window on the game).
-        .with_transparent(false)
-        .with_taskbar(false)
-        .with_active(false)
-        .with_resizable(false)
-        .with_mouse_passthrough(true)
-        .with_position(egui::Pos2::from(crate::app::OFFSCREEN_POS))
-        .with_inner_size(egui::vec2(1.0, 1.0));
-    ctx.show_viewport_deferred(crate::ingame::tick(), builder, move |ui, _| {
-        // SAFETY: eframe calls a deferred viewport's callback on the UI
-        // thread in its own frame, never inside `App::ui` (viewports aren't
-        // embedded, checked above), and the app outlives its viewports.
-        let app = unsafe { &mut *app.get() };
-        let ctx = ui.ctx().clone();
-        poll_ingame(app, &ctx);
-        // Window commands from here would go to this helper window, so
-        // actions wait for the main window's next frame.
-        let mut actions = std::mem::take(&mut app.overlay.pending);
-        ingame_frame(app, &ctx, &mut actions);
-        app.overlay.pending = actions;
-        if !app.overlay.pending.is_empty() {
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-        }
-    });
-}
-
 pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) {
-    actions.append(&mut app.overlay.pending);
-    poll_ingame(app, ctx);
     // Shift+Tab belongs to the game only while the game is in front.
     if let Some((id, _)) = app.overlay.game {
         let dir = app.local.games.iter().find(|g| g.app_id == id).map(|g| g.install_dir.clone());
@@ -477,9 +275,8 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         app.overlay.toggle();
     }
     let active = app.overlay.open;
-    let ingame = app.overlay.ingame.is_some();
     // Pinned windows only float over the game, not over other apps.
-    if !ingame && !active && !(app.overlay.any_pinned() && app.overlay.game_front) {
+    if !active && !(app.overlay.any_pinned() && app.overlay.game_front) {
         app.overlay.passthrough = None;
         return;
     }
@@ -496,12 +293,6 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         }
     }
     let t = app.prefs.theme.clone();
-    // Drawn inside the game: run the overlay's UI on the game's input.
-    if app.overlay.ingame.is_some() {
-        ingame_frame(app, ctx, actions);
-        keep_ticking(app, ctx);
-        return;
-    }
     let viewport = egui::ViewportId::from_hash_of("ludoxide-overlay");
     // Not true fullscreen, which can drop transparency (the game went black):
     // one pixel short keeps it a normal see-through window.
@@ -536,8 +327,8 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
     });
 }
 
-/// The overlay itself: the dimmed game, the top bar and the windows. Shared
-/// by the window overlay and the in-game one. Returns true to close.
+/// The overlay itself: the dimmed game, the top bar and the windows.
+/// Returns true to close.
 fn content(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>, active: bool) -> bool {
     let close = active && ui.input(|i| i.key_pressed(Key::Escape) || (i.modifiers.shift && i.key_pressed(Key::Tab)) || i.viewport().close_requested());
     // Dim the game, like Steam does (nothing but pinned windows when closed).
@@ -1025,7 +816,7 @@ fn friend_row(app: &mut SteamApp, ui: &mut Ui, t: &Theme, p: &Persona, actions: 
     }
     // Quick actions on hover, like Steam's overlay. The invite matches what
     // the game reports: its lobby, its match (join string), or just the game.
-    let options = crate::shell::invite_options(&app.state);
+    let option = crate::shell::invite_option(&app.state);
     let mut invite = None;
     if over && unread == 0 {
         let mut x = rect.right() - 6.0;
@@ -1037,9 +828,9 @@ fn friend_row(app: &mut SteamApp, ui: &mut Ui, t: &Theme, p: &Persona, actions: 
             ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, w::font(14.0), if b.hovered() { t.on_accent } else { t.text });
             b.on_hover_text(tip).clicked()
         };
-        if let Some((best, label)) = options.first() {
+        if let Some((game, label)) = &option {
             if button(ui, icons::USER_PLUS, label) {
-                invite = Some(best.clone());
+                invite = Some(*game);
             }
         }
         if button(ui, icons::CHAT, t!("Send a message")) {
@@ -1055,17 +846,9 @@ fn friend_row(app: &mut SteamApp, ui: &mut Ui, t: &Theme, p: &Persona, actions: 
             open_chat(app, p.steam_id, actions);
             ui.close();
         }
-        // In the game we're playing, in a lobby or match we can join: join
-        // them from here, like Steam's overlay (the game gets the join).
-        if let (Some(game), Some(args)) = (app.state.playing.filter(|g| p.game_app_id == Some(*g)), p.join_args()) {
-            if ui.button(format!("{}  {}", icons::PLAY, t!("Join game"))).on_hover_text(&args).clicked() {
-                app.client.send(Command::JoinRunningGame { app_id: game, friend: p.steam_id, connect: args });
-                ui.close();
-            }
-        }
-        for (option, label) in &options {
+        if let Some((game, label)) = &option {
             if ui.button(format!("{}  {}", icons::USER_PLUS, label)).clicked() {
-                invite = Some(option.clone());
+                invite = Some(*game);
                 ui.close();
             }
         }

@@ -1,14 +1,14 @@
 //! Downloading subscribed Workshop items, the way Steam does: into
 //! `<library>/steamapps/workshop/content/<app>/<item>`, recorded in
 //! `steamapps/workshop/appworkshop_<app>.acf`. Games find them there through
-//! ISteamUGC (our steamclient DLL reads the same folder).
+//! ISteamUGC.
 //!
 //! Most items are depot content: the item's `hcontent_file` is a manifest in
 //! the game's own depot (depot id = app id), fetched and installed like a
 //! game. Old ("legacy") items are a single file at `file_url` (their
 //! `hcontent_file` is that file's handle, not a manifest: Oxygen Not
 //! Included's mods are zips like this). Games are given the file itself for
-//! those, like Steam does (see the steamclient's `GetItemInstallInfo`).
+//! those, like Steam does.
 
 use model::{AppId, SteamId};
 use net::Connection;
@@ -487,7 +487,7 @@ mod tests {
     use super::*;
 
     /// Legacy items (single files, like Oxygen Not Included's mod zips) keep
-    /// their mark in the record, which the in-game steamclient reads.
+    /// their mark in the record, like Steam's.
     #[test]
     fn record_keeps_legacy_items() {
         let ws = std::env::temp_dir().join(format!("sir-ws-legacy-{}", std::process::id()));

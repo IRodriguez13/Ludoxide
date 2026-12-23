@@ -10,7 +10,7 @@ Steam's website" still works; it just isn't native yet.
 | Area | Score | Main gaps |
 | --- | ---: | --- |
 | Sign-in and accounts | 0.75 | Changing email, password or phone opens Steam's website |
-| Offline mode and reconnecting | 1 | Whether Steam counts playtime recorded offline is unconfirmed |
+| Offline mode and reconnecting | 1 | |
 | Library | 0.75 | Dynamic collections can be made and edited here, but saving them hasn't been tried on a real Steam account yet |
 | Downloads and installs | 1 | |
 | Store | 1 | Checkout happens on Steam's website (Steam requires it) |
@@ -18,12 +18,12 @@ Steam's website" still works; it just isn't native yet.
 | Community | 0.75 | No Showcase Manager. New discussions, joining, leaving and group invites are in the app but haven't been tried on a real account |
 | Inventory and Market | 0.75 | Buying and placing buy orders open Steam's website. Gems, booster packs and pending gifts are in the app but haven't been tried on a real account |
 | Steam Cloud | 1 | |
-| Steam features inside games | 0.75 | Networking sockets / messages through Valve's relays (strangers on the official client); parts of hosting game servers aren't proven yet (login tokens, players connecting over networking sockets) |
-| Shift+Tab overlay | 0.75 | Drawn inside D3D11 and D3D12 games on Windows (Vulkan, OpenGL and D3D9 games, and every game on a Mac, get a window overlay; Windows games through Steam Play on a Mac have no drawn-in overlay); no in-game web browser. F12 screenshots and the FPS counter only in games it's drawn inside |
+| Games | 0.75 | Every game runs in the official Steam client. Windows-only games can't be installed from Ludoxide yet |
+| Shift+Tab overlay | 0.25 | Steam's own works in every game. Ludoxide's is a window over the game, and its shortcut doesn't work on Linux yet |
 | Notifications and tray | 1 | |
 | Settings, languages, updates | 0.75 | No Linux package yet; updates are announced, not installed |
 | Big Picture | 0.75 | Has Home, Library, Store, Downloads and Friends. Community, profiles, inventory and the Market, the Points Shop, screenshots and broadcasts are only in the normal window (Workshop, community and profile links open as read-only pages). Buying, trade offers, voice and some settings move to the normal window too |
-| Remote Play | 0 | Not planned for now. Steam Input for games is under "Steam features inside games" |
+| Remote Play | 0 | Not planned for now |
 
 ---
 
@@ -49,11 +49,11 @@ Steam's website" still works; it just isn't native yet.
 | --- | --- |
 | "Connection error" window at startup with Retry and Start offline | Done. A rejected sign-in still goes to the sign-in screen |
 | Offline mode sticks until you choose Go online, like Steam | Done |
-| Library, installed games and Steam features in games while offline | Done (cached user and stats, stats queued until online) |
+| Library and installed games while offline | Done (cached account) |
 | Reconnect after the connection drops, without signing out | Done. Retries after 2, 5, 10, 20, 40 and 60 s, then every minute. A silent drop is noticed within about 100 s |
 | Downloads pause while offline and resume after reconnecting | Done |
-| Playtime while offline | Recorded and sent with `Player.RecordDisconnectedPlaytime`, the call Steam uses. Steam accepted it in a test, but the profile's playtime didn't change, so it's unconfirmed |
-| Anti-cheat games offline | The official client is started in its own offline mode. Not tested live |
+| Playtime while offline | Counted by the official client |
+| Playing offline | Through the official client, if it can start offline. Not tested |
 | Proxy | `LUDOXIDE_PROXY=http://host:port` for the Steam connection, `HTTPS_PROXY` for the rest |
 
 ## Library
@@ -71,7 +71,7 @@ Steam's website" still works; it just isn't native yet.
 | Non-Steam games: the same right-click menu as Steam games, collections, a game page with the play bar, and Steam's shortcut properties (name, target, start in, launch options, icon) | Done. Games added in Steam (`shortcuts.vdf`) show up too |
 | Custom artwork for any game, like Steam's: icon, cover, background (hero), logo with its position, and wide header, picked from files on disk | Done. Steam's own custom art in `config/grid` shows up too |
 | Install states everywhere: list row with progress, game page, right-click menu, Properties | Done |
-| Properties: general, launch options (including premade launch option dropdown when a game has 2+ options for this OS), language, updates, installed files, versions and betas (with private beta codes), DLC, Steam Cloud, Workshop, controller, privacy | Done |
+| Properties: general, launch options, language, updates, installed files, versions and betas (with private beta codes), DLC, Steam Cloud, Workshop, controller, privacy | Done |
 | Verify files, uninstall, desktop shortcuts, browse local files (also while installing) | Done. Uninstalling also removes the game's Workshop items and unused download manifests, like Steam |
 | Move a game to another library folder (Properties → Installed files, the game's Manage menu, Settings → Storage): several games at once, space needed and free, progress with Cancel | Done. Files are copied, checked by hash, and the originals deleted only after the switch; a move cut off by a crash is finished or undone at the next start. Workshop items, the Proton prefix and shader cache move too. Tested only on made-up libraries in a temp folder, never on a real game, a second physical drive, or with Steam's own app open (it may need a restart to see the new location). Moving within one drive still copies, so it needs the free space |
 | Achievements with rarity, sorting and comparing with a friend | Done |
@@ -90,7 +90,7 @@ Steam's website" still works; it just isn't native yet.
 | Reorder the queue (up, down, download now) | Done. "Download now" sets the running download aside; it goes back in the queue and continues from what it had |
 | Progress on the taskbar | Done on X11, for Cinnamon's panel |
 | Steam's shared redistributables (DirectX, Visual C++, .NET) a game uses | Downloaded into `Steamworks Shared` with the game, recorded in the app manifests like Steam |
-| Workshop items | Downloaded when you subscribe (installed games) and before each launch, like Steam; legacy single-file items too |
+| Workshop items | Downloaded when you subscribe (installed games); legacy single-file items too |
 
 ## Store
 
@@ -178,48 +178,30 @@ All native, no web view.
 
 | | |
 | --- | --- |
-| Per-game toggle, sync before launch and after quit, usage | Done |
-| Conflicts, with a local backup before anything is replaced | Done. The question brings the window forward even when a game starts from a desktop shortcut while Ludoxide is in the tray |
-| Saves changed offline upload by themselves once online | Done |
+| Usage and Sync now, in Properties. The official client syncs around each game | Done |
+| Conflicts, with a local backup before anything is replaced | Done |
 | A game's own Linux version keeps its saves where Steam's per-system rules say (`rootoverrides`) | Done. Unit-tested with Oxygen Not Included's rules |
 
-## Steam features inside games
+## Games
 
 Details: [steam-compatibility.md](steam-compatibility.md).
 
 | | |
 | --- | --- |
-| Games without anti-cheat use Ludoxide's own `steamclient` DLL, 64-bit and 32-bit | Done |
-| Games with VAC, Easy Anti-Cheat, BattlEye or Blizzard's own anti-cheat start through the official client, silently | Done. Our DLL is never used for them |
-| User, apps, achievements, stats, cloud, friends, auth tickets, encrypted app tickets | Done |
-| Lobbies (`ISteamMatchmaking`) through Steam's matchmaking service | Done |
-| P2P (`ISteamNetworking`) between Ludoxide players | Done, with UDP hole punching |
-| P2P (`ISteamNetworking`) with players on the official client | Done: Valve's libjingle protocol, direct or through Valve's relays. Tested joining an official player's Human Fall Flat lobby |
-| Leaderboards, global achievement percentages, avatars, `ISteamHTTP` | Done |
-| Exact interface layouts for SDK 1.3x–1.6x (91 versions, both bitnesses) | Done |
-| `ISteamNetworkingSockets` / `ISteamNetworkingMessages` with players on the official client | Partly: Valve's protocol (Steam-signed certificates, rendezvous, encrypted SNP) over direct ICE connections, which official players allow for friends. No Steam Datagram Relay, which the official client uses for strangers. Not yet tested against an official player |
-| `ISteamNetworkingSockets`, `ISteamNetworkingMessages` between Ludoxide players | Done, on Valve's protocol over ICE (P2P; connecting by IP to dedicated servers isn't possible) |
-| Workshop (`ISteamUGC`): queries, subscriptions, votes, favorites, downloads | Done. Publishing items isn't supported |
-| Inventory (`ISteamInventory`): items, drops, promos, crafting, properties | Done, including item definitions (through the web session when Steam won't give them to the game's session). No purchases |
-| Server browser (`ISteamMatchmakingServers`): internet and LAN lists, ping, players, rules | Done |
-| Screenshots (`ISteamScreenshots`) into the Steam screenshot folder | Done. Uploading them is in the screenshot manager (see Community) |
-| Hosting game servers (`ISteamGameServer`, `ISteamGameServerStats`), listen and dedicated | Partly. Tested on Spacewar through Valve's `steam_api`: anonymous sign-in, listed in Steam's server browser, answering server queries, Steam checking a player's ticket, reading a player's stats, and two game servers connecting over networking sockets and messages. Not proven: signing in with a real login token, saving stats, a player connecting to a server over networking sockets |
+| Start, follow and stop a game through the official Steam client | Done |
+| Achievements, stats, friends, multiplayer, Workshop and anti-cheat in games | Steam's own |
+| Install Windows-only games, which Steam runs with Proton | Not yet: install them in Steam |
 
 ## Shift+Tab overlay
 
 | | |
 | --- | --- |
-| Opens over the running game with Shift+Tab, only while the game's window is in front | Done |
-| Drawn inside the game, like Steam's, so it works in exclusive full screen and the game keeps focus | Done for D3D11 and D3D12 games Ludoxide starts with its steamclient (32- and 64-bit). D3D12 tested in Knights End (Unreal, 64-bit), Grr Grr Gnomes Demo (Unity 6, 64-bit) and Mechanica (Unity 2019, 32-bit). Vulkan, OpenGL and D3D9 aren't done (no installed game without anti-cheat could test them): those games get the window overlay, which shows over windowed and borderless games only. If drawing keeps failing in a game, the overlay stops drawing there, the game carries on, and the window overlay takes over |
-| While it's open the game gets no mouse, keyboard or controller input (window messages on any of its windows, including the pointer input Unity 6 uses, raw input, XInput, a PlayStation controller the game reads itself) and can't hide or lock the cursor; it gets `GameOverlayActivated_t` | Done. Other DirectInput and Windows.Gaming.Input controllers still reach the game |
-| Open and close with a controller: the Guide (Xbox) or PS button, like Steam; B or Circle also closes it | Done for XInput controllers, DualShock 4 and DualSense. Windows' Game Bar may open on the Guide button too unless it's turned off for controllers |
-| Use it with a controller: the D-pad goes from button to button, the left stick moves the pointer, A or Cross clicks, the right stick scrolls | Done in games that draw the overlay inside. There's no on-screen keyboard |
+| Opens over the running game with Shift+Tab, only while the game's window is in front | Not on Linux yet: it can't tell which window is in front |
 | Power window: close the game, exit Ludoxide (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done |
 | Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
 | Pin windows over the game with adjustable opacity | Done |
-| Games with anti-cheat | They start through the official client, so they get Steam's own overlay |
-| Game invites in chat show as cards with a Join button (Steam's `[gameinvite]` markup). Friend menus offer "Invite to lobby" or "Invite to game" from what the game reports, else "Invite to play", all sent as real Steam invites | Done |
-| Screenshots with F12 into Steam's screenshot folder, with a "Screenshot saved" notice; FPS counter in a corner you pick (Settings → In game) | Done for games the overlay is drawn inside (D3D11 and D3D12). The frame is copied before the overlay is drawn on it; games that take their own screenshots get Steam's request instead. Tested on D3D11 in Mechanica and Grr Grr Gnomes Demo, and on D3D12 in those two and Knights End |
+| Steam's own overlay | Works in every game, since Steam runs them |
+| Game invites in chat show as cards with a Join button (Steam's `[gameinvite]` markup). Friend menus offer "Invite to play" while you're in a game, sent as a `steam://run` link | Done |
 | In-game web browser | Not yet |
 
 ## Notifications and tray
@@ -227,7 +209,7 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | All Steam notification types with game art or avatars, unread chat messages at the top of the bell dropdown, toasts | Done |
-| In-app bug & crash reporting: in-memory log ring buffer, automatic secret/SteamID/path scrubber, `steamclient.log` tail capture, panic crash recovery toast, and **Report issue** buttons on error toasts and failed launches opening a preview modal with pre-filled GitHub issue URL and log export | Done |
+| In-app bug & crash reporting: in-memory log ring buffer, automatic secret/SteamID/path scrubber, panic crash recovery toast, and **Report issue** buttons on error toasts and failed launches opening a preview modal with pre-filled GitHub issue URL and log export | Done |
 | Tray icon with Steam's menu (drawn in the current theme), with the last 5 games played to start again, close to tray | Done. Non-Steam games aren't in it |
 | Pick the app icon (taskbar, window and tray) from the Ludoxide logos | Done |
 | Only one copy runs: opening it again (a shortcut, a game, a `steam://` link) hands over to the running copy, so there's never a second tray icon | Done |
@@ -259,4 +241,4 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | Friends and chat | Done: **Search friends** (on-screen keyboard or a real one), a page per friend (join their game, invite to yours, profile), group chats with their rooms, and a full-screen chat for a controller, keyboard or mouse. Pick a message to reply with a quote, react, copy it, show a spoiler, load a picture or video from another site, open a picture large (Back closes it), play a video, open a link (its whole address shown first), open it in the browser or copy it, join a game or report it. Emoticons, stickers, chat effects, link cards and slash commands work, and you can send a screenshot or your trade link, or paste a picture with Ctrl+V or drop one on the window (shown before it's sent). Store, Workshop, community and profile links open inside Big Picture (their pages are read with up and down; their buttons need a mouse). Trade offers, voice rooms, inviting people and managing a group stay in the normal window |
 | Plugins | Done: a Plugins tab with the plugin pages made for Big Picture, every widget drawn for a controller (a slider moves with left and right, a text field opens the on-screen keyboard), and plugin buttons on game and friend pages |
 | Screensaver: a bouncing logo, or a slideshow of your recent games and screenshots | Done in Big Picture: which one, after how long, and which logo are in its settings. The logo can be pictures of your own, up to 30: another one comes at every edge (choosing them needs a mouse). The sun beside your name shows it right away. The slideshow leaves out hidden games, spoiler screenshots and what your content settings hide from the store. |
-| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on, Steam Cloud); notifications; controller (swap A and B, repeat speed, stick sensitivity); in-game overlay and FPS counter; theme; status, account picker, close to tray and sign out. The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |
+| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on); notifications; controller (swap A and B, repeat speed, stick sensitivity); in-game overlay; theme; status, account picker, close to tray and sign out. The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |

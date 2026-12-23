@@ -211,9 +211,9 @@ impl Account {
             C::GoOffline => vec![Event::Link(client::Link::Offline)],
 
             // Games.
-            C::Launch { app_id, .. } | C::LaunchWithoutCloud { app_id, .. } => vec![Event::GameStarted { app_id }],
+            C::Launch { app_id, .. } => vec![Event::GameStarted { app_id }],
             C::StopGame { app_id } => vec![Event::GameStopped { app_id }],
-            C::CloudSync { app_id, .. } => vec![Event::CloudReport { report: model::CloudReport { app_id, finished: now(), ..Default::default() }, held_launch: None }],
+            C::CloudSync { app_id, .. } => vec![Event::CloudReport(model::CloudReport { app_id, finished: now(), ..Default::default() })],
             C::VerifyGame { game, .. } => vec![Event::VerifyFinished { app_id: game.app_id, result: no() }],
             C::ActivateKey { .. } => vec![Event::KeyActivated(no())],
             C::RequestFreeLicense { app_id } => {
@@ -225,7 +225,7 @@ impl Account {
                 vec![Event::Apps(apps), Event::FreeLicense { app_id, result: Ok(()) }]
             }
             // About games running or installed on this PC: the demo has none.
-            C::CloudSettings { .. } | C::AttachGame { .. } | C::JoinRunningGame { .. } | C::InviteToLobby { .. } | C::CancelVerify { .. } => Vec::new(),
+            C::CloudSettings { .. } | C::CancelVerify { .. } => Vec::new(),
 
             // Downloads.
             C::Install(req) => {

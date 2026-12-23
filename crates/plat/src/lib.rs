@@ -11,7 +11,6 @@
 use raw_window_handle::RawWindowHandle;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod imp;
@@ -187,107 +186,15 @@ pub fn kill_tree(pid: u32) {
     }
 }
 
-/// Start `cmd` so that [`kill_tree`] finds everything it starts.
-pub fn lead_group(cmd: &mut Command) {
-    imp::lead_group(cmd)
-}
-
-/// Does a game often go on after the program that was started has closed (a
-/// launcher)? Then only its folder says whether it still runs.
-pub const LAUNCHERS_LEAVE_GAMES: bool = imp::LAUNCHERS_LEAVE_GAMES;
-
-/// Can installed games be 32-bit programs?
-pub const GAMES_MAY_BE_32_BIT: bool = imp::GAMES_MAY_BE_32_BIT;
-
-/// Do programs look for libraries in the folders of `PATH`?
-pub const LIBRARIES_ON_PATH: bool = imp::LIBRARIES_ON_PATH;
-
-/// Is there a registry? Without one, reading gives `None` and writing `Err`.
-pub const HAS_REGISTRY: bool = imp::HAS_REGISTRY;
-
-/// Text at `value` of a key under `HKCU`.
-pub fn registry_string(key: &str, value: &str) -> Option<String> {
-    imp::registry_string(key, value)
-}
-
-pub fn registry_number(key: &str, value: &str) -> Option<u32> {
-    imp::registry_number(key, value)
-}
-
-pub fn set_registry_string(key: &str, value: &str, data: &str) -> Result<(), String> {
-    imp::set_registry_string(key, value, data)
-}
-
-pub fn delete_registry_value(key: &str, value: &str) -> Result<(), String> {
-    imp::delete_registry_value(key, value)
-}
-
-/// A text of a binary property list (a macOS app's `Info.plist`).
-pub fn plist_value(path: &Path, key: &str) -> Option<String> {
-    imp::plist_value(path, key)
-}
-
-/// Where the official Steam client may be, besides what it says itself.
+/// Where the official Steam client may be.
 pub fn steam_programs() -> Vec<PathBuf> {
     imp::steam_programs()
 }
 
-/// Does every game run in the official Steam client here, never with our
-/// steamclient?
-pub const GAMES_RUN_IN_STEAM: bool = imp::GAMES_RUN_IN_STEAM;
-
 /// This system in Steam's numbers (`EOSType`), said when signing in.
 pub const STEAM_OS_TYPE: i32 = imp::STEAM_OS_TYPE;
 
-/// Is the official client running this game now? Only known where
-/// [`GAMES_RUN_IN_STEAM`]; elsewhere Steam's registry says it.
+/// Is the official client running this game now?
 pub fn game_in_steam(app_id: u32) -> bool {
     imp::game_in_steam(app_id)
-}
-
-/// What our steamclient is called on this system; none where games can't use it.
-pub fn steamclient_files(is64: bool) -> &'static [&'static str] {
-    imp::steamclient_files(is64)
-}
-
-/// Why a game starts without Steam features when it isn't there.
-pub fn missing_steamclient(is64: bool) -> &'static str {
-    imp::missing_steamclient(is64)
-}
-
-/// Our steamclient, for one launch of a game.
-#[derive(Clone, Copy)]
-pub struct SteamclientOffer<'a> {
-    /// Names the launch.
-    pub token: &'a str,
-    pub library: &'a Path,
-    pub is64: bool,
-    pub account_id: u32,
-    /// A folder of ours to put files in.
-    pub scratch: &'a Path,
-}
-
-/// Have the next game that looks for Steam find our steamclient.
-pub fn offer_steamclient(offer: &SteamclientOffer) -> Result<(), String> {
-    imp::offer_steamclient(offer)
-}
-
-/// That game has loaded it, or never will: stop offering it for this launch.
-pub fn steamclient_loaded(token: &str) {
-    imp::steamclient_loaded(token)
-}
-
-/// That game has closed.
-pub fn steamclient_done(token: &str) {
-    imp::steamclient_done(token)
-}
-
-/// Stop offering it to anyone.
-pub fn withdraw_steamclient() {
-    imp::withdraw_steamclient()
-}
-
-/// Undo an offer that outlived a crash, where one can.
-pub fn repair_steamclient() {
-    imp::repair_steamclient()
 }

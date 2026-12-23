@@ -89,17 +89,17 @@ fn main() {
                 if std::env::var("SIR_CLOUD_DL").is_ok() {
                     if let Some(a) = with_cloud.iter().find(|a| a.app_id == 204360 && a.cloud.as_ref().is_some_and(|c| c.save_files.is_empty())) {
                         let tmp = std::env::temp_dir().join("sir-cloud-dl");
-                        c.send(Command::CloudSettings { steam_root: Some(tmp.clone()), disabled: vec![] });
-                        c.send(Command::CloudSync { app_id: a.app_id, install_dir: tmp.join("game"), mode: client::cloud::Mode::Download, keep_local: vec![], keep_cloud: vec![], then_launch: None });
+                        c.send(Command::CloudSettings { steam_root: Some(tmp.clone()) });
+                        c.send(Command::CloudSync { app_id: a.app_id, install_dir: tmp.join("game"), mode: client::cloud::Mode::Download, keep_local: vec![], keep_cloud: vec![] });
                         println!("download test for {} into {}", a.name, tmp.display());
                     }
                 }
                 for a in with_cloud.iter().filter(|a| [570u32, 413150, 105600, 204360, 524220, 250900].contains(&a.app_id)).take(3) {
                     println!("  {} {:?}", a.name, a.cloud.as_ref().map(|c| (c.quota, c.save_files.iter().map(|r| format!("{}/{}/{}", r.root, r.path, r.pattern)).collect::<Vec<_>>())));
-                    c.send(Command::CloudSync { app_id: a.app_id, install_dir: std::env::temp_dir().join("sir-cloud-check"), mode: client::cloud::Mode::Check, keep_local: vec![], keep_cloud: vec![], then_launch: None });
+                    c.send(Command::CloudSync { app_id: a.app_id, install_dir: std::env::temp_dir().join("sir-cloud-check"), mode: client::cloud::Mode::Check, keep_local: vec![], keep_cloud: vec![] });
                 }
             }
-            Event::CloudReport { report, .. } => println!("cloud {}: files {} bytes {} quota {} downloaded {} up_to_date {} conflicts {} errors {:?}", report.app_id, report.cloud_files, report.cloud_bytes, report.quota_bytes, report.downloaded, report.up_to_date, report.conflicts.len(), report.errors),
+            Event::CloudReport(report) => println!("cloud {}: files {} bytes {} quota {} downloaded {} up_to_date {} conflicts {} errors {:?}", report.app_id, report.cloud_files, report.cloud_bytes, report.quota_bytes, report.downloaded, report.up_to_date, report.conflicts.len(), report.errors),
             Event::SteamCollections(r) => println!("steam collections: {:?}", r.map(|l| l.iter().map(|c| (c.id.clone(), c.games.len(), c.dynamic)).collect::<Vec<_>>())),
             Event::FeeRules(r) => println!("fee rules: {r:?}"),
             Event::MyListings(r) => {

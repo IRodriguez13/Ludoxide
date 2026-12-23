@@ -51,7 +51,7 @@ fn main() {
                     steam_root: dir.clone(),
                     branch: "public".into(),
                     language: "english".into(),
-                    skip_dlc: vec![], add_dlc: vec![], os: std::env::var("SIR_TEST_OS").unwrap_or_default(),
+                    skip_dlc: vec![], add_dlc: vec![],
                     auto: false,
                 }));
             }

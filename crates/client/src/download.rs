@@ -23,11 +23,6 @@ pub struct InstallRequest {
     /// DLC the user turned on after installing: added on this update.
     #[serde(default)]
     pub add_dlc: Vec<AppId>,
-    /// The system whose version to install ("windows" for Steam Play on a
-    /// Mac); empty = this system's. An installed game keeps the version it
-    /// has (see [`target_os`]).
-    #[serde(default)]
-    pub os: String,
     /// An update Ludoxide queued by itself, not one the player asked for:
     /// it keeps to the hours picked for automatic updates.
     #[serde(default)]
@@ -53,8 +48,8 @@ pub(crate) fn take_next(queue: &mut std::collections::VecDeque<InstallRequest>, 
 }
 
 /// The system whose version an install gets: what's installed already
-/// (the app manifest's `platform_override_source` for a Windows version on
-/// a Mac), else what the request asks for, else this system's.
+/// (the app manifest's `platform_override_source`, for a Windows version
+/// that Steam runs through Proton), else this system's.
 pub fn target_os(req: &InstallRequest) -> String {
     let path = req.library.join("steamapps").join(format!("appmanifest_{}.acf", req.app_id));
     let doc = std::fs::read_to_string(path).ok().and_then(|t| vdf::parse(&t).ok());
@@ -65,7 +60,7 @@ pub fn target_os(req: &InstallRequest) -> String {
             return source.filter(|s| !s.is_empty()).unwrap_or_else(|| model::THIS_OS.to_string());
         }
     }
-    if req.os.trim().is_empty() { model::THIS_OS.to_string() } else { req.os.trim().to_lowercase() }
+    model::THIS_OS.to_string()
 }
 
 /// Choose the depots a 64-bit install for `os` needs. `installed` = the
@@ -108,13 +103,13 @@ pub fn pick_depots_for<'a>(os: &str, app: &'a OwnedApp, owned: &HashSet<AppId>, 
 /// depots [`pick_depots_for`] takes, by Steam's manifest sizes). 0 = Steam
 /// has no files of that version for this account.
 pub fn version_size(os: &str, app: &OwnedApp, owned: &HashSet<AppId>, branch: &str, language: &str) -> u64 {
-    let req = InstallRequest { app_id: app.app_id, library: PathBuf::new(), steam_root: PathBuf::new(), branch: branch.into(), language: language.into(), skip_dlc: vec![], add_dlc: vec![], os: os.into(), auto: false };
+    let req = InstallRequest { app_id: app.app_id, library: PathBuf::new(), steam_root: PathBuf::new(), branch: branch.into(), language: language.into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
     pick_depots_for(os, app, owned, &req, &HashSet::new()).iter().filter_map(|d| d.manifest(branch)).map(|m| m.1).sum()
 }
 
 /// A new install whose files add up to nothing: the version picked is empty
 /// for this account, and the game would show as installed but not start.
-pub const EMPTY_VERSION: &str = "Steam has no files of this version of the game for your account. If it has a Windows version, install that one through Steam Play.";
+pub const EMPTY_VERSION: &str = "Steam has no files of this version of the game for your account.";
 
 /// The library folder is read-only for this Windows account (Steam's own
 /// background service can still write there, Ludoxide can't). Checked
@@ -773,8 +768,7 @@ fn write_app_manifest(req: &InstallRequest, app: &OwnedApp, install_dir: &str, d
     if req.branch != "public" {
         user = user.with("BetaKey", &req.branch);
     }
-    // Another system's version (Windows through Steam Play on a Mac):
-    // recorded like Steam does for Proton.
+    // Another system's version, which runs with Proton: recorded like Steam does.
     if os != model::THIS_OS {
         user = user.with("platform_override_source", os).with("platform_override_dest", model::THIS_OS);
     }
@@ -897,7 +891,7 @@ mod tests {
             depots: vec![d(11, "windows", "64", "", None), d(12, "windows", "32", "", None), d(13, "linux", "", "", None), d(14, "", "", "german", None), d(15, "windows", "", "", Some(99))],
             ..Default::default()
         };
-        let req = InstallRequest { app_id: 10, library: ".".into(), steam_root: ".".into(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto: false };
+        let req = InstallRequest { app_id: 10, library: ".".into(), steam_root: ".".into(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
         let fresh = HashSet::new();
         let ids: Vec<u32> = pick_depots_for("windows", &app, &HashSet::new(), &req, &fresh).iter().map(|d| d.id).collect();
         assert_eq!(ids, vec![11]);
@@ -933,7 +927,7 @@ mod tests {
 fn picks_mac_depots() {
     let d = |id, os: &str| model::DepotInfo { id, os: os.into(), manifests: vec![("public".into(), 1, 1)], ..Default::default() };
     let app = OwnedApp { app_id: 10, depots: vec![d(11, "windows"), d(12, "macos"), d(13, ""), d(14, "windows,macos")], ..Default::default() };
-    let req = InstallRequest { app_id: 10, library: ".".into(), steam_root: ".".into(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto: false };
+    let req = InstallRequest { app_id: 10, library: ".".into(), steam_root: ".".into(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
     let ids: Vec<u32> = pick_depots_for("macos", &app, &HashSet::new(), &req, &HashSet::new()).iter().map(|d| d.id).collect();
     assert_eq!(ids, vec![12, 13, 14]);
 }
@@ -950,7 +944,7 @@ mod cancel_tests {
         std::fs::write(game.join("game.exe"), b"done").unwrap();
         std::fs::write(game.join("data").join("big.pak.sirpart"), b"half").unwrap();
         std::fs::write(game.join(".sirresume"), b"sirresume 1\n").unwrap();
-        let req = InstallRequest { app_id: 1, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto: false };
+        let req = InstallRequest { app_id: 1, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
         // An update: the finished file stays, the unfinished one goes.
         remove_unfinished(&req, &game, false);
         assert!(game.join("game.exe").exists());
@@ -972,17 +966,14 @@ mod cancel_tests {
         let lib = std::env::temp_dir().join(format!("sir-target-os-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&lib);
         std::fs::create_dir_all(lib.join("steamapps")).unwrap();
-        let mut req = InstallRequest { app_id: 5, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto: false };
-        // A new install: what the request asks for, else this system's.
+        let req = InstallRequest { app_id: 5, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
+        // A new install: this system's.
         assert_eq!(target_os(&req), model::THIS_OS);
-        req.os = "windows".into();
-        assert_eq!(target_os(&req), "windows");
-        // Installed natively: an update stays native whatever it asks.
+        // Installed natively: an update stays native.
         let acf = lib.join("steamapps").join("appmanifest_5.acf");
         std::fs::write(&acf, "\"AppState\" { \"InstalledDepots\" { \"6\" { \"manifest\" \"1\" } } }").unwrap();
         assert_eq!(target_os(&req), model::THIS_OS);
         // Installed as the Windows version: updates keep it.
-        req.os.clear();
         std::fs::write(&acf, "\"AppState\" { \"InstalledDepots\" { \"6\" { \"manifest\" \"1\" } } \"UserConfig\" { \"platform_override_source\" \"windows\" } }").unwrap();
         assert_eq!(target_os(&req), "windows");
         let _ = std::fs::remove_dir_all(&lib);
@@ -993,7 +984,7 @@ mod cancel_tests {
         let lib = std::env::temp_dir().join(format!("sir-override-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&lib);
         std::fs::create_dir_all(lib.join("steamapps")).unwrap();
-        let req = InstallRequest { app_id: 8, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: "windows".into(), auto: false };
+        let req = InstallRequest { app_id: 8, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
         let app = OwnedApp { app_id: 8, name: "G".into(), ..Default::default() };
         let other = if model::THIS_OS == "macos" { "windows" } else { "macos" };
         write_app_manifest(&req, &app, "G", &[(9, 1, 1, None)], 1, 0, &[], &[], other).unwrap();
@@ -1027,7 +1018,6 @@ mod cancel_tests {
             language: "english".into(),
             skip_dlc: vec![],
             add_dlc: vec![],
-            os: String::new(),
             auto: false,
         };
 
@@ -1069,7 +1059,7 @@ mod cancel_tests {
         let lib = std::env::temp_dir().join(format!("sir-discard-{}", std::process::id()));
         let game = lib.join("steamapps").join("common").join("Game");
         let app = OwnedApp { app_id: 7, name: "Game".into(), ..Default::default() };
-        let req = InstallRequest { app_id: 7, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto: false };
+        let req = InstallRequest { app_id: 7, library: lib.clone(), steam_root: lib.clone(), branch: "public".into(), language: "english".into(), skip_dlc: vec![], add_dlc: vec![], auto: false };
         let leave = |game: &Path| {
             std::fs::create_dir_all(game).unwrap();
             std::fs::write(game.join("done.pak"), b"done").unwrap();
@@ -1147,7 +1137,6 @@ mod security_tests {
             language: "english".into(),
             skip_dlc: vec![],
             add_dlc: vec![],
-            os: String::new(),
             auto: false,
         };
         remove_dropped(&req, &game, &[(77, 1)], &[]);
@@ -1186,7 +1175,7 @@ mod update_hours_tests {
 
     #[test]
     fn automatic_updates_wait_and_the_players_downloads_dont() {
-        let req = |app_id, auto| InstallRequest { app_id, library: PathBuf::new(), steam_root: PathBuf::new(), branch: String::new(), language: String::new(), skip_dlc: vec![], add_dlc: vec![], os: String::new(), auto };
+        let req = |app_id, auto| InstallRequest { app_id, library: PathBuf::new(), steam_root: PathBuf::new(), branch: String::new(), language: String::new(), skip_dlc: vec![], add_dlc: vec![], auto };
         let mut q: std::collections::VecDeque<_> = [req(1, true), req(2, false), req(3, true)].into();
         assert_eq!(take_next(&mut q, false).map(|r| r.app_id), Some(2));
         assert!(take_next(&mut q, false).is_none());

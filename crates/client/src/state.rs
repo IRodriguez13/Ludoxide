@@ -55,8 +55,6 @@ pub struct State {
     /// Last Steam Cloud result per game, and games syncing right now.
     pub cloud: HashMap<AppId, model::CloudReport>,
     pub cloud_syncing: std::collections::HashSet<AppId>,
-    /// Games whose Workshop items download before they start: (done, total, current title).
-    pub workshop_preparing: HashMap<AppId, (u32, u32, String)>,
     pub comments: HashMap<SteamId, Result<model::Comments, String>>,
     pub badges: HashMap<SteamId, Result<model::Badges, String>>,
     pub notifications: Option<model::Notifications>,
@@ -91,8 +89,6 @@ pub struct State {
     pub set_aside: HashMap<AppId, f32>,
     /// The store's discovery queue, once loaded.
     pub discovery: Option<Result<Vec<AppId>, String>>,
-    /// Games running their first-time setup: (step, of, what).
-    pub first_time_setup: HashMap<AppId, (usize, usize, String)>,
     /// Friends' reviews per game, and reviews by other people (to vote on).
     pub friend_reviews: HashMap<AppId, Result<Vec<(SteamId, model::MyReview)>, String>>,
     pub reviews_by: HashMap<(AppId, SteamId), model::MyReview>,
@@ -130,23 +126,12 @@ pub struct State {
     /// When each friend last sent a typing notice (unix seconds).
     pub typing: HashMap<SteamId, u64>,
     pub playing: Option<AppId>,
-    /// The running game's lobby, if it's in one ("Invite to lobby").
-    pub game_lobby: Option<u64>,
-    /// The running game's join string, rich presence `connect` ("Invite to game").
-    pub game_connect: Option<String>,
-    /// How each game was last started (Ludoxide / official Steam / no Steam).
-    pub launch_modes: HashMap<AppId, crate::LaunchMode>,
     pub last_error: Option<String>,
     pub guard_error: Option<String>,
     /// Community pages loaded so far (Workshop items, guides, discussions).
     pub hub: crate::hub::Cache,
     /// Online, offline mode, or reconnecting.
     pub link: crate::Link,
-    /// Play time recorded while not connected: game -> (seconds in all,
-    /// seconds not on Steam yet).
-    pub offline_playtime: HashMap<AppId, (u64, u64)>,
-    /// Games whose Steam Cloud upload waits for a connection.
-    pub cloud_pending: std::collections::HashSet<AppId>,
     /// Group chats' roles, invites, bans and your settings for them (the
     /// group settings and notifications dialogs).
     pub chat_admin: HashMap<u64, Result<model::chat_admin::GroupAdmin, String>>,
@@ -322,17 +307,9 @@ impl State {
             Event::Regions(_) => {}
             Event::SteamCollections(_) | Event::SteamCollectionsSaved(_) | Event::QuickInvite(_) | Event::QuickInviteRedeemed { .. } | Event::UserSearch(_) => {}
             Event::CloudSyncing { app_id } => {
-                self.workshop_preparing.remove(app_id);
                 self.cloud_syncing.insert(*app_id);
             }
-            Event::WorkshopPreparing { app_id, done, total, title } => {
-                if *total == 0 {
-                    self.workshop_preparing.remove(app_id);
-                } else {
-                    self.workshop_preparing.insert(*app_id, (*done, *total, title.clone()));
-                }
-            }
-            Event::CloudReport { report, .. } => {
+            Event::CloudReport(report) => {
                 self.cloud_syncing.remove(&report.app_id);
                 self.cloud.insert(report.app_id, report.clone());
             }
@@ -450,28 +427,19 @@ impl State {
                 merged.extend(chat.iter().filter(|m| m.time > newest_loaded).cloned());
                 *chat = merged;
             }
-            // A developer attaching a game by hand: nothing to show.
-            Event::GameAttached { .. } | Event::GameOverlay { .. } => {}
             Event::GameStarted { app_id } => {
                 self.playing = Some(*app_id);
-                self.game_lobby = None;
-                self.game_connect = None;
                 // Show it on our own status right away, like Steam.
                 let me = self.steam_id;
                 self.personas.entry(me).or_insert_with(|| Persona { steam_id: me, ..Default::default() }).game_app_id = Some(*app_id);
             }
             Event::GameStopped { .. } => {
                 self.playing = None;
-                self.game_lobby = None;
-                self.game_connect = None;
                 if let Some(p) = self.personas.get_mut(&self.steam_id) {
                     p.game_app_id = None;
                     p.game_name = None;
                 }
             }
-            Event::GameLobby { app_id, lobby } if self.playing == Some(*app_id) => self.game_lobby = *lobby,
-            Event::GameConnect { app_id, connect } if self.playing == Some(*app_id) => self.game_connect = connect.clone(),
-            Event::GameLobby { .. } | Event::GameConnect { .. } => {}
             Event::LoggedOut { reason } => {
                 *self = State { last_error: Some(reason.clone()), ..Default::default() };
             }
@@ -546,13 +514,6 @@ impl State {
                 self.my_reviews.insert(*app_id, result.clone());
             }
             Event::ReviewSaved { .. } => {}
-            Event::FirstTimeSetup { app_id, done, total, step } => {
-                if *total == 0 {
-                    self.first_time_setup.remove(app_id);
-                } else {
-                    self.first_time_setup.insert(*app_id, (*done, *total, step.clone()));
-                }
-            }
             Event::AppIgnored { app_id, ignore, result } => {
                 if result.is_ok() {
                     if *ignore {
@@ -564,17 +525,11 @@ impl State {
             }
             Event::Cart(c) => self.cart = Some(c.clone()),
             Event::Unhandled { .. } => {}
-            Event::LaunchMode { app_id, mode } => {
-                self.launch_modes.insert(*app_id, mode.clone());
-            }
             Event::Hub(r) => self.hub.apply(r),
             Event::ConnectionError { message, .. } => {
                 *self = State { last_error: Some(message.clone()), ..Default::default() };
             }
             Event::Link(l) => self.link = *l,
-            Event::OfflinePlaytime(list) => self.offline_playtime = list.iter().map(|&(a, total, pending)| (a, (total, pending))).collect(),
-            Event::CloudPending(list) => self.cloud_pending = list.iter().copied().collect(),
-            Event::CloudSkipped { .. } => {}
             Event::Screenshots(_) => {}
             Event::ChatAdmin(e) => crate::chat_admin::apply(self, e),
             Event::VoiceConnectionTest(_) => {}

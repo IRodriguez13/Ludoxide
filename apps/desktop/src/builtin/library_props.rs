@@ -16,8 +16,6 @@ use ui::{Theme, icons, widgets as w};
 pub enum PropTab {
     #[default]
     General,
-    /// Steam Play on a Mac: force a CrossOver or Wine runner (Windows version).
-    Compatibility,
     Updates,
     Files,
     Betas,
@@ -32,20 +30,6 @@ pub enum PropTab {
 
 /// A non-Steam game's tabs, like Steam's.
 const SHORTCUT_TABS: [(PropTab, &str); 3] = [(PropTab::Shortcut, "Shortcut"), (PropTab::Privacy, "Privacy"), (PropTab::Customization, "Customization")];
-
-/// On a Mac, like Steam on Linux: Compatibility comes right after General.
-const MAC_TABS: [(PropTab, &str); 10] = [
-    (PropTab::General, "General"),
-    (PropTab::Compatibility, "Compatibility"),
-    (PropTab::Updates, "Updates"),
-    (PropTab::Files, "Installed files"),
-    (PropTab::Betas, "Versions & betas"),
-    (PropTab::Dlc, "DLC"),
-    (PropTab::Controller, "Controller"),
-    (PropTab::Workshop, "Workshop"),
-    (PropTab::Privacy, "Privacy"),
-    (PropTab::Customization, "Customization"),
-];
 
 const TABS: [(PropTab, &str); 9] = [
     (PropTab::General, "General"),
@@ -90,8 +74,6 @@ impl Library {
         let name = self.shortcut(app_id).map(|g| g.name.clone()).or_else(|| ctx.state.app_name(app_id).map(String::from)).or_else(|| ctx.local.games.iter().find(|g| g.app_id == app_id).map(|g| g.name.clone())).unwrap_or_default();
         let tabs: &[(PropTab, &str)] = if is_shortcut(app_id) {
             &SHORTCUT_TABS
-        } else if client::compat::SUPPORTED {
-            &MAC_TABS
         } else {
             &TABS
         };
@@ -145,10 +127,9 @@ impl Library {
                     ui.add_space(10.0);
                     match tab {
                         PropTab::General => {
-                            self.tab_cloud(ui, t, ctx, app_id, &name, installed.as_ref(), owned.as_ref());
+                            self.tab_cloud(ui, t, ctx, app_id, installed.as_ref(), owned.as_ref());
                             self.tab_general(ui, t, app_id, owned.as_ref());
                         }
-                        PropTab::Compatibility => self.tab_compat(ui, t, app_id, installed.as_ref(), owned.as_ref()),
                         PropTab::Updates => self.tab_updates(ui, t, ctx, app_id, installed.as_ref(), owned.as_ref()),
                         PropTab::Files => self.tab_files(ui, t, ctx, app_id, installed.as_ref()),
                         PropTab::Betas => self.tab_betas(ui, t, ctx, app_id, installed.as_ref(), owned.as_ref()),
@@ -171,40 +152,20 @@ impl Library {
         self.games.entry(app).or_default()
     }
 
-    /// Steam Cloud, as in Steam's Properties: toggle, usage, sync now.
-    #[allow(clippy::too_many_arguments)]
-    fn tab_cloud(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, app: AppId, name: &str, installed: Option<&InstalledGame>, owned: Option<&OwnedApp>) {
+    /// Steam Cloud, as in Steam's Properties: usage and sync now.
+    fn tab_cloud(&mut self, ui: &mut Ui, t: &Theme, ctx: &mut Ctx, app: AppId, installed: Option<&InstalledGame>, owned: Option<&OwnedApp>) {
         let Some(cfg) = owned.and_then(|o| o.cloud.clone()) else { return };
         // Usage comes from a look-only check, once per window.
         if let Some(g) = installed {
             if !ctx.state.cloud.contains_key(&app) && !ctx.state.cloud_syncing.contains(&app) && self.cloud_checked.insert(app) {
-                ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Check, keep_local: vec![], keep_cloud: vec![], then_launch: None });
+                ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Check, keep_local: vec![], keep_cloud: vec![] });
             }
         }
         let report = ctx.state.cloud.get(&app).cloned();
         let syncing = ctx.state.cloud_syncing.contains(&app);
-        let mut changed = false;
         ui.label(w::body_m(t, t!("Cloud saves"), t.text));
         ui.label(w::body_s(t, t!("Steam Cloud keeps your game data the same on every PC."), t.text_dim));
         ui.add_space(6.0);
-        w::panel(t).show(ui, |ui| {
-            let full_w = ui.available_width();
-            ui.set_width(full_w);
-            ui.horizontal(|ui| {
-                let s = self.games.entry(app).or_default();
-                let mut on = !s.cloud_off;
-                let toggle_reserve = t.dense(72.0);
-                ui.allocate_ui_with_layout(vec2((full_w - toggle_reserve).max(120.0), 0.0), Layout::top_down(Align::LEFT), |ui| {
-                    ui.add(egui::Label::new(w::body_m(t, t!("Keep saves for “{name}” in sync with Steam Cloud", name = name), t.text)).wrap());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if w::toggle(ui, t, &mut on).changed() {
-                        s.cloud_off = !on;
-                        changed = true;
-                    }
-                });
-            });
-        });
         // Used / available, like Steam.
         let quota = report.as_ref().map(|r| r.quota_bytes).filter(|q| *q > 0).unwrap_or(cfg.quota);
         ui.horizontal(|ui| {
@@ -220,7 +181,7 @@ impl Library {
             if let Some(g) = installed {
                 ui.add_enabled_ui(!syncing, |ui| {
                     if w::button(ui, t, Some(icons::REFRESH), if syncing { t!("Syncing…") } else { t!("Sync now") }, w::Kind::Secondary, w::Size::Sm).clicked() {
-                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: vec![], keep_cloud: vec![], then_launch: None });
+                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: vec![], keep_cloud: vec![] });
                     }
                 });
             }
@@ -244,18 +205,15 @@ impl Library {
                 ui.horizontal(|ui| {
                     let names: Vec<String> = r.conflicts.iter().map(|c| c.name.clone()).collect();
                     if w::button(ui, t, Some(icons::DOWNLOAD), t!("Use the cloud's saves"), w::Kind::Secondary, w::Size::Sm).clicked() {
-                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: vec![], keep_cloud: names.clone(), then_launch: None });
+                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: vec![], keep_cloud: names.clone() });
                     }
                     if w::button(ui, t, Some(icons::DESKTOP), t!("Keep this PC's saves"), w::Kind::Secondary, w::Size::Sm).clicked() {
-                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: names, keep_cloud: vec![], then_launch: None });
+                        ctx.send(Command::CloudSync { app_id: app, install_dir: g.install_dir.clone(), mode: client::cloud::Mode::Sync, keep_local: names, keep_cloud: vec![] });
                     }
                 });
             }
         }
         ui.add_space(14.0);
-        if changed {
-            self.send_cloud_settings(ctx);
-        }
     }
 
     /// DLC, like Steam's tab: choose which to install, with size.
@@ -352,21 +310,6 @@ impl Library {
 
     fn tab_general(&mut self, ui: &mut Ui, t: &Theme, app: AppId, owned: Option<&OwnedApp>) {
         let s = self.settings_mut(app);
-        let launch_choices = owned.map(Self::launch_options).unwrap_or_default();
-        if launch_choices.len() > 1 {
-            section(ui, t, t!("Selected launch option"), t!("Choose which game launch configuration to use."), |ui| {
-                let current = s
-                    .launch_index
-                    .and_then(|idx| launch_choices.iter().find(|(i, _)| *i == idx).map(|(_, l)| l.clone()))
-                    .unwrap_or_else(|| t!("Default").to_string());
-                egui::ComboBox::from_id_salt(("game-launch-opt", app)).selected_text(current).width(ui.available_width().min(360.0)).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.launch_index, None, t!("Default"));
-                    for (idx, label) in &launch_choices {
-                        ui.selectable_value(&mut s.launch_index, Some(*idx), label);
-                    }
-                });
-            });
-        }
         section(ui, t, t!("Launch options"), t!("Extra arguments added when the game starts."), |ui| {
             ui.add(egui::TextEdit::singleline(&mut s.args).hint_text("-novid -fullscreen").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0))).with_edit_menu();
         });
@@ -595,62 +538,6 @@ impl Library {
             }
             _ => {}
         }
-    }
-
-    /// Steam's "Force the use of a specific Steam Play compatibility tool":
-    /// the Windows version through a chosen runner, even with a Mac version.
-    fn tab_compat(&mut self, ui: &mut Ui, t: &Theme, app: AppId, installed: Option<&InstalledGame>, owned: Option<&OwnedApp>) {
-        let mut cfg = client::compat::load();
-        let runners = client::compat::runners();
-        let has_windows = owned.is_none_or(|o| o.runs_on("windows"));
-        let anti_cheat = owned.is_some_and(|o| o.categories.contains(&8));
-        section(ui, t, t!("Steam Play"), t!("Play the Windows version of this game through CrossOver or Wine."), |ui| {
-            if !has_windows {
-                ui.label(w::body_s(t, t!("This game has no Windows version."), t.text_dim));
-                return;
-            }
-            if anti_cheat {
-                ui.label(w::body_s(t, t!("Uses {name}. Games with anti-cheat can't run on a Mac.", name = "Valve Anti-Cheat"), t.danger));
-                return;
-            }
-            if runners.is_empty() {
-                ui.label(w::body_s(t, t!("No CrossOver or Wine found. Install CrossOver (codeweavers.com) or a Wine build, then open this tab again."), t.text_dim));
-                if w::button(ui, t, Some(icons::REFRESH), t!("Look again"), w::Kind::Secondary, w::Size::Sm).clicked() {
-                    client::compat::rescan();
-                }
-                return;
-            }
-            let mut forced = cfg.games.contains_key(&app);
-            if w::toggle_row(ui, t, &mut forced, &t!("Force the use of a specific Steam Play compatibility tool")).changed() {
-                if forced {
-                    let pick = client::compat::runner_for(app, &cfg, &runners).map(|r| r.id).unwrap_or_default();
-                    cfg.games.insert(app, pick);
-                } else {
-                    cfg.games.remove(&app);
-                }
-                let _ = client::compat::save(&cfg);
-            }
-            if let Some(current) = cfg.games.get(&app).cloned() {
-                let mut pick = if runners.iter().any(|r| r.id == current) { current } else { runners[0].id.clone() };
-                let options: Vec<(String, String)> = runners.iter().map(|r| (r.id.clone(), r.name.clone())).collect();
-                ui.add_space(4.0);
-                if w::select(ui, t, &mut pick, &options, 260.0) {
-                    cfg.games.insert(app, pick);
-                    let _ = client::compat::save(&cfg);
-                }
-            }
-            // An installed game keeps its version until it's installed again.
-            if let Some(g) = installed {
-                let windows = client::compat::installed_platform(app, &g.install_dir).is_some();
-                let wants = owned.is_some_and(|o| super::steam_play_runner(o).is_some());
-                ui.add_space(6.0);
-                let now = if windows { t!("Installed: the Windows version (Steam Play).") } else { t!("Installed: the version for this Mac.") };
-                ui.label(w::body_s(t, now, t.text_dim));
-                if windows != wants {
-                    ui.label(w::body_s(t, t!("Uninstall and install it again to switch versions."), t.danger));
-                }
-            }
-        });
     }
 
     fn tab_controller(&mut self, ui: &mut Ui, t: &Theme, app: AppId) {

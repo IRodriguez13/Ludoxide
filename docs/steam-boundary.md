@@ -10,9 +10,8 @@ notice.
 |---|---|
 | Paying for games, bundles and gifts; adding wallet funds | Opens Steam's website |
 | Buying on the Market and placing buy orders | "Buy on Steam" opens the item's page. Ludoxide never sends your billing address. Steam includes it when asked for your store country; only the country is read |
-| Games with VAC, Easy Anti-Cheat or BattlEye | Run through the official client |
-| Every game on Linux | Runs through the official client: there's no `steamclient` of ours for Linux, and there won't be |
-| Hours played | Only what a real game reports. Ludoxide never says a game is running when it isn't |
+| Running games, with or without anti-cheat | The official client starts every one ([how](steam-compatibility.md)). There's no `steamclient` of ours, and there won't be |
+| Hours played | Counted by the official client. Ludoxide never tells Steam that a game is running |
 | Approving trades, listings and sign-ins | Steam Mobile app or email |
 
 ## In the app

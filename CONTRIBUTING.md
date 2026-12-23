@@ -72,7 +72,6 @@ release. There are no Linux packages in it yet.
 
 ## License
 
-What you contribute is under `GPL-2.0-or-later`. In `crates/steamclient`,
-`crates/vdf` and `crates/sonypad` it's under `MIT`, because games load them.
-Code from elsewhere keeps its license and its notice; say in the PR where it
+What you contribute is under `GPL-2.0-or-later`; in `crates/vdf` it's under
+`MIT`. Code from elsewhere keeps its license and its notice; say in the PR where it
 comes from.
