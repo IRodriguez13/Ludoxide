@@ -1427,6 +1427,10 @@ pub fn install_fonts_for(ctx: &egui::Context, theme: Option<&Theme>) {
             Some(b) => egui::FontData::from_blob(Arc::new(b), 0),
             None => egui::FontData::from_static(builtin),
         };
+        // Hinting snaps letters to whole pixels, which at these sizes makes
+        // Inter's shapes and spacing uneven. Icons keep it, for crisp lines.
+        let tweak = egui::FontTweak { hinting: (name != "phosphor").then_some(false), ..Default::default() };
+        let data = egui::FontData { tweak, ..data };
         fonts.font_data.insert(name.into(), Arc::new(data));
     };
     let f = theme.map(|t| t.fonts.clone()).unwrap_or_default();
