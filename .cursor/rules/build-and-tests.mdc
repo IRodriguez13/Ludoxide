@@ -1,0 +1,12 @@
+---
+description: Build and test before handing over
+alwaysApply: true
+---
+
+# Build and tests
+
+- Before handing over: `cargo build --workspace` and `cargo test --workspace`.
+  Report the commands and their results, failures included.
+- New non-trivial behavior gets a test that fails without the change. Tests that
+  depend on the system say what each one expects.
+- Anything visible is also tried in the app: `cargo run -- --demo`.

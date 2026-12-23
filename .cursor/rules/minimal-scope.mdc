@@ -1,0 +1,14 @@
+---
+description: Smallest correct change
+alwaysApply: true
+---
+
+# Smallest correct change
+
+1. Do what was asked; leave unrelated code alone.
+2. Before adding code: is it needed? Does the standard library, the platform or
+   an existing dependency already do it? Reuse what the codebase has.
+3. No abstraction, option or dependency nobody asked for.
+4. Between two correct solutions, take the one with less code, without giving up
+   correctness, security, input checks or accessibility.
+5. Comments explain why. A deliberate shortcut names its limit.

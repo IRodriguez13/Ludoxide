@@ -1,0 +1,16 @@
+---
+description: Platform differences live behind the plat crate
+alwaysApply: true
+---
+
+# One interface, one file per system
+
+- Code outside `crates/plat` doesn't ask which system it runs on. It calls
+  `plat::…`; `linux.rs`, `win.rs` and `mac.rs` have the same items with the
+  same signatures.
+- Don't add new `cfg(windows)`, `cfg(target_os = …)` or `cfg!(…)` elsewhere.
+  Existing ones move to `plat` when the code around them is touched.
+- What a system can't do is part of the interface (a constant, an `Option`, an
+  `Err`), so the screen can hide the control or explain. Never an empty function.
+- C is fine inside `plat` for what sits right on the system (a system library
+  through its C API); prefer a crate the workspace already uses.

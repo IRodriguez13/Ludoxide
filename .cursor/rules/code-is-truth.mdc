@@ -1,0 +1,11 @@
+---
+description: Check behavior in code and tests, not docs
+alwaysApply: true
+---
+
+# Code is the source of truth
+
+- Check how something works in the code, by running it or with a test before
+  saying so. Docs may be out of date; if they disagree with the code, say so.
+- System interfaces: check the man page or the upstream source.
+- Nothing is "done" without a check that ran.

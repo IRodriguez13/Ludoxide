@@ -1,0 +1,16 @@
+---
+description: Branches, commits and pushes
+alwaysApply: true
+---
+
+# Git
+
+- Work goes on `dev` or a branch from it; `master` is released.
+- Commit and push only with the maintainer's OK, after showing the files and the
+  diff summary.
+- `type(scope): summary` in English (titles become the changelog, see
+  `CONTRIBUTING.md`), signed off with `git commit -s`. No co-author lines for
+  tools or agents.
+- Never commit ignored files, secrets, dumps or machine-specific settings; no
+  `git add -f`. Never force-push `master`.
+- No text left over from a chat or prompt in any file.

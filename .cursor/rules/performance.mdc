@@ -1,0 +1,15 @@
+---
+description: Correct first, then no avoidable cost
+alwaysApply: true
+---
+
+# Performance and memory
+
+- Correct first, then as fast and as small as that solution allows.
+- Per-frame code: no allocation, clone, sort or formatting that only changes
+  when its data does. Share with `Arc`; copy only when writing (`Arc::make_mut`,
+  `Cow`).
+- Load on demand: windows, pictures and lists are created when shown and freed
+  when they haven't been for a while. Long lists draw only the visible rows.
+- No blocking I/O on the UI thread or on async workers.
+- Claims need numbers: what was measured, how, before and after.
