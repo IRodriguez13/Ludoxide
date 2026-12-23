@@ -720,7 +720,7 @@ impl Settings {
                     }
                 }
                 if ui.link(w::body_m(t, t!("How to make a theme"), t.accent)).clicked() {
-                    web("https://github.com/madonchik123/SteamInRust/blob/main/docs/themes.md");
+                    web("https://github.com/IRodriguez13/Ludoxide/blob/master/docs/themes.md");
                 }
             });
         });

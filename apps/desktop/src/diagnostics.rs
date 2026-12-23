@@ -12,7 +12,7 @@ use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, Layer};
 
 const MAX_LINES: usize = 200;
-const REPO_ISSUES_URL: &str = "https://github.com/madonchik123/SteamInRust/issues/new";
+const REPO_ISSUES_URL: &str = "https://github.com/IRodriguez13/Ludoxide/issues/new";
 const MAX_URL_BYTES: usize = 6_500;
 const CRASH_FILE: &str = "last_crash.txt";
 const STEAMCLIENT_LOG_FILE: &str = "steamclient.log";
