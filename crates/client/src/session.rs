@@ -1984,10 +1984,6 @@ fn is_individual(id: SteamId) -> bool {
     (id >> 52) & 0xF == 1
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 impl Online {
     /// Returns `Some` when the server ends the session.
     fn handle(
@@ -2143,7 +2139,7 @@ impl Online {
                         entry.game_name = (!n.is_empty()).then_some(n);
                     }
                     if let Some(h) = f.avatar_hash {
-                        entry.avatar_hash = Some(hex(&h));
+                        entry.avatar_hash = Some(depot::chunk::hex(&h));
                     }
                     if let Some(t) = f.last_logoff {
                         entry.last_logoff = Some(t as u64);

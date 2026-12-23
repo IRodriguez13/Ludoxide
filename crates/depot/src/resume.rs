@@ -12,6 +12,7 @@
 //! - the record is written to a temporary file that then replaces the old one,
 //!   so it's always either the previous or the new record, never half of one.
 
+use crate::chunk::hex;
 use crate::manifest::FileEntry;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
@@ -172,10 +173,6 @@ impl Record {
     pub fn mark_finished(&mut self, fp: Fingerprint) {
         self.files.insert(fp, FileState::Finished);
     }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn parse_fp(s: &str) -> Option<Fingerprint> {

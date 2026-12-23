@@ -115,7 +115,7 @@ pub fn group_from_state(id: u64, st: &CChatRoomGroupState) -> ChatGroup {
         avatar: if !h.avatar_ugc_url().is_empty() {
             h.avatar_ugc_url().to_string()
         } else if sha.iter().any(|b| *b != 0) {
-            format!("https://avatars.fastly.steamstatic.com/{}_full.jpg", hex(sha))
+            format!("https://avatars.fastly.steamstatic.com/{}_full.jpg", depot::chunk::hex(sha))
         } else {
             String::new()
         },
@@ -126,10 +126,6 @@ pub fn group_from_state(id: u64, st: &CChatRoomGroupState) -> ChatGroup {
         rooms,
         ..Default::default()
     }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// Your notification or direct message setting for a group or a channel.
@@ -332,7 +328,7 @@ async fn upload_image(web: &Web, bytes: &[u8], name: &str) -> Result<Vec<u8>, St
             ("l", "english".to_string()),
             ("file_size", bytes.len().to_string()),
             ("file_name", name.to_string()),
-            ("file_sha", hex(&sha)),
+            ("file_sha", depot::chunk::hex(&sha)),
             ("file_image_width", w.to_string()),
             ("file_image_height", h.to_string()),
             ("file_type", kind.to_string()),

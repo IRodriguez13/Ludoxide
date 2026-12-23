@@ -568,10 +568,6 @@ mod glob_tests {
     }
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 fn sha1(data: &[u8]) -> Vec<u8> {
     Sha1::digest(data).to_vec()
 }
@@ -708,7 +704,7 @@ pub async fn sync(conn: &Connection, t: &Target, mode: Mode, keep_local: &[Strin
         if remote.get(&key).is_some_and(|r| r.raw == key) {
             continue;
         }
-        remote.insert(key, RemoteFile { raw: name, sha: hex(f.sha_file()), time: f.time_stamp(), size: f.raw_file_size() as u64 });
+        remote.insert(key, RemoteFile { raw: name, sha: depot::chunk::hex(f.sha_file()), time: f.time_stamp(), size: f.raw_file_size() as u64 });
     }
     report.cloud_files = remote.len() as u32;
     if let Ok(q) = conn.call::<_, CCloudClientGetAppQuotaUsageResponse>("Cloud.ClientGetAppQuotaUsage#1", &CCloudClientGetAppQuotaUsageRequest { appid: Some(t.app_id) }).await {
@@ -733,7 +729,7 @@ pub async fn sync(conn: &Connection, t: &Target, mode: Mode, keep_local: &[Strin
 
     for (name, path) in &local {
         let data = std::fs::read(path).ok();
-        let local_sha = data.as_deref().map(|d| hex(&sha1(d)));
+        let local_sha = data.as_deref().map(|d| depot::chunk::hex(&sha1(d)));
         let r = remote.get(name);
         let mut plan = decide(local_sha.as_deref(), r.map(|r| r.sha.as_str()), snap.files.get(name).map(|s| s.as_str()));
         if plan == Plan::Conflict {
@@ -842,7 +838,7 @@ async fn download(conn: &Connection, t: &Target, name: &str, path: &Path, stamp:
             let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(r.time_stamp()));
         }
     }
-    Ok(hex(&sha))
+    Ok(depot::chunk::hex(&sha))
 }
 
 /// Send changed files up in one batch. Returns (name, sha) of each sent file.
@@ -901,7 +897,7 @@ pub(crate) async fn upload_files(conn: &Connection, app_id: AppId, cell_id: u32,
             )
             .await;
         match (ok, commit) {
-            (Ok(()), Ok(c)) if c.file_committed() => done.push((name.clone(), hex(&sha))),
+            (Ok(()), Ok(c)) if c.file_committed() => done.push((name.clone(), depot::chunk::hex(&sha))),
             (Err(e), _) => failed = Some(format!("{name}: {e}")),
             (_, Err(e)) => failed = Some(format!("{name}: {e}")),
             _ => failed = Some(format!("{name}: Steam didn't accept the file")),
