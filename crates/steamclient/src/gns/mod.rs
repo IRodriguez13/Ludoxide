@@ -2,7 +2,9 @@
 //! speaks for ISteamNetworkingSockets / ISteamNetworkingMessages: signed
 //! certificates, the P2P rendezvous through Steam, the encrypted SNP
 //! transport, and the ICE and relay (SDR) paths it travels on.
-//! Ported from github.com/ValveSoftware/GameNetworkingSockets.
+//! Ported from github.com/ValveSoftware/GameNetworkingSockets,
+//! Copyright (c) 2018, Valve Corporation, under the BSD 3-Clause license in
+//! `LICENSE-GameNetworkingSockets`.
 
 #![allow(dead_code)]
 

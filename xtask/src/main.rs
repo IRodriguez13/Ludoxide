@@ -73,6 +73,21 @@ fn cargo(root: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)], path_fron
     if status.success() { Ok(()) } else { Err(format!("cargo {} failed", args.join(" "))) }
 }
 
+/// Our licenses, and those of what goes inside the app: they ask for it.
+fn copy_licenses(root: &Path, to: &Path) -> Result {
+    for file in [
+        "LICENSE",
+        "LICENSE-MIT",
+        "crates/steamclient/LICENSE-GameNetworkingSockets",
+        "crates/ui/assets/LICENSE-Phosphor.txt",
+        "crates/ui/assets/fonts/LICENSE-Inter.txt",
+    ] {
+        let from = root.join(file);
+        copy(&from, &to.join(from.file_name().unwrap_or_default()))?;
+    }
+    Ok(())
+}
+
 fn copy(from: &Path, to: &Path) -> Result {
     fs::copy(from, to).map(|_| ()).map_err(|e| format!("copy {}: {e}", from.display()))
 }
@@ -145,8 +160,7 @@ fn package_windows() -> Result {
         copy(&release.join("steamclient.dll"), &stage.join("steamclient.dll"))?;
         eprintln!("warning: no 32-bit MinGW found: 32-bit games will start without Steam features (no steamclient32.dll).");
     }
-    copy(&root.join("LICENSE"), &stage.join("LICENSE"))?;
-    copy(&root.join("LICENSE-MIT"), &stage.join("LICENSE-MIT"))?;
+    copy_licenses(&root, &stage)?;
     copy(&root.join("README.md"), &stage.join("README.md"))?;
 
     let payload = pkg.join("payload.zip");
@@ -214,8 +228,7 @@ fn package_macos() -> Result {
     // The logo on a Mac-style tile (see `ui::brand::mac_tile`).
     let png = fs::read(root.join("assets").join("icon-macos.png")).map_err(|e| e.to_string())?;
     fs::write(resources.join("AppIcon.icns"), icns(&png)).map_err(|e| e.to_string())?;
-    copy(&root.join("LICENSE"), &resources.join("LICENSE"))?;
-    copy(&root.join("LICENSE-MIT"), &resources.join("LICENSE-MIT"))?;
+    copy_licenses(&root, &resources)?;
     // Apple Silicon runs only signed programs: an ad-hoc signature (no
     // developer account) is enough for that; Gatekeeper still asks once.
     run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;
@@ -379,7 +392,7 @@ fn info_plist(version: &str) -> String {
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SteamInRust uses your microphone for Steam voice chat.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>MIT License. Not affiliated with Valve.</string>
+	<string>GPL-2.0-or-later AND MIT. Not affiliated with Valve.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

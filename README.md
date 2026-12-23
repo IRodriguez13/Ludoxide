@@ -174,6 +174,7 @@ This is a fork of [madonchik123/SteamInRust](https://github.com/madonchik123/Ste
 
 - The work of this fork is under the [GPL, version 2 or later](LICENSE).
 - The code from the original project and its contributors is still under the [MIT license](LICENSE-MIT).
+- The game networking comes from Valve's open-source GameNetworkingSockets, under its [BSD license](crates/steamclient/LICENSE-GameNetworkingSockets).
 - `crates/steamclient`, `crates/vdf` and `crates/sonypad` are only `MIT`, because games load them.
 
 The built app includes Apache-2.0 libraries, so as a whole it's distributed under GPL version 3.
