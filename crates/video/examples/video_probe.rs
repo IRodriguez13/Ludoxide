@@ -1,5 +1,5 @@
 //! Headless check of the player against a real stream:
-//! `cargo run -p video --example probe -- <url> [seconds] [seek]`
+//! `cargo run -p video --example video_probe -- <url> [seconds] [seek]`
 //! (`live:<url>` plays a broadcast's master playlist as a live stream).
 //! Prints status, clock, frames shown and the buffered range; muted.
 

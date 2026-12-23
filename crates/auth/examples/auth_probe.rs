@@ -1,4 +1,4 @@
-//! Connectivity check: `cargo run -p auth --example probe`.
+//! Connectivity check: `cargo run -p auth --example auth_probe`.
 //! Connects to a CM and fetches a public RSA key. Does not log in.
 use proto::*;
 
