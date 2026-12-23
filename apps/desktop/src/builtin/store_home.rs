@@ -260,14 +260,8 @@ impl Store {
         let mut b = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(bottom.min, vec2(left_w, row_h))).layout(Layout::left_to_right(Align::Center)));
         let wished = ctx.state.wishlist.as_ref().is_some_and(|l| l.iter().any(|(a, _)| *a == item.app_id));
         if !owned && ctx.state.steam_id != 0 && left_w >= row_h {
-            // Just the heart when the word doesn't fit, so it never runs into the price.
-            let word = t!("Wishlist");
-            let c = &t.components.wishlist;
-            let word_w = ui.painter().layout_no_wrap(word.to_string(), t.font_of(c), egui::Color32::PLACEHOLDER).size().x;
-            // The button's own width with the word (see `wishlist_button_sized`).
-            let needed = t.padding_of(c).x * 2.0 + (row_h * 0.42).round() + 13.0 + word_w;
-            let label = (needed <= left_w).then_some(word);
-            let r = w::wishlist_button_sized(&mut b, t, wished, label, Some(row_h));
+            let label = if wished { t!("On wishlist") } else { t!("Add to wishlist") };
+            let r = w::wishlist_button_within(&mut b, t, wished, label, row_h, left_w);
             if r.clicked() {
                 ctx.send(if wished { Command::WishlistRemove { app_id: item.app_id } } else { Command::WishlistAdd { app_id: item.app_id } });
             }
@@ -329,7 +323,7 @@ impl Store {
                     }
                     used += need;
                     if w::tag(ui, t, name, None, w::TagState::Plain).clicked() {
-                        picked = *id;
+                        picked = Some((*id, name.clone()));
                     }
                 }
                 if !names.is_empty() && w::tag(ui, t, "+", None, w::TagState::Plain).on_hover_text(t!("Open the game's page")).clicked() {
@@ -337,8 +331,8 @@ impl Store {
                 }
             });
         });
-        if let Some(tag) = picked {
-            self.open_tag(tag);
+        if let Some((id, name)) = picked {
+            self.open_tag_named(id, &name);
         }
         open.then_some(item.app_id)
     }

@@ -90,6 +90,8 @@ pub struct Store {
     in_nav: bool,
     /// A free game being added to the account.
     free_pending: Option<AppId>,
+    /// A tag to browse, by name, until Steam's tag names arrive.
+    tag_wanted: Option<String>,
     /// Text in the Browse page's tag search box.
     tag_query: String,
     rt: tokio::runtime::Handle,
@@ -232,6 +234,7 @@ impl Store {
             in_nav: false,
             free_pending: None,
             tag_query: String::new(),
+            tag_wanted: None,
             itad_key: String::new(),
             price_log: Default::default(),
             price_log_dirty: false,
@@ -510,6 +513,29 @@ impl Store {
         self.open(View::Browse);
     }
 
+    /// The same by its name, for a genre shown before Steam's tags load; a
+    /// search for it when it isn't one of them.
+    pub(super) fn open_tag_named(&mut self, id: Option<u32>, name: &str) {
+        match id.or_else(|| self.tag_by_name(name)) {
+            Some(tag) => self.open_tag(tag),
+            None if self.tag_names_ready() => self.start_search(name.to_string()),
+            None => {
+                self.tag_wanted = Some(name.to_string());
+                self.open(View::Browse);
+            }
+        }
+    }
+
+    /// Browse is open for a tag whose name isn't known yet: once it is,
+    /// filter by it. True while waiting.
+    pub(super) fn tag_waiting(&mut self) -> bool {
+        if self.tag_wanted.is_some() && self.tag_names_ready() {
+            let name = self.tag_wanted.take().unwrap_or_default();
+            self.open_tag_named(None, &name);
+        }
+        self.tag_wanted.is_some()
+    }
+
     /// A tag id from its (localized) name, e.g. a genre on a game page.
     fn tag_by_name(&mut self, name: &str) -> Option<u32> {
         self.tag_name(0);
@@ -615,6 +641,7 @@ impl Extension for Store {
 
     fn on_navigate(&mut self, _page: &str, arg: Option<&str>) {
         self.in_nav = true;
+        self.tag_wanted = None;
         self.nav_out = None;
         match arg {
             Some(a) if a.starts_with("section:") => self.open(View::Section(a.trim_start_matches("section:").to_string())),
@@ -624,9 +651,8 @@ impl Extension for Store {
                 self.open_creator(kind, name);
             }
             Some(a) if a.starts_with("tag:") => {
-                if let Ok(tag) = a.trim_start_matches("tag:").parse() {
-                    self.open_tag(tag);
-                }
+                let name = a.trim_start_matches("tag:");
+                self.open_tag_named(name.parse().ok(), name);
             }
             Some("browse") => self.open(View::Browse),
             Some("wishlist") => self.open(View::Wishlist),
@@ -725,6 +751,7 @@ impl Extension for Store {
                                 let title = if kind == "publisher" { t!("Published by {name}", name = name) } else { t!("Developed by {name}", name = name) };
                                 self.search_results(ui, &t, ctx, &title)
                             }
+                            View::Browse if self.tag_waiting() => w::loading(ui, &t, t!("Loading…")),
                             View::Browse => self.browse_page(ui, &t, ctx),
                             View::Wishlist => self.wishlist_page(ui, &t, ctx),
                             View::Cart => self.cart_page(ui, &t, ctx),

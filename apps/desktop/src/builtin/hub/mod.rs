@@ -601,7 +601,9 @@ impl HubView {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(t.spacing.xs, t.spacing.xs);
                         for g in d.genres.iter().take(5) {
-                            w::tag(ui, t, g, None, w::TagState::Plain);
+                            if w::tag(ui, t, g, None, w::TagState::Plain).on_hover_text(t!("Browse games with this tag")).clicked() {
+                                io.go(View::Page("store".into(), Some(format!("tag:{g}"))));
+                            }
                         }
                     });
                 });

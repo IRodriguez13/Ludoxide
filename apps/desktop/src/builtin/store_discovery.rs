@@ -145,7 +145,7 @@ impl Store {
             let owned = self.owned.contains(&id);
             let mut top = ui.new_child(UiBuilder::new().max_rect(info_r).layout(Layout::right_to_left(Align::Min)));
             top.spacing_mut().item_spacing.x = t.dense(10.0);
-            if !owned && w::button(&mut top, t, if wished { Some(icons::CHECK) } else { None }, t!("Wishlist"), w::Kind::Secondary, w::Size::Md).clicked() {
+            if !owned && w::button(&mut top, t, if wished { Some(icons::CHECK) } else { None }, if wished { t!("On wishlist") } else { t!("Add to wishlist") }, w::Kind::Secondary, w::Size::Md).clicked() {
                 ctx.send(if wished { Command::WishlistRemove { app_id: id } } else { Command::WishlistAdd { app_id: id } });
             }
             let label = if ignored { t!("Ignored") } else { t!("Ignore") };
@@ -165,7 +165,7 @@ impl Store {
                 ui.spacing_mut().item_spacing.x = t.spacing.xs;
                 for (tag, name) in &tags {
                     if w::tag(ui, t, name, None, w::TagState::Plain).clicked() {
-                        picked = *tag;
+                        picked = Some((*tag, name.clone()));
                     }
                 }
             });
@@ -188,7 +188,7 @@ impl Store {
             let mut b = ui.new_child(UiBuilder::new().max_rect(bottom).layout(Layout::left_to_right(Align::Center)));
             if let Some(tag) = tags.iter().find_map(|(id, _)| *id) {
                 if w::button(&mut b, t, None, t!("Find more like this"), w::Kind::Secondary, w::Size::Md).clicked() {
-                    picked = Some(tag);
+                    picked = Some((Some(tag), String::new()));
                 }
             }
             let mut open = open_big.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
@@ -203,8 +203,8 @@ impl Store {
                     ui.label(w::styled(t!("Free"), t.typography.price, t.text_dim));
                 }
             });
-            if let Some(tag) = picked {
-                self.open_tag(tag);
+            if let Some((id, name)) = picked {
+                self.open_tag_named(id, &name);
             }
             if open {
                 self.open(View::App(id));

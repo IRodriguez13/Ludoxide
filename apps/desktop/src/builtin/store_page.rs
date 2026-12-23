@@ -122,7 +122,7 @@ impl Store {
                     }
                     if signed_in && !owned {
                         let wished = ctx.state.wishlist.as_ref().is_some_and(|l| l.iter().any(|x| x.0 == id));
-                        let label = if wished { t!("On wishlist") } else { t!("Wishlist") };
+                        let label = if wished { t!("On wishlist") } else { t!("Add to wishlist") };
                         if w::wishlist_button(ui, t, wished, Some(label)).clicked() {
                             ctx.send(if wished { Command::WishlistRemove { app_id: id } } else { Command::WishlistAdd { app_id: id } });
                         }
@@ -275,9 +275,7 @@ impl Store {
                 }
             });
             if let Some((id, name)) = picked {
-                if let Some(tag) = id.or_else(|| self.tag_by_name(&name)) {
-                    self.open_tag(tag);
-                }
+                self.open_tag_named(id, &name);
             }
         }
     }

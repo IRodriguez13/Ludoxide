@@ -864,12 +864,35 @@ pub fn wishlist_button(ui: &mut Ui, t: &Theme, wishlisted: bool, label: Option<&
 
 /// [`wishlist_button`] at another height (the store's cards use 44 px).
 pub fn wishlist_button_sized(ui: &mut Ui, t: &Theme, wishlisted: bool, label: Option<&str>, height: Option<f32>) -> Response {
+    let h = height.unwrap_or_else(|| t.height_of(&t.components.wishlist, 53.0));
+    let galley = label.map(|l| ui.painter().layout_no_wrap(l.to_string(), t.font_of(&t.components.wishlist), Color32::PLACEHOLDER));
+    wishlist_button_with(ui, t, wishlisted, galley, h)
+}
+
+/// [`wishlist_button`] in at most `max_w`: the label takes two smaller lines
+/// when it doesn't fit in one, and moves to the tooltip when it can't fit.
+pub fn wishlist_button_within(ui: &mut Ui, t: &Theme, wishlisted: bool, label: &str, h: f32, max_w: f32) -> Response {
     let c = &t.components.wishlist;
-    let h = height.unwrap_or_else(|| t.height_of(c, 53.0));
-    let fid = t.font_of(c);
+    let room = max_w - (t.padding_of(c).x * 2.0 + (h * 0.42).round() + 13.0);
+    let one = ui.painter().layout_no_wrap(label.to_string(), t.font_of(c), Color32::PLACEHOLDER);
+    let fits = |g: &std::sync::Arc<egui::Galley>| g.size().x <= room && g.size().y <= h - 4.0 && g.rows.len() <= 2;
+    let galley = if fits(&one) {
+        Some(one)
+    } else {
+        // Only between words: a long word would be cut in the middle.
+        let word = |w: &str| ui.painter().layout_no_wrap(w.to_string(), t.typography.body_s.font(), Color32::PLACEHOLDER).size().x;
+        let whole = label.split_whitespace().all(|w| word(w) <= room);
+        whole.then(|| ui.painter().layout(label.to_string(), t.typography.body_s.font(), Color32::PLACEHOLDER, room)).filter(fits)
+    };
+    let hidden = galley.is_none();
+    let r = wishlist_button_with(ui, t, wishlisted, galley, h);
+    if hidden { r.on_hover_text(label) } else { r }
+}
+
+fn wishlist_button_with(ui: &mut Ui, t: &Theme, wishlisted: bool, galley: Option<std::sync::Arc<egui::Galley>>, h: f32) -> Response {
+    let c = &t.components.wishlist;
     let pad = t.padding_of(c).x;
     let heart = (h * 0.42).round();
-    let galley = label.map(|l| ui.painter().layout_no_wrap(l.to_string(), fid.clone(), Color32::PLACEHOLDER));
     let w = match &galley {
         Some(g) => pad + heart + 10.0 + g.size().x + pad + 3.0,
         None => h + 9.0,
@@ -1691,7 +1714,8 @@ pub fn empty(ui: &mut Ui, t: &Theme, icon: &str, title: &str, body: &str) {
         ui.label(text(icon, 44.0, t.text_faint));
         ui.add_space(8.0);
         ui.label(styled(title, TextStyle::new(t.typography.heading_s.size, Weight::Semibold), t.text));
-        ui.label(body_m(t, body, t.text_dim));
+        // What went wrong comes from the engine in English.
+        ui.label(body_m(t, i18n::tr_dyn(body), t.text_dim));
     });
 }
 
