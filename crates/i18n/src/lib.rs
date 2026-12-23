@@ -120,14 +120,26 @@ pub fn tr(english: &'static str) -> &'static str {
 }
 
 /// Translate a string only known at runtime (e.g. an error from the engine).
+/// "Couldn't do it: why" is looked up as "Couldn't do it: {error}".
 pub fn tr_dyn(english: &str) -> String {
-    table(language()).and_then(|t| t.get(english).map(|s| s.to_string())).unwrap_or_else(|| english.to_string())
+    let Some(t) = table(language()) else { return english.to_string() };
+    if let Some(s) = t.get(english) {
+        return s.to_string();
+    }
+    if let Some((what, why)) = english.split_once(": ")
+        && let Some(s) = t.get(&format!("{what}: {{error}}"))
+    {
+        return s.replace("{error}", &tr_dyn(why));
+    }
+    english.to_string()
 }
 
 /// Translate and fill `{name}` placeholders.
 pub fn trf(english: &'static str, args: &[(&str, String)]) -> String {
     let mut out = tr(english).to_string();
     for (k, v) in args {
+        // Why something failed often comes from the engine, in English.
+        let v = if matches!(*k, "error" | "e") { &tr_dyn(v) } else { v };
         out = out.replace(&format!("{{{k}}}"), v);
     }
     out
@@ -159,6 +171,11 @@ mod tests {
         set_language(Lang::Russian);
         assert_eq!(t!("Sign in"), "Войти");
         assert_eq!(t!("Playing {game}", game = "Dota 2"), "Играет в Dota 2");
+        // Engine errors, with the reason after them.
+        let why = tr_dyn("Unexpected answer from the server");
+        assert_ne!(why, "Unexpected answer from the server");
+        assert_eq!(tr_dyn("Couldn't add it to your cart: Unexpected answer from the server"), format!("Не удалось добавить в корзину: {why}"));
+        assert_eq!(tr_dyn("Couldn't add it to your cart: timeout"), "Не удалось добавить в корзину: timeout");
         set_language(Lang::English);
     }
 
@@ -189,6 +206,36 @@ mod tests {
                         let entry = format!("{}: \"{key}\"", lang.code());
                         if !t.contains_key(key) && !missing.contains(&entry) {
                             missing.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "missing translations:\n{}", missing.join("\n"));
+    }
+
+    /// What the engine says went wrong is shown too: `StoreError("...")` and
+    /// `Err("A sentence")`, and `StoreError(format!("What: {e}"))`.
+    #[test]
+    fn every_engine_message_is_translated() {
+        let ru = table(Lang::Russian).unwrap();
+        let mut missing = Vec::new();
+        let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../client/src")];
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                let src = std::fs::read_to_string(&p).unwrap();
+                let src = src.split("#[cfg(test)]").next().unwrap();
+                for start in ["StoreError(\"", "StoreError(format!(\"", "ChatGroupFailed(\"", "Err(\"", "Error(\""] {
+                    for part in src.split(start).skip(1) {
+                        let end = part.match_indices('"').find(|(i, _)| !part[..*i].ends_with('\\')).unwrap().0;
+                        let key = part[..end].replace("\\\"", "\"").replace("{e}", "{error}");
+                        if key.starts_with(char::is_uppercase) && !key.contains("Steam Cloud") && !ru.contains_key(&key) && !missing.contains(&key) {
+                            missing.push(key);
                         }
                     }
                 }

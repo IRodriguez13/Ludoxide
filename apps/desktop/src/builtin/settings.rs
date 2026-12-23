@@ -983,8 +983,8 @@ fn compatibility(ui: &mut Ui, t: &Theme) {
             row(
                 ui,
                 t,
-                &i18n::tr_dyn("CrossOver bottle"),
-                &i18n::tr_dyn("Uses the selected bottle inside CrossOver's configured BottleDir."),
+                t!("CrossOver bottle"),
+                t!("Uses the selected bottle inside CrossOver's configured BottleDir."),
                 |ui| {
                     let bottles = client::compat::crossover_bottles();
                     let mut options = vec![(String::new(), format!("Default ({})", client::compat::CROSSOVER_BOTTLE))];
@@ -1005,8 +1005,8 @@ fn compatibility(ui: &mut Ui, t: &Theme) {
             if switch_row(
                 ui,
                 t,
-                &i18n::tr_dyn("Force WINEMSYNC/WINEESYNC on CrossOver"),
-                &i18n::tr_dyn("Off by default so CrossOver's own bottle synchronization settings are respected."),
+                t!("Force WINEMSYNC/WINEESYNC on CrossOver"),
+                t!("Off by default so CrossOver's own bottle synchronization settings are respected."),
                 &mut cfg.force_sync_env,
             ) {
                 let _ = client::compat::save(&cfg);
@@ -1405,10 +1405,10 @@ fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::S
     let snap = fw_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let busy = snap.checking || snap.updating_serial.is_some();
 
-    group(ui, t, &i18n::tr_dyn("Steam Controller (2026)"), |ui| {
+    group(ui, t, t!("Steam Controller (2026)"), |ui| {
         ui.label(w::body_m(
             t,
-            i18n::tr_dyn("Steam Controller (2026) and its wireless adapter work directly in Big Picture without the official Steam client."),
+            t!("Steam Controller (2026) and its wireless adapter work directly in Big Picture without the official Steam client."),
             t.text_dim,
         ));
         ui.add_space(t.spacing.sm);
@@ -1416,7 +1416,7 @@ fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::S
         {
             let count = sonypad::triton::connected().count();
             let status = if count == 0 {
-                i18n::tr_dyn("No Steam Controller (2026) detected.").to_string()
+                t!("No Steam Controller (2026) detected.").to_string()
             } else {
                 format!("{count} controller interface(s) detected")
             };
@@ -1424,28 +1424,28 @@ fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::S
         }
         #[cfg(not(windows))]
         {
-            ui.label(w::body_m(t, i18n::tr_dyn("Direct HID support and firmware updates are currently Windows-only."), t.text_dim));
+            ui.label(w::body_m(t, t!("Direct HID support and firmware updates are currently Windows-only."), t.text_dim));
         }
     });
 
     ui.add_space(t.spacing.md);
 
-    group(ui, t, &i18n::tr_dyn("Firmware Updates"), |ui| {
+    group(ui, t, t!("Firmware Updates"), |ui| {
         if let Some(ref exe) = snap.updater_path {
             ui.label(w::body_s(t, format!("Updater: {}", exe.display()), t.text_dim));
         } else {
             ui.label(w::body_m(
                 t,
-                i18n::tr_dyn("Valve's standalone hardwareupdater.exe was not found. Install it under Steam's bin/hardwareupdater folder or SteamInRust's config/hardwareupdater folder to check and flash controller firmware."),
+                t!("Valve's standalone hardwareupdater.exe was not found. Install it under Steam's bin/hardwareupdater folder or SteamInRust's config/hardwareupdater folder to check and flash controller firmware."),
                 t.text_dim,
             ));
         }
         ui.add_space(t.spacing.sm);
 
         let check_label = if snap.checking {
-            i18n::tr_dyn("Checking…")
+            t!("Checking…")
         } else {
-            i18n::tr_dyn("Check for updates")
+            t!("Check for updates")
         };
         if ui.add_enabled(!busy, egui::Button::new(check_label)).clicked() {
             crate::controller_fw::check_updates(fw_state.clone(), ctx.clone());
@@ -1462,7 +1462,7 @@ fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::S
 
         if let Some(ref sn) = snap.updating_serial {
             ui.add_space(t.spacing.md);
-            ui.label(w::body_m(t, i18n::tr_dyn("Do not unplug the controller while updating."), t.danger));
+            ui.label(w::body_m(t, t!("Do not unplug the controller while updating."), t.danger));
             ui.add_space(t.spacing.xs);
             ui.add(egui::ProgressBar::new(snap.progress as f32 / 100.0).show_percentage().text(format!("{} ({sn})", snap.stage)));
         }
@@ -1482,7 +1482,7 @@ fn controller_section(ui: &mut Ui, t: &Theme, fw_state: &crate::controller_fw::S
                 };
                 ui.horizontal(|ui| {
                     ui.label(w::body_m(t, desc, if dev.must_update { t.danger } else { t.text }));
-                    if dev.has_update() && ui.add_enabled(!busy, egui::Button::new(i18n::tr_dyn("Update firmware"))).clicked() {
+                    if dev.has_update() && ui.add_enabled(!busy, egui::Button::new(t!("Update firmware"))).clicked() {
                         crate::controller_fw::start_update(fw_state.clone(), dev.serial_number.clone(), ctx.clone());
                     }
                 });

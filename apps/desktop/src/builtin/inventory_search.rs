@@ -228,6 +228,7 @@ impl Inventory {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if w::icon_button(ui, t, icons::REFRESH, &t!("Refresh"), false, 0).clicked() {
                         ctx.send(Command::LoadMyListings);
+                        ctx.toast(t!("Updating…"));
                     }
                 });
             });

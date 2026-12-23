@@ -429,6 +429,7 @@ impl Inventory {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if w::button(ui, t, Some(icons::REFRESH), t!("Refresh"), w::Kind::Ghost, w::Size::Sm).clicked() {
                     ctx.send(Command::LoadMyListings);
+                    ctx.toast(t!("Updating…"));
                 }
             });
         });
@@ -524,6 +525,7 @@ impl Inventory {
                 if w::button(ui, t, Some(icons::REFRESH), t!("Refresh"), w::Kind::Ghost, w::Size::Sm).clicked() {
                     self.history.more_from = None;
                     ctx.send(Command::LoadMarketHistory { start: 0, language: lang() });
+                    ctx.toast(t!("Updating…"));
                 }
                 ui.label(w::text(t!("{n} of {total} shown", n = rows.len(), total = total), 12.5, t.text_faint));
             });

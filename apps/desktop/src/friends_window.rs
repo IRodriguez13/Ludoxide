@@ -301,6 +301,8 @@ pub fn show(app: &mut SteamApp, ctx: &egui::Context, actions: &mut Vec<Action>) 
         crate::chrome::border(&ctx, &t);
         crate::shell::friend_dialogs(app, &ctx);
         new_group_dialog(app, &ctx, &t);
+        crate::shell::say_copied(&ctx, actions);
+        crate::shell::toasts(app, &ctx);
     });
 }
 

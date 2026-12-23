@@ -233,6 +233,7 @@ impl Inventory {
                 }
                 if w::button(ui, t, None, t!("Refresh"), w::Kind::Ghost, w::Size::Sm).clicked() {
                     ctx.send(Command::LoadTradeOffers { language: lang() });
+                    ctx.toast(t!("Updating…"));
                 }
             });
         });

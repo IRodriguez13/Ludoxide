@@ -406,11 +406,11 @@ impl SteamApp {
             for e in events {
                 let _ = demo_tx.send(e);
             }
-            for e in crate::demo::voice_preview(&client) {
             // From here the made-up account answers in place of Steam.
             let (answered, commands) = Client::answered_elsewhere();
             let engine = std::mem::replace(&mut client, answered);
             rt.spawn(crate::demo::account::run(commands, account, engine, demo_tx.clone(), move || demo_wake.request_repaint()));
+            for e in crate::demo::voice_preview(&client) {
                 let _ = demo_tx.send(e);
             }
             for e in crate::builtin::inventory::economy_demo::install(demo_tx.clone()) {
@@ -554,11 +554,11 @@ impl SteamApp {
     }
 
     pub fn toast(&mut self, now: f64, title: impl Into<String>, body: impl Into<String>) {
-        self.toasts.push(Toast { title: title.into(), body: body.into(), until: now + 5.0, report_error: None });
+        self.toasts.push(Toast { title: i18n::tr_dyn(&title.into()), body: i18n::tr_dyn(&body.into()), until: now + 5.0, report_error: None });
     }
 
     pub fn toast_error(&mut self, now: f64, title: impl Into<String>, body: impl Into<String>, raw_error: String) {
-        self.toasts.push(Toast { title: title.into(), body: body.into(), until: now + 10.0, report_error: Some(raw_error) });
+        self.toasts.push(Toast { title: i18n::tr_dyn(&title.into()), body: i18n::tr_dyn(&body.into()), until: now + 10.0, report_error: Some(raw_error) });
     }
 
     pub fn open_report(&mut self, error: String) {
@@ -583,7 +583,7 @@ impl SteamApp {
             if let (Event::NotificationsArrived(list), true) = (&e, self.prefs.toast_notifications) {
                 for n in list.iter().filter(|n| !n.read).take(3) {
                     let (_, text) = crate::shell::notification_text(&self.state, n);
-                    self.toast(now, i18n::tr_dyn("Notification"), text);
+                    self.toast(now, i18n::t!("Notification"), text);
                 }
             }
             crate::offline_ui::on_event(self, &e, now);
@@ -1355,7 +1355,6 @@ impl SteamApp {
     }
 }
 
-/// The demo's way to answer the chat (nothing leaves this computer).
 impl SteamApp {
     /// The on/off settings the Settings pages share.
     pub(crate) fn shared_flags(&self) -> crate::builtin::settings::SharedFlags {
@@ -1389,6 +1388,7 @@ impl eframe::App for SteamApp {
         if raw_input.viewport_id != egui::ViewportId::ROOT {
             return;
         }
+        self.preview_input(ctx, raw_input);
         if let Some(c) = &mut self.button_check {
             c.input(raw_input);
         }
@@ -1585,6 +1585,7 @@ impl eframe::App for SteamApp {
             crate::tray::show(self, &ctx);
         }
 
+        crate::shell::say_copied(&ctx, &mut actions);
         self.apply_actions(&ctx, actions);
         crate::shell::toasts(self, &ctx);
         crate::shell::report_dialog(self, &ctx);

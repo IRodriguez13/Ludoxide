@@ -223,7 +223,7 @@ fn draw(ui: &mut Ui, t: &Theme, rect: Rect, p: &mut Player, poster: &str, fullsc
         let msg = p.error().unwrap_or_default();
         painter.rect_filled(rect, radius, Color32::from_black_alpha(150));
         painter.text(rect.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, t!("This video can't be played"), w::font_semibold(15.0), Color32::WHITE);
-        painter.text(rect.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, msg, w::font(11.5), Color32::from_white_alpha(160));
+        painter.text(rect.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, i18n::tr_dyn(&msg), w::font(11.5), Color32::from_white_alpha(160));
     }
 
     let out = Shown { ended: p.take_ended() };

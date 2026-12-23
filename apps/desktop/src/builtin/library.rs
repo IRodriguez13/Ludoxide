@@ -1021,7 +1021,7 @@ impl Library {
             });
             ui.separator();
             item(ui, icons::STORE, t!("Store page"), MenuAct::Store);
-            item(ui, icons::COPY, &i18n::tr_dyn("Copy game title"), MenuAct::CopyTitle);
+            item(ui, icons::COPY, t!("Copy game title"), MenuAct::CopyTitle);
             item(ui, icons::INFO, t!("Get help with this game"), MenuAct::Help);
             item(ui, icons::IMAGE, t!("Set custom artwork…"), MenuAct::CustomArt);
             item(ui, icons::SLIDERS, t!("Properties…"), MenuAct::Properties);

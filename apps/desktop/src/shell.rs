@@ -307,11 +307,10 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
         app.go_forward();
     }
     if let Some(url) = page_url(&app.prefs.page, app.current_arg.as_deref())
-        && w::icon_button(ui, t, icons::LINK, &i18n::tr_dyn("Copy page URL"), false, 0).clicked()
+        && w::icon_button(ui, t, icons::LINK, t!("Copy link"), false, 0).clicked()
     {
-        ui.ctx().copy_text(url.clone());
-        let now = ui.input(|i| i.time);
-        app.toast(now, i18n::tr_dyn("Copied page URL"), url);
+        ui.ctx().copy_text(url);
+        actions.push(Action::Toast(t!("Link copied").to_string()));
     }
     ui.add_space(14.0);
     app_menu(app, ui, t, actions);
@@ -1144,6 +1143,7 @@ fn account_menu(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Ac
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     egui::Popup::menu(&resp).width(t.dense(250.0)).show(|ui| account_menu_rows(app, ui, t, actions, &me));
 }
+
 /// The statuses to choose from, in a menu: the one picked just now.
 pub fn status_items(ui: &mut Ui, t: &Theme, current: PersonaState) -> Option<PersonaState> {
     let pad = t.padding_of(&t.components.menu_item).x;
@@ -1163,7 +1163,6 @@ pub fn status_items(ui: &mut Ui, t: &Theme, current: PersonaState) -> Option<Per
     }
     picked
 }
-
 
 /// The rows of [`account_menu`], kept short: your status and the wallet
 /// open side menus on hover.
@@ -1370,12 +1369,28 @@ pub fn status_text(state: &client::State, p: &Persona) -> String {
     }
 }
 
+/// Something was copied this frame: say so, unless the button already does.
+/// Not for Ctrl+C on selected text, where nobody expects a message.
+pub fn say_copied(ctx: &egui::Context, actions: &mut Vec<Action>) {
+    let copied = ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(_))));
+    let by_hand = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut)));
+    if copied && !by_hand && !actions.iter().any(|a| matches!(a, Action::Toast(_))) {
+        actions.push(Action::Toast(t!("Copied").to_string()));
+    }
+}
+
+/// The messages in the corner of the window being used: the main one, or
+/// Friends & Chat while it has the focus.
 pub fn toasts(app: &mut SteamApp, ctx: &egui::Context) {
-    let now = ctx.input(|i| i.time);
+    // Windows count time separately; toasts go by the main one's.
+    let now = ctx.input_for(egui::ViewportId::ROOT, |i| i.time);
     app.toasts.retain(|t| t.until > now);
-    if app.toasts.is_empty() {
+    let friends = crate::friends_window::id();
+    let in_friends = app.friends_window.open && ctx.input_for(friends, |i| i.viewport().focused.unwrap_or(false));
+    if app.toasts.is_empty() || in_friends != (ctx.viewport_id() == friends) {
         return;
     }
+    let width = (ctx.content_rect().width() - 70.0).min(320.0);
     let t = &app.prefs.theme;
     let above = if t.layout.status_bar { t.layout.status_bar_height + 14.0 } else { 20.0 };
     let mut open_report: Option<String> = None;
@@ -1386,8 +1401,8 @@ pub fn toasts(app: &mut SteamApp, ctx: &egui::Context) {
             for toast in app.toasts.iter().rev().take(4) {
                 let card = w::component_frame(t, &t.components.toast)
                     .show(ui, |ui| {
-                        ui.set_width(320.0);
-                        ui.label(w::text_semibold(&toast.title, sz(&t, 14.0), t.text));
+                        ui.set_width(width);
+                        ui.add(egui::Label::new(w::text_semibold(&toast.title, sz(&t, 14.0), t.text)).wrap());
                         if !toast.body.is_empty() {
                             ui.add(egui::Label::new(w::text(&toast.body, sz(&t, 13.0), t.text_dim)).wrap().selectable(true));
                         }
