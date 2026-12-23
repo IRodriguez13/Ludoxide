@@ -291,7 +291,9 @@ impl Store {
                 let room = (upper.bottom() - u.cursor().top() - tag_h - gap).max(0.0);
                 let tw = ((col.width() - t.dense(7.0)) / 2.0).floor();
                 let th = (tw * 111.0 / 231.0).floor();
-                let rows = if 2.0 * th + t.dense(7.0) <= room { 2 } else if th <= room { 1 } else { 0 };
+                // Two rows, a little shorter if need be, rather than one and a gap.
+                let half = ((room - t.dense(7.0)) / 2.0).floor();
+                let (rows, th) = if half >= th * 0.7 { (2, th.min(half)) } else if th <= room { (1, th) } else { (0, th) };
                 for pair in d.screenshots.chunks(2).take(rows) {
                     u.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = t.dense(7.0);
