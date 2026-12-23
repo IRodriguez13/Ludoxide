@@ -17,6 +17,7 @@ model = { path = "crates/model" }
 local = { path = "crates/local" }
 ui = { path = "crates/ui" }
 proto = { path = "crates/proto" }
+proto-webui = { path = "crates/proto-webui" }
 net = { path = "crates/net" }
 auth = { path = "crates/auth" }
 client = { path = "crates/client" }

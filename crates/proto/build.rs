@@ -1,7 +1,7 @@
 //! Compiles the vendored Steam .proto files with a pure-Rust compiler (protox),
 //! so no `protoc` install is needed. To support a new message, drop its .proto
-//! file into ./protos (from github.com/SteamTracking/Protobufs, `steam/`) or
-//! ./protos/webui (from `webui/`) and add it below.
+//! file into ./protos (from github.com/SteamTracking/Protobufs, `steam/`) and
+//! add it below. The web UI's (`webui/`) go in the `proto-webui` crate.
 
 /// Client/CM protocol (flat module at the crate root).
 const FILES: &[&str] = &[
@@ -28,17 +28,8 @@ const FILES: &[&str] = &[
     "steammessages_chat.steamclient.proto",
 ];
 
-/// Web UI services (cart, wishlist, store query). Separate module because
-/// they redefine some client types.
-const WEBUI: &[&str] = &["service_accountcart.proto", "service_wishlist.proto", "service_storequery.proto", "service_steamnotification.proto", "service_cloudconfigstore.proto", "service_familygroups.proto", "service_useraccount_invites.proto", "service_userreviews.proto", "service_loyaltyrewards.proto", "service_voicechat.proto", "service_webrtc.proto"];
-
 fn main() {
     println!("cargo:rerun-if-changed=protos");
     let fds = protox::compile(FILES, ["protos"]).expect("compile protos");
     prost_build::Config::new().compile_fds(fds).expect("generate rust from protos");
-
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("webui");
-    std::fs::create_dir_all(&out).unwrap();
-    let fds = protox::compile(WEBUI, ["protos/webui"]).expect("compile webui protos");
-    prost_build::Config::new().out_dir(&out).compile_fds(fds).expect("generate webui protos");
 }

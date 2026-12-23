@@ -4513,6 +4513,16 @@ version = "0.24.1"
 dependencies = [
  "prost",
  "prost-build",
+ "proto-webui",
+ "protox",
+]
+
+[[package]]
+name = "proto-webui"
+version = "0.24.1"
+dependencies = [
+ "prost",
+ "prost-build",
  "protox",
 ]
 
