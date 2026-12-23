@@ -291,6 +291,7 @@ pub struct SteamApp {
     look_pending: Option<(String, f64)>,
     /// `--new-look-prompt`: show the "try the new look" question (previews).
     pub force_new_look_prompt: bool,
+    layout_check: Option<crate::layout_check::LayoutCheck>,
     applied_zoom: f32,
     /// Sharp window icons for the display's scaling (Windows).
     window_icon: crate::window_icon::WindowIcon,
@@ -467,6 +468,7 @@ impl SteamApp {
             saved_look: None,
             look_pending: None,
             force_new_look_prompt: std::env::args().any(|a| a == "--new-look-prompt"),
+            layout_check: crate::layout_check::LayoutCheck::new(),
             applied_zoom: 0.0,
             window_icon: Default::default(),
             icons_refreshed: false,
@@ -1581,6 +1583,9 @@ impl eframe::App for SteamApp {
                 crate::chrome::resize_handles(&ctx);
             }
             crate::chrome::border(&ctx, &self.prefs.theme);
+        }
+        if signed_in && let Some((page, arg)) = self.layout_check.as_mut().and_then(|c| c.tick(&ctx)) {
+            self.go(page.into(), arg.map(String::from));
         }
     }
 

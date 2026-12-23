@@ -14,6 +14,7 @@ mod image_cache;
 mod sized_images;
 mod ingame;
 mod launch_popup;
+mod layout_check;
 mod launch_question;
 mod links;
 mod memlog;
