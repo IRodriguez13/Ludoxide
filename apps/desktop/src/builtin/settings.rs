@@ -26,14 +26,13 @@ enum Section {
     Library,
     Downloads,
     Folders,
-    Overlay,
     Accessibility,
     Plugins,
     About,
 }
 
 /// The sections, in the design's order; `None` draws a divider.
-const SECTIONS: [Option<(Section, &str)>; 20] = [
+const SECTIONS: [Option<(Section, &str)>; 19] = [
     Some((Section::Account, "Account")),
     Some((Section::Friends, "Friends & Chat")),
     Some((Section::Family, "Family")),
@@ -49,7 +48,6 @@ const SECTIONS: [Option<(Section, &str)>; 20] = [
     Some((Section::Library, "Library")),
     Some((Section::Downloads, "Downloads")),
     Some((Section::Folders, "Storage")),
-    Some((Section::Overlay, "In game")),
     Some((Section::Accessibility, "Accessibility")),
     None,
     Some((Section::Plugins, "Plugins")),
@@ -72,8 +70,6 @@ pub struct AppFlags {
     pub start_big_picture: bool,
     /// How fast pages scroll with the mouse wheel or trackpad (1.0 = normal).
     pub scroll_speed: f32,
-    /// The shortcut that opens the in-game overlay (`"shift+Tab"`).
-    pub overlay_hotkey: String,
 }
 
 pub type SharedFlags = std::sync::Arc<std::sync::Mutex<AppFlags>>;
@@ -130,7 +126,6 @@ impl Extension for Settings {
             Some("privacy") => self.section = Section::Privacy,
             Some("appearance") => self.section = Section::Appearance,
             Some("about") => self.section = Section::About,
-            Some("ingame") => self.section = Section::Overlay,
             Some("wallet") => self.section = Section::Wallet,
             Some("notifications") => self.section = Section::Notifications,
             Some("voice") => self.section = Section::Friends,
@@ -213,7 +208,6 @@ impl Extension for Settings {
                 Section::Store => group(ui, &t, t!("Store Preferences"), |ui| {
                     ctx.settings_for("store", ui);
                 }),
-                Section::Overlay => overlay(ui, &t, ctx, &self.flags),
                 Section::Folders => folders(ui, &t, ctx),
                 Section::About => about(ui, &t),
             },
@@ -965,234 +959,6 @@ fn interface(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags, handler
         }
     });
     *flags.lock().unwrap() = f;
-}
-
-fn overlay(ui: &mut Ui, t: &Theme, ctx: &mut Ctx, flags: &SharedFlags) {
-    let mut f = flags.lock().unwrap().clone();
-    group(ui, t, t!("In-game overlay"), |ui| {
-        ui.add(egui::Label::new(w::body_m(
-            t,
-            t!("While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. It's a window over the game."),
-            t.text_dim,
-        )).wrap());
-        ui.add_space(t.spacing.md);
-        let capturing = capturing(ui, "overlay");
-        let shown = if capturing { t!("Press the keys…").to_string() } else { hotkey_label(&f.overlay_hotkey) };
-        row(
-            ui,
-            t,
-            t!("Open the overlay"),
-            t!("Shift+Tab is Steam's; pick another if the game uses it."),
-            |ui| {
-                ui.add(egui::Label::new(w::heading_s(t, &shown, if capturing { t.text_faint } else { t.text })));
-            },
-            |ui| {
-                let label = if capturing { t!("Cancel") } else { t!("Change") };
-                if w::button(ui, t, None, label, w::Kind::Secondary, w::Size::Md).clicked() {
-                    set_capturing(ui, "overlay", !capturing);
-                }
-            },
-        );
-        if capturing {
-            match capture(ui) {
-                Some(hotkey) => {
-                    f.overlay_hotkey = hotkey.into_string();
-                    set_capturing(ui, "overlay", false);
-                }
-                // Escape gives up.
-                None if ui.input(|i| i.key_pressed(egui::Key::Escape)) => set_capturing(ui, "overlay", false),
-                None => {}
-            }
-        }
-        ui.add_space(t.spacing.md);
-        if w::button(ui, t, Some(icons::EYE), t!("Preview overlay"), w::Kind::Secondary, w::Size::Md).clicked() {
-            ctx.act(Action::ToggleOverlay);
-        }
-    });
-    *flags.lock().unwrap() = f;
-}
-
-/// Where the "press the keys" state lives between frames (`slot` keeps the
-/// overlay's and the screenshot key's apart).
-fn capture_id(slot: &str) -> egui::Id {
-    egui::Id::unique(("settings-hotkey-capture", slot))
-}
-
-fn capturing(ui: &Ui, slot: &str) -> bool {
-    ui.ctx().data(|d| d.get_temp::<bool>(capture_id(slot))).unwrap_or(false)
-}
-
-fn set_capturing(ui: &Ui, slot: &str, on: bool) {
-    ui.ctx().data_mut(|d| d.insert_temp(capture_id(slot), on));
-    ui.ctx().request_repaint();
-}
-
-/// The key pressed in this frame, as the shortcut it makes.
-fn capture(ui: &Ui) -> Option<global_hotkey::hotkey::HotKey> {
-    use global_hotkey::hotkey::{HotKey, Modifiers};
-    let mut made = None;
-    ui.input(|i| {
-        for e in &i.events {
-            let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
-            let Some(code) = code_for(*key) else { continue };
-            let mut mods = Modifiers::empty();
-            if modifiers.shift {
-                mods |= Modifiers::SHIFT;
-            }
-            if modifiers.ctrl {
-                mods |= Modifiers::CONTROL;
-            }
-            if modifiers.alt {
-                mods |= Modifiers::ALT;
-            }
-            // Cmd on a Mac (Ctrl is its own modifier there).
-            if modifiers.mac_cmd {
-                mods |= Modifiers::META;
-            }
-            made = Some(HotKey::new(Some(mods), code));
-        }
-    });
-    made
-}
-
-/// The keys a shortcut can use, in W3C key names (`keyboard_types::Code`).
-const HOTKEY_KEYS: &[(egui::Key, &str)] = &[
-    (egui::Key::A, "KeyA"),
-    (egui::Key::B, "KeyB"),
-    (egui::Key::C, "KeyC"),
-    (egui::Key::D, "KeyD"),
-    (egui::Key::E, "KeyE"),
-    (egui::Key::F, "KeyF"),
-    (egui::Key::G, "KeyG"),
-    (egui::Key::H, "KeyH"),
-    (egui::Key::I, "KeyI"),
-    (egui::Key::J, "KeyJ"),
-    (egui::Key::K, "KeyK"),
-    (egui::Key::L, "KeyL"),
-    (egui::Key::M, "KeyM"),
-    (egui::Key::N, "KeyN"),
-    (egui::Key::O, "KeyO"),
-    (egui::Key::P, "KeyP"),
-    (egui::Key::Q, "KeyQ"),
-    (egui::Key::R, "KeyR"),
-    (egui::Key::S, "KeyS"),
-    (egui::Key::T, "KeyT"),
-    (egui::Key::U, "KeyU"),
-    (egui::Key::V, "KeyV"),
-    (egui::Key::W, "KeyW"),
-    (egui::Key::X, "KeyX"),
-    (egui::Key::Y, "KeyY"),
-    (egui::Key::Z, "KeyZ"),
-    (egui::Key::Num0, "Digit0"),
-    (egui::Key::Num1, "Digit1"),
-    (egui::Key::Num2, "Digit2"),
-    (egui::Key::Num3, "Digit3"),
-    (egui::Key::Num4, "Digit4"),
-    (egui::Key::Num5, "Digit5"),
-    (egui::Key::Num6, "Digit6"),
-    (egui::Key::Num7, "Digit7"),
-    (egui::Key::Num8, "Digit8"),
-    (egui::Key::Num9, "Digit9"),
-    (egui::Key::F1, "F1"),
-    (egui::Key::F2, "F2"),
-    (egui::Key::F3, "F3"),
-    (egui::Key::F4, "F4"),
-    (egui::Key::F5, "F5"),
-    (egui::Key::F6, "F6"),
-    (egui::Key::F7, "F7"),
-    (egui::Key::F8, "F8"),
-    (egui::Key::F9, "F9"),
-    (egui::Key::F10, "F10"),
-    (egui::Key::F11, "F11"),
-    (egui::Key::F12, "F12"),
-    (egui::Key::Tab, "Tab"),
-    (egui::Key::Space, "Space"),
-    (egui::Key::Enter, "Enter"),
-    (egui::Key::Escape, "Escape"),
-    (egui::Key::Backspace, "Backspace"),
-    (egui::Key::Insert, "Insert"),
-    (egui::Key::Delete, "Delete"),
-    (egui::Key::Home, "Home"),
-    (egui::Key::End, "End"),
-    (egui::Key::PageUp, "PageUp"),
-    (egui::Key::PageDown, "PageDown"),
-    (egui::Key::ArrowUp, "ArrowUp"),
-    (egui::Key::ArrowDown, "ArrowDown"),
-    (egui::Key::ArrowLeft, "ArrowLeft"),
-    (egui::Key::ArrowRight, "ArrowRight"),
-    (egui::Key::Minus, "Minus"),
-    (egui::Key::Plus, "Equal"),
-    (egui::Key::Equals, "Equal"),
-    (egui::Key::Comma, "Comma"),
-    (egui::Key::Period, "Period"),
-    (egui::Key::Slash, "Slash"),
-    (egui::Key::Backslash, "Backslash"),
-    (egui::Key::Semicolon, "Semicolon"),
-    (egui::Key::Quote, "Quote"),
-    (egui::Key::Backtick, "Backquote"),
-    (egui::Key::OpenBracket, "BracketLeft"),
-    (egui::Key::CloseBracket, "BracketRight"),
-    (egui::Key::CapsLock, "CapsLock"),
-    (egui::Key::NumLock, "NumLock"),
-    (egui::Key::ScrollLock, "ScrollLock"),
-    (egui::Key::PrintScreen, "PrintScreen"),
-    (egui::Key::Pause, "Pause"),
-];
-
-fn code_for(key: egui::Key) -> Option<global_hotkey::hotkey::Code> {
-    HOTKEY_KEYS.iter().find(|(k, _)| *k == key)?.1.parse().ok()
-}
-
-/// A shortcut as the player reads it: `"shift+Tab"` is "Shift + Tab".
-pub(crate) fn hotkey_label(spec: &str) -> String {
-    use global_hotkey::hotkey::{HotKey, Modifiers};
-    let Ok(hotkey) = spec.parse::<HotKey>() else { return spec.to_string() };
-    let mut parts = Vec::new();
-    if hotkey.mods.contains(Modifiers::SHIFT) {
-        parts.push("Shift".to_string());
-    }
-    if hotkey.mods.contains(Modifiers::CONTROL) {
-        parts.push("Ctrl".to_string());
-    }
-    if hotkey.mods.contains(Modifiers::ALT) {
-        parts.push("Alt".to_string());
-    }
-    if hotkey.mods.contains(Modifiers::META) {
-        parts.push("Win".to_string());
-    }
-    parts.push(key_label(hotkey.key));
-    parts.join(" + ")
-}
-
-fn key_label(code: global_hotkey::hotkey::Code) -> String {
-    let name = code.to_string();
-    if let Some(letter) = name.strip_prefix("Key") {
-        return letter.to_string();
-    }
-    if let Some(digit) = name.strip_prefix("Digit") {
-        return digit.to_string();
-    }
-    if let Some(n) = name.strip_prefix("Numpad") {
-        return format!("Num {n}");
-    }
-    match name.as_str() {
-        "ArrowUp" => "↑".to_string(),
-        "ArrowDown" => "↓".to_string(),
-        "ArrowLeft" => "←".to_string(),
-        "ArrowRight" => "→".to_string(),
-        "Backquote" => "`".to_string(),
-        "Minus" => "-".to_string(),
-        "Equal" => "=".to_string(),
-        "BracketLeft" => "[".to_string(),
-        "BracketRight" => "]".to_string(),
-        "Backslash" => "\\".to_string(),
-        "Semicolon" => ";".to_string(),
-        "Quote" => "'".to_string(),
-        "Comma" => ",".to_string(),
-        "Period" => ".".to_string(),
-        "Slash" => "/".to_string(),
-        _ => name,
-    }
 }
 
 fn folders(ui: &mut Ui, t: &Theme, ctx: &mut Ctx) {

@@ -76,7 +76,6 @@
 "Sign out" = "登出"
 "Downloads" = "下载"
 "Nothing in the queue" = "队列中没有内容"
-"· Shift+Tab opens the overlay" = "· 按 Shift+Tab 打开游戏内界面"
 "Friends & Chat" = "好友与聊天"
 "{n} online" = "{n} 人在线"
 "Playing {game}" = "正在玩 {game}"
@@ -89,15 +88,11 @@
 "Copy SteamID" = "复制 SteamID"
 "Close" = "关闭"
 
-# --- Overlay ---
-"{n} min this session" = "本次会话 {n} 分钟"
-"Overlay preview" = "游戏内界面预览"
-"Shift+Tab or Esc to close" = "按 Shift+Tab 或 Esc 关闭"
+# --- Notes ---
 "No friends online" = "没有在线的好友"
 "Quick chat" = "快速聊天"
 "Pick a friend to message them without leaving the game." = "选择一位好友，无需离开游戏即可发消息。"
 "Notes" = "笔记"
-"Jot things down while you play. Kept until you close the app." = "边玩边记录。关闭应用前都会保留。"
 
 # --- Community / chat ---
 "SteamID copied" = "已复制 SteamID"
@@ -257,7 +252,6 @@
 # --- Settings ---
 "Account" = "账户"
 "Appearance" = "外观"
-"In-game overlay" = "游戏内界面"
 "Library folders" = "库文件夹"
 "About" = "关于"
 "Language" = "语言"
@@ -273,8 +267,6 @@
 "Accent color" = "强调色"
 "Corner roundness" = "圆角程度"
 "Interface scale" = "界面缩放"
-"Shift+Tab" = "Shift+Tab"
-"Preview overlay" = "预览游戏内界面"
 "Folders where games are installed (read from your Steam setup)." = "安装游戏的文件夹（从你的 Steam 设置中读取）。"
 "No library folders found" = "未找到库文件夹"
 "Install location detection looks for an existing Steam install." = "安装位置检测会查找已有的 Steam 安装。"
@@ -284,7 +276,6 @@
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "与 Valve 无关。Steam 是 Valve Corporation 的商标。"
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "字体：Inter（OFL）。图标：Phosphor（MIT）。协议定义：SteamTracking/Protobufs。"
 "Data folder: {path}" = "数据文件夹：{path}"
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, quick chat and notes. It's a separate always-on-top window that never touches the game's process, so it's safe with anti-cheat. It shows over windowed and borderless games; exclusive fullscreen hides it." = "从 Ludoxide 启动的游戏运行时，按 Shift+Tab 可打开游戏内界面：好友、快速聊天和笔记。它是一个始终置顶的独立窗口，从不接触游戏进程，因此对反作弊是安全的。它会显示在窗口化和无边框游戏之上；独占全屏会将其遮住。"
 "Close to tray" = "关闭到托盘"
 "Keep Ludoxide running in the system tray when you close the window." = "关闭窗口时让 Ludoxide 继续在系统托盘中运行。"
 "Start with the friends list open" = "启动时打开好友列表"
@@ -540,7 +531,6 @@
 "Controller" = "控制器"
 "Privacy" = "隐私"
 "Customization" = "自定义"
-"Open friends and chat with Shift+Tab while playing." = "游戏时按 Shift+Tab 打开好友与聊天。"
 "Which language to download for this game." = "为这款游戏下载哪种语言。"
 "Same as Ludoxide" = "与 Ludoxide 相同"
 "INSTALLED BUILD" = "已安装版本"
@@ -921,7 +911,7 @@
 "You're invited to the {game} playtest" = "你受邀参加 {game} 的游戏测试"
 "Steam took action on content you reported" = "Steam 已对你举报的内容采取措施"
 
-# --- Sign-in, overlay, window ---
+# --- Sign-in, window ---
 "Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account." = "非官方客户端，与 Valve 无关。使用它可能违反 Steam 协议，Steam 可能会限制您的账户。"
 "Signing in as {name}" = "正在以 {name} 登录"
 "Who's playing?" = "谁在玩？"
@@ -930,17 +920,9 @@
 "Sign in with account name" = "使用账户名称登录"
 "Help, I can't sign in" = "帮助，我无法登录"
 "Use the Steam Mobile App to sign in with a QR code" = "使用 Steam 手机应用扫描二维码登录"
-"{h} h {m} min this session" = "本次会话 {h} 小时 {m} 分钟"
 "Achievements" = "成就"
-"Close (Shift+Tab)" = "关闭（Shift+Tab）"
 "Power" = "电源"
 "Sleep" = "睡眠"
-"Restart the PC" = "重启电脑"
-"Shut down the PC" = "关闭电脑"
-"Press again to confirm" = "再按一次确认"
-"Save your game first: all of these close it, except Sleep." = "请先保存游戏：除睡眠外，以下操作都会关闭游戏。"
-"Shift+Tab or Esc to return to the game" = "按 Shift+Tab 或 Esc 返回游戏"
-"Esc to close" = "按 Esc 关闭"
 "No friends match." = "没有匹配的好友。"
 "Invite to play" = "邀请一起玩"
 "Play {game} with me! steam://run/{id}" = "和我一起玩 {game} 吧！steam://run/{id}"
@@ -1177,19 +1159,7 @@
 "Remote Play Together" = "Remote Play Together"
 "Remote Play on TV" = "在电视上 Remote Play"
 
-# --- Overlay: game overview, achievements, pinning ---
-"Game overview" = "游戏概览"
-"Overview" = "概览"
-"{h} h" = "{h} 小时"
-"Unpin: hide this window when the overlay closes" = "取消固定：游戏内界面关闭时隐藏此窗口"
-"Pin: keep this window over the game" = "固定：让此窗口保持在游戏之上"
-"Opacity over the game" = "在游戏上的不透明度"
-"THIS SESSION" = "本次会话"
-"PLAYED IN TOTAL" = "总游戏时间"
-"LAST TWO WEEKS" = "过去两周"
-"ACHIEVEMENTS" = "成就"
-"{done} of {all}" = "{done}/{all}"
-"View achievements" = "查看成就"
+# --- Achievements ---
 "This game has no achievements." = "这款游戏没有成就。"
 "Loading achievements…" = "正在加载成就…"
 "Couldn't load achievements: {error}" = "无法加载成就：{error}"
@@ -1218,7 +1188,6 @@
 "This video can't be played" = "此视频无法播放"
 
 # --- Community pages: hub, guides, discussions, Workshop items, achievements ---
-"The store isn't available." = "商店不可用。"
 "Newer" = "较新"
 "Older" = "较早"
 "No achievements" = "没有成就"
@@ -2402,7 +2371,6 @@
 "{name} has added {game} to their wishlist." = "{name} 将 {game} 加入了愿望单。"
 "General Discussions" = "综合讨论"
 
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game." = "从 Ludoxide 启动的游戏运行时，按 Shift+Tab 打开游戏内界面：好友、聊天、成就、指南、笔记等。在大多数 Windows 游戏（Direct3D 11）中，它直接绘制在游戏内，因此在独占全屏下也能使用。其他游戏会以覆盖在游戏上方的窗口显示。"
 "Press F12 in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile." = "在游戏中按 F12 截图。截图会保存在 Steam 的截图文件夹中，Steam 可以将其上传到你的个人资料。"
 "Top left" = "左上"
 "Bottom left" = "左下"
@@ -2816,8 +2784,6 @@
 "How fast the selection moves while you hold a direction." = "按住方向时选择框移动的速度。"
 "Stick sensitivity" = "摇杆灵敏度"
 "How little you need to push the stick to move the selection." = "只需轻推多少摇杆即可移动选择框。"
-"Show the overlay in games" = "在游戏中显示叠加界面"
-"Open it in a game with Shift+Tab or the Guide button. A change applies to the next game you start." = "在游戏中按 Shift+Tab 或 Guide 键打开。更改将在下次启动游戏时生效。"
 "Select again to sign out" = "再次选择以退出登录"
 
 "{n} gems" = "{n} 个宝石"
@@ -3237,13 +3203,8 @@
 "This wishlist is empty, or only its owner can see it." = "此愿望单为空，或只有其所有者可以查看。"
 "Couldn't sign in to Steam Community to read this inventory. Try again in a moment." = "无法登录 Steam 社区来读取此库存。请稍后重试。"
 "Steam is limiting inventory requests. Try again in a minute." = "Steam 正在限制库存请求。请一分钟后再试。"
-"Open it in a game with {key}." = "在游戏中按 {key} 打开。"
-"Open the overlay" = "打开界面"
-"Press the keys…" = "请按下按键…"
 "Press your screenshot key in a game to take one." = "在游戏中按您的截图键即可截图。"
 "View all" = "查看全部"
-"While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. It's a window over the game." = "运行从 Ludoxide 启动的游戏时，按下快捷键即可打开界面：好友、聊天、成就、指南、笔记等。它是游戏上方的一个窗口。"
-"Shift+Tab is Steam's; pick another if the game uses it." = "Shift+Tab 是 Steam 的快捷键；如果游戏使用它，请换一个。"
 
 "1 hour" = "1 小时"
 "2 hours" = "2 小时"
@@ -3265,7 +3226,6 @@
 "Ludoxide closed unexpectedly" = "Ludoxide 意外关闭"
 "Steps to reproduce or extra context…" = "复现步骤或补充说明…"
 "What happened? (optional)" = "发生了什么？（可选）"
-
 
 "{name}: {n} unread" = "{name}：{n} 条未读"
 

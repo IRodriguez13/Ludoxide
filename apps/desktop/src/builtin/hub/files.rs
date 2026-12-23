@@ -512,7 +512,7 @@ pub(super) fn item(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, id: u6
     });
     ui.add_space(2.0);
     let title = if e.title.is_empty() { kind_label(match it.file_type { 5 => FileKind::Screenshots, 3 => FileKind::Art, _ => FileKind::Items }) } else { e.title.clone() };
-    ui.add(egui::Label::new(w::text_bold(title, if io.overlay { 20.0 } else { 26.0 }, t.text)).wrap());
+    ui.add(egui::Label::new(w::text_bold(title, 26.0, t.text)).wrap());
     ui.horizontal_wrapped(|ui| {
         author(ui, t, io, e.creator, "", 26.0);
         ui.label(w::text(format!("·  {}", t!("Posted {date}", date = ui::date(e.created))), 12.5, t.text_faint));
@@ -524,7 +524,7 @@ pub(super) fn item(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, id: u6
     if guide {
         return guide_body(hv, ui, t, io, &it);
     }
-    let side = if io.overlay { 260.0 } else { 320.0 };
+    let side = 320.0;
     columns(
         ui,
         side,
@@ -865,7 +865,7 @@ fn guide_body(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, it: &hub::I
         }
         Some(Ok(g)) => Some(g.clone()),
     };
-    let side = if io.overlay { 230.0 } else { 290.0 };
+    let side = 290.0;
     let mut jump = None;
     columns(
         ui,
@@ -982,28 +982,11 @@ fn guide_body(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, it: &hub::I
 
 // ---------- someone's files ----------
 
-pub(super) fn kind_title(kind: FileKind) -> String {
-    match kind {
-        FileKind::Screenshots => t!("Screenshots"),
-        FileKind::Art => t!("Artwork"),
-        FileKind::Videos => t!("Videos"),
-        FileKind::Guides => t!("Guides"),
-        FileKind::Items | FileKind::Collections => t!("Workshop items"),
-    }
-    .to_string()
-}
-
 /// What one person shared (Figma "screenshots" `457:12553`), for links
 /// that open it from elsewhere: the same list their profile shows, inside
-/// their profile's frame. In the overlay, without the frame.
+/// their profile's frame.
 pub(super) fn user_files(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, user: model::SteamId, kind: FileKind) {
     use crate::builtin::profile::{FrameData, Go, frame, here_of, section};
-    if io.overlay {
-        let p = io.state.persona(user);
-        ui.add_space(t.spacing.lg);
-        ui.label(w::heading_m(t, &p.name, t.text));
-        return user_files_list(hv, ui, t, io, user, kind);
-    }
     let data = FrameData::gather(io.state, io.local, user);
     for c in &data.wants {
         io.send(c.clone());

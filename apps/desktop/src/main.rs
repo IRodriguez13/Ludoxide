@@ -14,7 +14,6 @@ mod links;
 mod memlog;
 mod login;
 mod offline_ui;
-mod overlay;
 mod shell;
 mod taskbar;
 mod texture_cache;
@@ -81,8 +80,6 @@ fn main() -> eframe::Result {
             .with_title("Ludoxide")
             // Starts at sign-in size; the app resizes itself after sign-in.
             .with_inner_size([720.0, 470.0])
-            // For the overlay's window; this one paints its own background.
-            .with_transparent(plat::SEE_THROUGH_FROM_THE_START)
             .with_icon(std::sync::Arc::new(egui::IconData { rgba: ui::brand::icon_rgba(256), width: 256, height: 256 })),
         ..Default::default()
     };

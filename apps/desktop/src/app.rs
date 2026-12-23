@@ -1,4 +1,4 @@
-//! App root: owns the engine, the state snapshot, extensions, prefs and the overlay.
+//! App root: owns the engine, the state snapshot, extensions and prefs.
 
 use client::{Client, Command, Event, SavedAccount, State, state::Phase};
 use extensions::{Action, Env, Registry};
@@ -27,10 +27,6 @@ pub struct Prefs {
     pub disabled: Vec<String>,
     pub ext_data: HashMap<String, String>,
     pub page: String,
-    pub overlay_enabled: bool,
-    /// The shortcut that opens the in-game overlay (`"shift+Tab"`, as
-    /// `global_hotkey` writes it).
-    pub overlay_hotkey: String,
     /// Account to sign in automatically at startup (cleared on log out).
     pub auto_login: Option<String>,
     /// Interface language code; `None` follows the system.
@@ -149,8 +145,6 @@ impl Default for Prefs {
             disabled: Vec::new(),
             ext_data: HashMap::new(),
             page: "library".into(),
-            overlay_enabled: true,
-            overlay_hotkey: crate::overlay::DEFAULT_HOTKEY.into(),
             auto_login: None,
             language: None,
             close_to_tray: true,
@@ -223,7 +217,6 @@ pub struct SteamApp {
     pub back: Vec<(String, Option<String>)>,
     pub forward: Vec<(String, Option<String>)>,
     pub current_arg: Option<String>,
-    pub overlay: crate::overlay::Overlay,
     pub demo: bool,
     pub search_open: bool,
     /// The result row the arrow keys are on in the app-wide search.
@@ -237,8 +230,6 @@ pub struct SteamApp {
     cart_count: Option<usize>,
     /// "A download is in progress, exit anyway?" is showing.
     confirm_exit: bool,
-    /// Exiting once the running game has closed, and since when.
-    exit_after_game: Option<std::time::Instant>,
     window_mode: Option<WindowMode>,
     pub tray: crate::tray::Tray,
     flags: crate::builtin::settings::SharedFlags,
@@ -344,7 +335,6 @@ impl SteamApp {
             tray_icon: prefs.tray_icon,
             start_big_picture: prefs.bigpicture_start,
             scroll_speed: prefs.scroll_speed,
-            overlay_hotkey: prefs.overlay_hotkey.clone(),
         }));
         let mut registry = crate::builtin::registry(rt.handle().clone(), cc.egui_ctx.clone(), flags.clone());
         for id in &prefs.disabled {
@@ -385,7 +375,6 @@ impl SteamApp {
             }
         }
 
-        let overlay = crate::overlay::Overlay::new(&cc.egui_ctx);
         let mut bigpicture = crate::bigpicture::BigPicture::new(&cc.egui_ctx);
         if prefs.bigpicture_start {
             bigpicture.active = true;
@@ -410,7 +399,6 @@ impl SteamApp {
             back: Vec::new(),
             forward: Vec::new(),
             current_arg: None,
-            overlay,
             demo,
             search_open: false,
             search_sel: None,
@@ -419,7 +407,6 @@ impl SteamApp {
             exiting: false,
             cart_count: None,
             confirm_exit: false,
-            exit_after_game: None,
             window_mode: None,
             tray: crate::tray::Tray::new(&cc.egui_ctx, tray_icon),
             flags,
@@ -446,7 +433,6 @@ impl SteamApp {
             unfullscreen_asked: f64::MIN,
             taskbar: Default::default(),
         };
-        app.overlay.set_hotkey(&app.prefs.overlay_hotkey);
         // `--page=inventory --arg=listings`: open a page at startup (handy with --demo).
         let flag = |name: &str| std::env::args().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(String::from));
         if let Some(page) = flag("page") {
@@ -472,7 +458,6 @@ impl SteamApp {
             app.prefs.theme = ui::themes::load_dir_or_default(std::path::Path::new(&dir));
         }
         app.login.signing_in = auto_account;
-        // `--overlay` opens the Shift+Tab overlay right away (for previews).
         // `--friends` opens the Friends & Chat window right away (for
         // previews); `--friends=<what>` opens it on a friends link's target
         // (a SteamID, `group:<id>`, `add`, `invites`, `activity`…), and
@@ -486,13 +471,6 @@ impl SteamApp {
         // `--tray-menu` opens the tray menu near the screen corner (previews).
         if std::env::args().any(|a| a == "--tray-menu") {
             app.tray.open_menu(egui::pos2(900.0, 700.0));
-        }
-        if std::env::args().any(|a| a == "--overlay") {
-            if demo {
-                // A pretend running game, so the preview has an overview.
-                app.overlay.game_started(1145360, false);
-            }
-            app.overlay.open = true;
         }
         if !demo {
             if let Some(crash) = crate::diagnostics::take_last_crash() {
@@ -601,13 +579,11 @@ impl SteamApp {
                 }
                 Event::AccountInfo { .. } => self.saved = client::store::load(),
                 Event::GameStarted { app_id } => {
-                    self.overlay.game_started(*app_id, self.prefs.overlay_enabled);
                     if let Some(p) = self.launch_popup.as_mut().filter(|p| p.app_id == *app_id) {
                         p.stage = crate::launch_popup::Stage::Running(now);
                     }
                 }
                 Event::GameStopped { .. } => {
-                    self.overlay.game_stopped();
                     let fresh = match crate::demo::fake_library_path() {
                         Some(dir) => local::load_with(Some(dir), &[]),
                         None => client::store::load_local(Some(self.local.steam_root.clone())),
@@ -735,12 +711,11 @@ impl SteamApp {
                 Action::MarkRead(id) => {
                     self.state.unread.remove(&id);
                 }
-                Action::ToggleOverlay => self.overlay.toggle(),
                 Action::JoinGame { app_id, connect } => {
                     let now = ctx.input(|i| i.time);
                     if let Err(msg) = client::safe_connect_args(&connect) {
                         self.toast(now, i18n::t!("Something went wrong"), i18n::tr_dyn(&msg));
-                    } else if self.overlay.game.is_some_and(|(id, _)| id == app_id) {
+                    } else if self.state.playing == Some(app_id) {
                         // A second copy would just fight the first one.
                         self.toast(now, i18n::tr("The game is already running"), i18n::tr("Join from the game's own menu."));
                     } else if let Some(g) = self.local.games.iter().find(|g| g.app_id == app_id) {
@@ -933,33 +908,6 @@ impl SteamApp {
         } else {
             self.exiting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-    }
-
-    /// Close the running game, then exit (from the overlay). Its changed saves
-    /// go up to Steam Cloud after it closes, so that's waited for too.
-    pub fn exit_with_game(&mut self) {
-        if let Some(app_id) = self.state.playing {
-            self.client.send(Command::StopGame { app_id });
-        }
-        self.exit_after_game = Some(std::time::Instant::now());
-    }
-
-    fn finish_exit_with_game(&mut self, ctx: &egui::Context) {
-        let Some(since) = self.exit_after_game else { return };
-        let playing = self.state.playing.is_some();
-        if playing && since.elapsed().as_secs() >= 30 {
-            tracing::warn!("the game didn't close, so Ludoxide stays open");
-            self.exit_after_game = None;
-        } else if playing || !self.state.cloud_syncing.is_empty() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
-        } else {
-            self.exit_after_game = None;
-            if self.downloading() {
-                // It asks first, in the main window.
-                self.show_window(ctx);
-            }
-            self.request_exit(ctx);
         }
     }
 
@@ -1226,9 +1174,8 @@ impl SteamApp {
 
 impl eframe::App for SteamApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        // Transparent so the overlay window can see through; the main window
-        // paints its own background.
-        [0.0, 0.0, 0.0, 0.0]
+        // Every window paints its own background.
+        [0.0, 0.0, 0.0, 1.0]
     }
 
     /// Previews of an `--offscreen` copy can't be pointed at with the real
@@ -1297,10 +1244,6 @@ impl eframe::App for SteamApp {
             self.prefs.auto_updates = f.auto_updates;
             self.prefs.toast_messages = f.toast_messages;
             self.prefs.toast_notifications = f.toast_notifications;
-            if self.prefs.overlay_hotkey != f.overlay_hotkey {
-                self.prefs.overlay_hotkey = f.overlay_hotkey.clone();
-                self.overlay.set_hotkey(&self.prefs.overlay_hotkey);
-            }
             if self.prefs.tray_icon != f.tray_icon {
                 self.prefs.tray_icon = f.tray_icon;
                 self.tray.set_icon(f.tray_icon);
@@ -1312,7 +1255,6 @@ impl eframe::App for SteamApp {
         self.handle_tray(&ctx, &mut actions);
         self.handle_links(&ctx, &mut actions);
 
-        self.finish_exit_with_game(&ctx);
 
         // Closing the window hides it in the tray (like Steam) unless "Exit" was chosen.
         let signed_in_now = self.state.phase == Phase::LoggedIn;
@@ -1326,10 +1268,9 @@ impl eframe::App for SteamApp {
         }
         self.exit_dialog(&ctx);
         if self.hidden {
-            // Keep the friends window, overlay and notifications alive while hidden.
+            // Keep the friends window and notifications alive while hidden.
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
             crate::friends_window::show(self, &ctx, &mut actions);
-            crate::overlay::show(self, &ctx, &mut actions);
             crate::launch_popup::show(self, &ctx);
             crate::tray::show(self, &ctx);
             self.apply_actions(&ctx, actions);
@@ -1393,7 +1334,6 @@ impl eframe::App for SteamApp {
         if signed_in && self.bigpicture.active {
             crate::bigpicture::show(self, ui, &mut actions);
             crate::friends_window::show(self, &ctx, &mut actions);
-            crate::overlay::show(self, &ctx, &mut actions);
             crate::launch_popup::show(self, &ctx);
             crate::tray::show(self, &ctx);
         } else if signed_in {
@@ -1408,7 +1348,6 @@ impl eframe::App for SteamApp {
             crate::shell::friend_dialogs(self, &ctx);
             crate::shell::new_look_prompt(self, &ctx, &mut actions);
             crate::friends_window::show(self, &ctx, &mut actions);
-            crate::overlay::show(self, &ctx, &mut actions);
             crate::launch_popup::show(self, &ctx);
             crate::tray::show(self, &ctx);
         } else {

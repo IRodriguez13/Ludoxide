@@ -28,7 +28,7 @@ pub struct SettingsState {
 impl SettingsState {
     /// Open on this section (previews).
     pub fn open_at(&mut self, section: usize) {
-        self.section = section.min(7);
+        self.section = section.min(6);
     }
 }
 
@@ -91,14 +91,13 @@ fn dl(change: impl FnOnce(&mut DownloadSettings) + 'static) -> Act {
     })
 }
 
-fn sections() -> [(&'static str, &'static str); 8] {
+fn sections() -> [(&'static str, &'static str); 7] {
     [
         (icons::MONITOR, t!("General")),
         (icons::DOWNLOAD, t!("Downloads")),
         (icons::BOOKS, t!("Library")),
         (icons::BELL, t!("Notifications")),
         (icons::CONTROLLER, t!("Controller")),
-        (icons::STACK, t!("In-game overlay")),
         (icons::PALETTE, t!("Appearance")),
         (icons::USER_CIRCLE, t!("Account")),
     ]
@@ -187,12 +186,6 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
             ]
         }
         5 => {
-            let overlay_tip = t!("Open it in a game with {key}.", key = crate::builtin::settings::hotkey_label(&f.app.prefs.overlay_hotkey));
-            vec![
-                toggle(t!("Show the overlay in games"), &overlay_tip, f.app.prefs.overlay_enabled, act(|_, f, _| f.app.prefs.overlay_enabled = !f.app.prefs.overlay_enabled)),
-            ]
-        }
-        6 => {
             let themes = bp.settings.themes.get_or_insert_with(|| ui::themes::builtins().into_iter().chain(ui::themes::user_themes()).collect());
             let current = f.app.prefs.theme.id.clone();
             themes
@@ -216,7 +209,7 @@ fn rows(bp: &mut BigPicture, f: &mut Frame) -> Vec<Row> {
                 })
                 .collect()
         }
-        7 => {
+        6 => {
             let me = f.app.state.me().map(|m| m.state).unwrap_or(PersonaState::Online);
             let armed = f.now < bp.settings.confirm_until;
             let mut rows = vec![

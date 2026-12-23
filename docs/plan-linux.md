@@ -46,7 +46,7 @@ Controles con problemas en Linux, encontrados leyendo el código:
 | Tráileres | **Hecho** con el GStreamer del sistema; si falta, dice qué instalar | Retransmisiones en directo: usan lo mismo, sin probar |
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
 | Ratón con mando, clic derecho y Alt+Tab en Big Picture | **Hecho en X11** (XTest), probado sin mando real | En Wayland solo llega a las ventanas de XWayland: `uinput` o portal |
-| Overlay sobre el juego | No sabe qué ventana está delante | EWMH en X11; en Wayland, según el compositor |
+| Overlay sobre el juego | **Quitado**: se usa el de Steam, que funciona en todos los juegos | |
 | Buscar actualizaciones | **Hecho**: avisa y abre la página de la versión | Con los paquetes de la fase 6, probarlo con una versión publicada |
 | Progreso en la barra de tareas | **Hecho en X11** para el panel de Cinnamon | API LauncherEntry por D-Bus, para KDE y otros |
 

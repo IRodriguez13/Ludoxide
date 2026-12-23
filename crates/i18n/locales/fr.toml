@@ -76,7 +76,6 @@
 "Sign out" = "Se déconnecter"
 "Downloads" = "Téléchargements"
 "Nothing in the queue" = "Rien dans la file d'attente"
-"· Shift+Tab opens the overlay" = "· Maj+Tab ouvre l'overlay"
 "Friends & Chat" = "Amis et discussion"
 "{n} online" = "{n} en ligne"
 "Playing {game}" = "Joue à {game}"
@@ -89,15 +88,11 @@
 "Copy SteamID" = "Copier le SteamID"
 "Close" = "Fermer"
 
-# --- Overlay ---
-"{n} min this session" = "{n} min pendant cette session"
-"Overlay preview" = "Aperçu de l'overlay"
-"Shift+Tab or Esc to close" = "Maj+Tab ou Échap pour fermer"
+# --- Notes ---
 "No friends online" = "Aucun ami en ligne"
 "Quick chat" = "Discussion rapide"
 "Pick a friend to message them without leaving the game." = "Choisissez un ami pour lui écrire sans quitter le jeu."
 "Notes" = "Notes"
-"Jot things down while you play. Kept until you close the app." = "Notez ce que vous voulez en jouant. Conservé jusqu'à la fermeture de l'application."
 
 # --- Community / chat ---
 "SteamID copied" = "SteamID copié"
@@ -257,7 +252,6 @@
 # --- Settings ---
 "Account" = "Compte"
 "Appearance" = "Apparence"
-"In-game overlay" = "Overlay en jeu"
 "Library folders" = "Dossiers de bibliothèque"
 "About" = "À propos"
 "Language" = "Langue"
@@ -273,8 +267,6 @@
 "Accent color" = "Couleur d'accent"
 "Corner roundness" = "Arrondi des coins"
 "Interface scale" = "Échelle de l'interface"
-"Shift+Tab" = "Maj+Tab"
-"Preview overlay" = "Aperçu de l'overlay"
 "Folders where games are installed (read from your Steam setup)." = "Dossiers où les jeux sont installés (lus depuis votre installation Steam)."
 "No library folders found" = "Aucun dossier de bibliothèque trouvé"
 "Install location detection looks for an existing Steam install." = "La détection de l'emplacement cherche une installation Steam existante."
@@ -284,7 +276,6 @@
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "Sans lien avec Valve. Steam est une marque de Valve Corporation."
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "Polices : Inter (OFL). Icônes : Phosphor (MIT). Définitions du protocole : SteamTracking/Protobufs."
 "Data folder: {path}" = "Dossier des données : {path}"
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, quick chat and notes. It's a separate always-on-top window that never touches the game's process, so it's safe with anti-cheat. It shows over windowed and borderless games; exclusive fullscreen hides it." = "Pendant qu'un jeu lancé depuis Ludoxide tourne, appuyez sur Maj+Tab pour ouvrir l'overlay : amis, discussion rapide et notes. C'est une fenêtre séparée toujours au premier plan qui ne touche jamais au processus du jeu, donc sans risque avec les anti-triche. Elle s'affiche au-dessus des jeux en fenêtre et sans bordure ; le plein écran exclusif la masque."
 "Close to tray" = "Réduire dans la barre des tâches"
 "Keep Ludoxide running in the system tray when you close the window." = "Garder Ludoxide dans la zone de notification à la fermeture de la fenêtre."
 "Start with the friends list open" = "Démarrer avec la liste d'amis ouverte"
@@ -540,7 +531,6 @@
 "Controller" = "Manette"
 "Privacy" = "Confidentialité"
 "Customization" = "Personnalisation"
-"Open friends and chat with Shift+Tab while playing." = "Ouvrez amis et discussion avec Maj+Tab pendant le jeu."
 "Which language to download for this game." = "Quelle langue télécharger pour ce jeu."
 "Same as Ludoxide" = "Comme Ludoxide"
 "INSTALLED BUILD" = "BUILD INSTALLÉ"
@@ -921,7 +911,7 @@
 "You're invited to the {game} playtest" = "Vous êtes invité au playtest de {game}"
 "Steam took action on content you reported" = "Steam a pris des mesures concernant le contenu que vous avez signalé"
 
-# --- Sign-in, overlay, window ---
+# --- Sign-in, window ---
 "Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account." = "Client non officiel, sans lien avec Valve. L'utiliser peut enfreindre l'accord de Steam, qui pourrait restreindre votre compte."
 "Signing in as {name}" = "Connexion en tant que {name}"
 "Who's playing?" = "Qui joue ?"
@@ -930,17 +920,9 @@
 "Sign in with account name" = "Se connecter avec le nom du compte"
 "Help, I can't sign in" = "Aide, je n'arrive pas à me connecter"
 "Use the Steam Mobile App to sign in with a QR code" = "Utilisez l'application mobile Steam pour vous connecter avec un QR code"
-"{h} h {m} min this session" = "{h} h {m} min pendant cette session"
 "Achievements" = "Succès"
-"Close (Shift+Tab)" = "Fermer (Maj+Tab)"
 "Power" = "Alimentation"
 "Sleep" = "Mettre en veille"
-"Restart the PC" = "Redémarrer le PC"
-"Shut down the PC" = "Éteindre le PC"
-"Press again to confirm" = "Appuyez encore pour confirmer"
-"Save your game first: all of these close it, except Sleep." = "Sauvegardez d'abord votre partie : tout ceci ferme le jeu, sauf la mise en veille."
-"Shift+Tab or Esc to return to the game" = "Maj+Tab ou Échap pour revenir au jeu"
-"Esc to close" = "Échap pour fermer"
 "No friends match." = "Aucun ami ne correspond."
 "Invite to play" = "Inviter à jouer"
 "Play {game} with me! steam://run/{id}" = "Joue à {game} avec moi ! steam://run/{id}"
@@ -1177,19 +1159,7 @@
 "Remote Play Together" = "Remote Play Together"
 "Remote Play on TV" = "Remote Play sur TV"
 
-# --- Overlay: game overview, achievements, pinning ---
-"Game overview" = "Aperçu du jeu"
-"Overview" = "Aperçu"
-"{h} h" = "{h} h"
-"Unpin: hide this window when the overlay closes" = "Détacher : masquer cette fenêtre à la fermeture de l'overlay"
-"Pin: keep this window over the game" = "Épingler : garder cette fenêtre au-dessus du jeu"
-"Opacity over the game" = "Opacité au-dessus du jeu"
-"THIS SESSION" = "CETTE SESSION"
-"PLAYED IN TOTAL" = "TEMPS DE JEU TOTAL"
-"LAST TWO WEEKS" = "DEUX DERNIÈRES SEMAINES"
-"ACHIEVEMENTS" = "SUCCÈS"
-"{done} of {all}" = "{done} sur {all}"
-"View achievements" = "Voir les succès"
+# --- Achievements ---
 "This game has no achievements." = "Ce jeu n'a pas de succès."
 "Loading achievements…" = "Chargement des succès…"
 "Couldn't load achievements: {error}" = "Impossible de charger les succès : {error}"
@@ -1218,7 +1188,6 @@
 "This video can't be played" = "Cette vidéo ne peut pas être lue"
 
 # --- Community pages: hub, guides, discussions, Workshop items, achievements ---
-"The store isn't available." = "Le magasin n'est pas disponible."
 "Newer" = "Plus récents"
 "Older" = "Plus anciens"
 "No achievements" = "Aucun succès"
@@ -2402,7 +2371,6 @@
 "{name} has added {game} to their wishlist." = "{name} a ajouté {game} à sa liste de souhaits."
 "General Discussions" = "Discussions générales"
 
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game." = "Pendant qu'un jeu lancé depuis Ludoxide tourne, appuyez sur Maj+Tab pour ouvrir l'interface : amis, discussion, succès, guides, notes et plus. Dans la plupart des jeux Windows (Direct3D 11), elle est dessinée dans le jeu, donc elle fonctionne aussi en plein écran exclusif. Les autres jeux l'ont dans une fenêtre au-dessus du jeu."
 "Press F12 in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile." = "Appuyez sur F12 dans un jeu pour faire une capture. Elle est enregistrée dans le dossier de captures de Steam, d'où Steam peut l'envoyer sur votre profil."
 "Top left" = "En haut à gauche"
 "Bottom left" = "En bas à gauche"
@@ -2816,8 +2784,6 @@
 "How fast the selection moves while you hold a direction." = "La vitesse de déplacement de la sélection quand vous maintenez une direction."
 "Stick sensitivity" = "Sensibilité du stick"
 "How little you need to push the stick to move the selection." = "La faible poussée du stick qui suffit à déplacer la sélection."
-"Show the overlay in games" = "Afficher l'overlay dans les jeux"
-"Open it in a game with Shift+Tab or the Guide button. A change applies to the next game you start." = "Ouvrez-le en jeu avec Maj+Tab ou le bouton Guide. Le changement s'applique au prochain jeu lancé."
 "Select again to sign out" = "Sélectionnez à nouveau pour vous déconnecter"
 
 "{n} gems" = "{n} gemmes"
@@ -3237,13 +3203,8 @@
 "This wishlist is empty, or only its owner can see it." = "Cette liste de souhaits est vide, ou seul son propriétaire peut la voir."
 "Couldn't sign in to Steam Community to read this inventory. Try again in a moment." = "Impossible de se connecter à la Communauté Steam pour lire cet inventaire. Réessayez dans un instant."
 "Steam is limiting inventory requests. Try again in a minute." = "Steam limite les requêtes d'inventaire. Réessayez dans une minute."
-"Open it in a game with {key}." = "Ouvrez-le en jeu avec {key}."
-"Open the overlay" = "Ouvrir l'overlay"
-"Press the keys…" = "Appuyez sur les touches…"
 "Press your screenshot key in a game to take one." = "Appuyez sur votre touche de capture dans un jeu pour en prendre une."
 "View all" = "Tout voir"
-"While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. It's a window over the game." = "Pendant qu'un jeu lancé depuis Ludoxide est ouvert, appuyez sur le raccourci pour ouvrir l'overlay : amis, chat, succès, guides, notes et plus. C'est une fenêtre par-dessus le jeu."
-"Shift+Tab is Steam's; pick another if the game uses it." = "Maj+Tab est celui de Steam ; choisissez-en un autre si le jeu l'utilise."
 
 "1 hour" = "1 heure"
 "2 hours" = "2 heures"
@@ -3265,7 +3226,6 @@
 "Ludoxide closed unexpectedly" = "Ludoxide s'est fermé de façon inattendue"
 "Steps to reproduce or extra context…" = "Étapes pour reproduire ou contexte supplémentaire…"
 "What happened? (optional)" = "Que s'est-il passé ? (facultatif)"
-
 
 "{name}: {n} unread" = "{name} : {n} non lus"
 

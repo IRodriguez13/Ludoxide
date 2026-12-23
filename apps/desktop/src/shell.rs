@@ -1246,7 +1246,6 @@ fn status_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme) {
             ui.add_space(16.0);
             let name = app.state.app_name(id).unwrap_or("").to_string();
             ui.label(w::text(format!("{}  {}", icons::CONTROLLER, t!("Playing {game}", game = name)), 12.5, t.in_game));
-            ui.label(w::text(t!("· Shift+Tab opens the overlay"), sz(&t, 12.5), t.text_faint));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let online = app.state.friend_list().iter().filter(|p| p.state != PersonaState::Offline).count();

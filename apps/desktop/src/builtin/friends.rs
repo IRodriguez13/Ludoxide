@@ -8,7 +8,7 @@
 
 use crate::builtin::chat;
 use crate::friends_window::{Conversations, Pane};
-use client::{Command, State};
+use client::{Command};
 use egui::{Align, Key, Layout, Margin, Rect, RichText, Sense, Ui, pos2, vec2};
 use extensions::{Action, Ctx, Extension, Manifest, PageSpec};
 use i18n::t;
@@ -331,15 +331,6 @@ impl Sender for CtxSender<'_, '_> {
     fn send(&self, cmd: Command) {
         self.0.send(cmd);
     }
-}
-
-/// A one-to-one chat: its messages and the message box, `height` tall. The
-/// overlay shows it too. Returns what the app should do (join a game, open
-/// a page).
-pub fn chat_body(ui: &mut Ui, t: &Theme, state: &State, client: &impl Sender, friend: SteamId, input: &mut String, height: f32) -> Vec<Action> {
-    let msgs: Vec<chat::Msg> = state.chats.get(&friend).map(|c| c.iter().map(chat::Msg::friend).collect()).unwrap_or_default();
-    let env = chat::Env { state, client, steam_root: None, language: i18n::language().steam_name().to_string() };
-    chat::conversation(ui, t, &env, client::ChatTarget::Friend(friend), &msgs, input, height, None, false)
 }
 
 impl Friends {
@@ -777,13 +768,14 @@ pub(crate) fn fit(ui: &Ui, text: String, font: egui::FontId, color: egui::Color3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use client::State;
 
     struct NoSend;
     impl Sender for NoSend {
         fn send(&self, _: Command) {}
     }
 
-    /// The chat inside a resizable window (like the overlay's) must keep the
+    /// The chat inside a resizable window must keep the
     /// window's size; it used to grow a little every frame.
     #[test]
     fn chat_keeps_window_size() {
@@ -810,7 +802,9 @@ mod tests {
                         ui.horizontal(|ui| ui.label("status"));
                         ui.add_space(6.0);
                         let h = ui.available_height();
-                        let _ = chat_body(ui, &t, &state, &NoSend, friend, &mut input, h);
+                        let msgs: Vec<chat::Msg> = state.chats[&friend].iter().map(chat::Msg::friend).collect();
+                        let env = chat::Env { state: &state, client: &NoSend, steam_root: None, language: "english".into() };
+                        let _ = chat::conversation(ui, &t, &env, client::ChatTarget::Friend(friend), &msgs, &mut input, h, None, false);
                     });
                 heights.push(r.map(|r| r.response.rect.height()).unwrap_or(0.0));
             });

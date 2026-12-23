@@ -6,7 +6,7 @@
 //! a right-click: copy, react, quote, report) and on every link
 //! (open, open in browser, copy); and the message box with slash commands,
 //! an emoticon picker and pictures to send ("+", Ctrl+V or dropping a
-//! file). The Friends & Chat window and the in-game overlay both show it.
+//! file). The Friends & Chat window shows it.
 
 mod cards;
 mod input;
@@ -26,7 +26,7 @@ use model::{ChatMessage, GameInvite, GroupMessage, Reaction, SteamId, art};
 use std::collections::HashSet;
 use ui::{Theme, icons, widgets as w};
 
-/// Sends commands to Steam (the window's `Ctx`, or the overlay's `Client`).
+/// Sends commands to Steam (the window's `Ctx`, or Big Picture's `Client`).
 pub trait Sender {
     fn send(&self, cmd: Command);
 }

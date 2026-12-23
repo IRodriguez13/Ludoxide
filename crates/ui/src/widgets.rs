@@ -1419,7 +1419,7 @@ pub fn avatar(ui: &mut Ui, t: &Theme, url: &str, size: f32, status: Option<Color
 /// Avatars kept for the whole run, in the context that drew them. Their
 /// texture ids must never be recycled for another picture: egui hands out the
 /// id of a dropped texture again, and a game's banner once ended up drawn
-/// inside an avatar. Each context (window, overlay) keeps its own, because a
+/// inside an avatar. Each window keeps its own, because a
 /// texture id only means something in the one that made it.
 fn avatar_texture(ctx: &egui::Context, url: &str, size: f32) -> Option<egui::TextureHandle> {
     let id = Id::unique("sir-avatars");

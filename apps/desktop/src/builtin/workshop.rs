@@ -161,7 +161,7 @@ impl Extension for Workshop {
             crate::builtin::hub::backdrop(ui, app);
             w::centered(ui, 1564.0, t.spacing.xl, |ui| {
                 // The game's hub header, with Workshop open (Figma `512:11944`).
-                if let Some(v) = crate::builtin::hub::header(ui, &t, ctx.state, app, crate::builtin::hub::HubTab::Workshop, false) {
+                if let Some(v) = crate::builtin::hub::header(ui, &t, ctx.state, app, crate::builtin::hub::HubTab::Workshop) {
                     let (page, arg) = v.to_page();
                     ctx.navigate(&page, arg);
                 }

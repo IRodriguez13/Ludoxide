@@ -313,9 +313,6 @@ impl Library {
         section(ui, t, t!("Launch options"), t!("Extra arguments added when the game starts."), |ui| {
             ui.add(egui::TextEdit::singleline(&mut s.args).hint_text("-novid -fullscreen").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0))).with_edit_menu();
         });
-        section(ui, t, t!("In-game overlay"), t!("Open friends and chat with Shift+Tab while playing."), |ui| {
-            w::toggle(ui, t, &mut s.overlay_on);
-        });
         let langs: Vec<String> = {
             let mut v: Vec<String> = owned.map(|o| o.depots.iter().map(|d| d.language.clone()).filter(|l| !l.is_empty()).collect()).unwrap_or_default();
             v.sort();

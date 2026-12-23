@@ -32,7 +32,7 @@ pub(super) fn show(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, app: A
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.add_space(6.0);
-            ui.label(w::text_bold(&name, if io.overlay { 18.0 } else { 24.0 }, t.text));
+            ui.label(w::text_bold(&name, 24.0, t.text));
             ui.label(w::text(t!("Achievements"), 13.5, t.text_dim));
         });
     });
@@ -100,14 +100,7 @@ pub(super) fn show(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, app: A
             }
         });
         if let Some(f) = pick {
-            if io.overlay {
-                // Stay in this window: swap the view in place.
-                if let Some(last) = hv.stack.last_mut() {
-                    *last = View::Achievements { app, friend: f };
-                }
-            } else {
-                io.go(View::Achievements { app, friend: f });
-            }
+            io.go(View::Achievements { app, friend: f });
         }
         ui.add_space(12.0);
         w::segmented(ui, t, &mut hv.ach_filter, &[(0, &t!("All")), (1, &t!("Unlocked")), (2, &t!("Locked"))]);

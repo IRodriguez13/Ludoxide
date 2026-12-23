@@ -3,9 +3,8 @@
 //! discussions and achievements (yours, compared with a friend's).
 //!
 //! Data comes from `client::hub` (Steam's services, plus community pages
-//! where there's no service). The same [`HubView`] draws them as pages in
-//! the main window and inside windows of the Shift+Tab overlay, so nothing
-//! here opens a browser except links to other websites.
+//! where there's no service). [`HubView`] draws them as pages in the
+//! main window; nothing here opens a browser except links to other websites.
 
 mod achievements;
 mod compose;
@@ -186,32 +185,6 @@ impl View {
         }
     }
 
-    /// Short name for a back button or window title.
-    pub fn title(&self, state: &State) -> String {
-        let game = |a: &AppId| state.app_name(*a).unwrap_or_default().to_string();
-        match self {
-            View::Hub { app, tab: HubTab::All } => format!("{} · {}", game(app), t!("Community hub")),
-            View::Hub { app, tab } => format!("{} · {}", game(app), tab.label()),
-            View::Item(id) => match state.hub.items.get(id) {
-                Some(Ok(i)) => i.entry.title.clone(),
-                _ => t!("Workshop").to_string(),
-            },
-            View::Guides(app) => format!("{} · {}", game(app), t!("Guides")),
-            View::Forum { app, .. } => format!("{} · {}", game(app), t!("Discussions")),
-            View::Thread(_) => t!("Discussions").to_string(),
-            View::Achievements { app, .. } => format!("{} · {}", game(app), t!("Achievements")),
-            View::UserFiles { user, kind } => format!("{} · {}", state.persona(*user).name, files::kind_title(*kind)),
-            View::Group(key) => match state.hub.groups.get(key) {
-                Some(Ok(g)) => g.name.clone(),
-                _ => t!("Group").to_string(),
-            },
-            View::GroupForum { group, .. } => match state.hub.groups.get(group) {
-                Some(Ok(g)) => format!("{} · {}", g.name, t!("Discussions")),
-                _ => t!("Discussions").to_string(),
-            },
-            View::Page(p, _) => p.clone(),
-        }
-    }
 }
 
 /// Where a Steam link goes in the app. `None` = not a page we draw (it then
@@ -323,13 +296,11 @@ pub struct Io<'a> {
     pub cmds: Vec<Command>,
     pub actions: Vec<Action>,
     pub open: Vec<View>,
-    /// Drawn inside an overlay window (narrower, no app navigation).
-    pub overlay: bool,
 }
 
 impl<'a> Io<'a> {
-    pub fn new(state: &'a State, local: &'a local::LocalState, overlay: bool) -> Self {
-        Self { state, local, cmds: Vec::new(), actions: Vec::new(), open: Vec::new(), overlay }
+    pub fn new(state: &'a State, local: &'a local::LocalState) -> Self {
+        Self { state, local, cmds: Vec::new(), actions: Vec::new(), open: Vec::new() }
     }
     fn send(&mut self, c: Command) {
         self.cmds.push(c);
@@ -360,8 +331,7 @@ impl Default for ListState {
     }
 }
 
-/// Draws community views and remembers their per-page state. The main
-/// window has one; the overlay has its own with a back button.
+/// Draws community views and remembers their per-page state.
 #[derive(Default)]
 pub struct HubView {
     /// Open views; the last one shows.
@@ -495,24 +465,15 @@ impl HubView {
             w::empty(ui, t, icons::USERS, t!("Community"), t!("Open a game's community hub from its library page."));
             return;
         };
-        if io.overlay && self.stack.len() > 1 {
-            let back = self.stack[self.stack.len() - 2].title(io.state);
-            ui.horizontal(|ui| {
-                if w::button(ui, t, Some(icons::BACK), &back, w::Kind::Ghost, w::Size::Sm).clicked() {
-                    self.stack.pop();
-                }
-            });
-            ui.add_space(2.0);
-        }
         let salt = format!("hub-scroll-{view:?}");
         egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
-            let pad = if io.overlay { 4.0 } else { 24.0 };
+            let pad = 24.0;
             match &view {
                 View::Hub { app, tab } => {
                     backdrop(ui, *app);
                     w::centered(ui, 1564.0, pad, |ui| {
                         self.hub_header(ui, t, io, *app, *tab);
-                        if *tab == HubTab::All && !io.overlay {
+                        if *tab == HubTab::All {
                             self.store_card(ui, t, io, *app);
                         }
                         files::hub_tab(self, ui, t, io, *app, *tab)
@@ -576,7 +537,7 @@ impl HubView {
     /// The hub's header card (Figma `495:6863`), shared by the hub, guides
     /// and discussions.
     fn hub_header(&mut self, ui: &mut Ui, t: &Theme, io: &mut Io, app: AppId, active: HubTab) {
-        if let Some(v) = header(ui, t, io.state, app, active, io.overlay) {
+        if let Some(v) = header(ui, t, io.state, app, active) {
             io.go(v);
         }
     }
@@ -637,16 +598,15 @@ pub fn backdrop(ui: &Ui, app: AppId) {
 
 /// A game hub's header card (Figma `495:6863`): the game's name, View
 /// stats and Store page, and the hub's tabs. Returns the page to open.
-pub fn header(ui: &mut Ui, t: &Theme, state: &State, app: AppId, active: HubTab, overlay: bool) -> Option<View> {
+pub fn header(ui: &mut Ui, t: &Theme, state: &State, app: AppId, active: HubTab) -> Option<View> {
     let name = state.app_name(app).map(String::from).unwrap_or_default();
     let mut go = None;
-    ui.add_space(if overlay { t.spacing.sm } else { t.spacing.xl + t.spacing.lg });
-    let size = if overlay { w::Size::Sm } else { w::Size::Md };
+    ui.add_space(t.spacing.xl + t.spacing.lg);
+    let size = w::Size::Md;
     w::filter_bar(t).inner_margin(egui::Margin::symmetric(t.spacing.xl as i8, t.spacing.lg as i8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            let title = if overlay { w::heading_s(t, &name, t.text) } else { w::heading_l(t, &name, t.text) };
-            ui.add(egui::Label::new(title).truncate());
+            ui.add(egui::Label::new(w::heading_l(t, &name, t.text)).truncate());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = t.spacing.sm + 2.0;
                 if w::button(ui, t, None, t!("Store page"), w::Kind::Secondary, size).clicked() {
@@ -923,7 +883,7 @@ impl Extension for Hub {
     fn page(&mut self, _page: &str, ui: &mut Ui, ctx: &mut Ctx) {
         let t = ctx.theme.clone();
         let (cmds, actions, open) = {
-            let mut io = Io::new(ctx.state, ctx.local, false);
+            let mut io = Io::new(ctx.state, ctx.local);
             self.view.show(ui, &t, &mut io);
             (io.cmds, io.actions, io.open)
         };
@@ -1037,7 +997,7 @@ mod tests {
         let mut hv = HubView::default();
         let state = client::State::default();
         let local_state = local::LocalState::default();
-        let mut io = Io::new(&state, &local_state, false);
+        let mut io = Io::new(&state, &local_state);
         hv.follow(&mut io, rich::Click::Link("image:file://attacker/share/a.png".into()));
         assert_eq!(hv.lightbox, None);
         hv.follow(&mut io, rich::Click::Image("file://attacker/share/a.png".into()));

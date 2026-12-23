@@ -19,7 +19,6 @@ Steam's website" still works; it just isn't native yet.
 | Inventory and Market | 0.75 | Buying and placing buy orders open Steam's website. Gems, booster packs and pending gifts are in the app but haven't been tried on a real account |
 | Steam Cloud | 1 | |
 | Games | 0.75 | Every game runs in the official Steam client. Windows-only games can't be installed from Ludoxide yet |
-| Shift+Tab overlay | 0.25 | Steam's own works in every game. Ludoxide's is a window over the game, and its shortcut doesn't work on Linux yet |
 | Notifications and tray | 1 | |
 | Settings, languages, updates | 0.75 | No Linux package yet; updates are announced, not installed |
 | Big Picture | 0.75 | Has Home, Library, Store, Downloads and Friends. Community, profiles, inventory and the Market, the Points Shop, screenshots and broadcasts are only in the normal window (Workshop, community and profile links open as read-only pages). Buying, trade offers, voice and some settings move to the normal window too |
@@ -189,20 +188,9 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | | |
 | --- | --- |
 | Start, follow and stop a game through the official Steam client | Done |
-| Achievements, stats, friends, multiplayer, Workshop and anti-cheat in games | Steam's own |
-| Install Windows-only games, which Steam runs with Proton | Not yet: install them in Steam |
-
-## Shift+Tab overlay
-
-| | |
-| --- | --- |
-| Opens over the running game with Shift+Tab, only while the game's window is in front | Not on Linux yet: it can't tell which window is in front |
-| Power window: close the game, exit Ludoxide (the game first, then its Steam Cloud upload), sleep, restart or shut down the PC | Done |
-| Game overview, achievements, friends, chat, notes, guides, discussions, hub, store page | Done, in floating windows |
-| Pin windows over the game with adjustable opacity | Done |
-| Steam's own overlay | Works in every game, since Steam runs them |
+| Achievements, stats, friends, multiplayer, Workshop, anti-cheat and the Shift+Tab overlay in games | Steam's own |
 | Game invites in chat show as cards with a Join button (Steam's `[gameinvite]` markup). Friend menus offer "Invite to play" while you're in a game, sent as a `steam://run` link | Done |
-| In-game web browser | Not yet |
+| Install Windows-only games, which Steam runs with Proton | Not yet: install them in Steam |
 
 ## Notifications and tray
 
@@ -241,4 +229,4 @@ Details: [steam-compatibility.md](steam-compatibility.md).
 | Friends and chat | Done: **Search friends** (on-screen keyboard or a real one), a page per friend (join their game, invite to yours, profile), group chats with their rooms, and a full-screen chat for a controller, keyboard or mouse. Pick a message to reply with a quote, react, copy it, show a spoiler, load a picture or video from another site, open a picture large (Back closes it), play a video, open a link (its whole address shown first), open it in the browser or copy it, join a game or report it. Emoticons, stickers, chat effects, link cards and slash commands work, and you can send a screenshot or your trade link, or paste a picture with Ctrl+V or drop one on the window (shown before it's sent). Store, Workshop, community and profile links open inside Big Picture (their pages are read with up and down; their buttons need a mouse). Trade offers, voice rooms, inviting people and managing a group stay in the normal window |
 | Plugins | Done: a Plugins tab with the plugin pages made for Big Picture, every widget drawn for a controller (a slider moves with left and right, a text field opens the on-screen keyboard), and plugin buttons on game and friend pages |
 | Screensaver: a bouncing logo, or a slideshow of your recent games and screenshots | Done in Big Picture: which one, after how long, and which logo are in its settings. The logo can be pictures of your own, up to 30: another one comes at every edge (choosing them needs a mouse). The sun beside your name shows it right away. The slideshow leaves out hidden games, spoiler screenshots and what your content settings hide from the store. |
-| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on); notifications; controller (swap A and B, repeat speed, stick sensitivity); in-game overlay; theme; status, account picker, close to tray and sign out. The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |
+| Settings | Done for what you'd change from the couch: interface size, start in Big Picture, screensaver, language; downloads (auto-updates, region, speed limit, schedule, connections); library (what it opens on); notifications; controller (swap A and B, repeat speed, stick sensitivity); theme; status, account picker, close to tray and sign out. The rest stays in the normal window because it needs typing, a file dialog or a browser: profile and privacy, security, family, wallet and purchases, Store content filters, library folders, custom colors, voice (microphone and speakers), plugins |

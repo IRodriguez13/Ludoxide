@@ -238,7 +238,7 @@ pub(super) fn thread(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, url:
     let req = || Request::Thread { url: url.to_string(), page, language: lang.clone() };
     let have = io.state.hub.threads.contains_key(&key);
     hv.ask(io, key.clone(), have, req);
-    ui.add_space(if io.overlay { t.spacing.sm } else { t.spacing.xl + t.spacing.lg });
+    ui.add_space(t.spacing.xl + t.spacing.lg);
     let data = match io.state.hub.threads.get(&key) {
         None => return w::loading(ui, t, &t!("Loading…")),
         Some(Err(e)) => {
@@ -259,7 +259,7 @@ pub(super) fn thread(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, url:
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = t.spacing.xs;
         let crumb = |ui: &mut Ui, label: &str| ui.add(egui::Label::new(w::body_s(t, label, t.accent)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-        if !io.overlay && crumb(ui, &t!("Discussions")) {
+        if crumb(ui, &t!("Discussions")) {
             go = Some(View::Page(crate::builtin::community_home::PAGE.into(), Some("discussions".into())));
         }
         if let Some(app) = app {
@@ -323,7 +323,7 @@ pub(super) fn thread(hv: &mut HubView, ui: &mut Ui, t: &Theme, io: &mut Io, url:
             reply_box(hv, ui, t, io, url, target, last);
         }
     };
-    if forums.is_empty() || io.overlay {
+    if forums.is_empty() {
         body(ui, hv, io);
     } else {
         let mut picked = None;

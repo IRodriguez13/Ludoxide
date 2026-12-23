@@ -43,7 +43,6 @@ base64 = "0.22"
 directories = "6"
 rhai = { version = "1.27", features = ["sync", "no_module"] }
 qrcode = { version = "0.14", default-features = false }
-global-hotkey = "0.9"
 toml = "1"
 sys-locale = "0.3"
 # ksni: the tray over D-Bus on Linux, without GTK and its event loop.

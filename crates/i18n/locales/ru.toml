@@ -76,7 +76,6 @@
 "Sign out" = "Выйти"
 "Downloads" = "Загрузки"
 "Nothing in the queue" = "Очередь пуста"
-"· Shift+Tab opens the overlay" = "· Shift+Tab — оверлей"
 "Friends & Chat" = "Друзья и чат"
 "{n} online" = "в сети: {n}"
 "Playing {game}" = "Играет в {game}"
@@ -89,15 +88,11 @@
 "Copy SteamID" = "Скопировать SteamID"
 "Close" = "Закрыть"
 
-# --- Overlay ---
-"{n} min this session" = "{n} мин за эту сессию"
-"Overlay preview" = "Предпросмотр оверлея"
-"Shift+Tab or Esc to close" = "Shift+Tab или Esc — закрыть"
+# --- Notes ---
 "No friends online" = "Нет друзей в сети"
 "Quick chat" = "Быстрый чат"
 "Pick a friend to message them without leaving the game." = "Выберите друга, чтобы написать ему, не выходя из игры."
 "Notes" = "Заметки"
-"Jot things down while you play. Kept until you close the app." = "Записывайте мысли во время игры. Хранятся, пока открыто приложение."
 
 # --- Community / chat ---
 "SteamID copied" = "SteamID скопирован"
@@ -257,7 +252,6 @@
 # --- Settings ---
 "Account" = "Аккаунт"
 "Appearance" = "Внешний вид"
-"In-game overlay" = "Внутриигровой оверлей"
 "Library folders" = "Папки библиотеки"
 "About" = "О программе"
 "Language" = "Язык"
@@ -273,8 +267,6 @@
 "Accent color" = "Акцентный цвет"
 "Corner roundness" = "Скругление углов"
 "Interface scale" = "Масштаб интерфейса"
-"Shift+Tab" = "Shift+Tab"
-"Preview overlay" = "Показать оверлей"
 "Folders where games are installed (read from your Steam setup)." = "Папки, куда устанавливаются игры (берутся из настроек Steam)."
 "No library folders found" = "Папки библиотеки не найдены"
 "Install location detection looks for an existing Steam install." = "Поиск папок опирается на установленный Steam."
@@ -284,7 +276,6 @@
 "Not affiliated with Valve. Steam is a trademark of Valve Corporation." = "Не связано с Valve. Steam — товарный знак Valve Corporation."
 "Fonts: Inter (OFL). Icons: Phosphor (MIT). Protocol definitions: SteamTracking/Protobufs." = "Шрифты: Inter (OFL). Иконки: Phosphor (MIT). Описания протокола: SteamTracking/Protobufs."
 "Data folder: {path}" = "Папка данных: {path}"
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, quick chat and notes. It's a separate always-on-top window that never touches the game's process, so it's safe with anti-cheat. It shows over windowed and borderless games; exclusive fullscreen hides it." = "Пока запущена игра, открытая через Ludoxide, нажмите Shift+Tab: друзья, быстрый чат и заметки. Это отдельное окно поверх всех, оно не вмешивается в процесс игры и безопасно для античитов. Работает в оконном и полноэкранном режиме без рамки; в эксклюзивном полноэкранном режиме не видно."
 "Close to tray" = "Сворачивать в трей при закрытии"
 "Keep Ludoxide running in the system tray when you close the window." = "Оставлять Ludoxide в трее после закрытия окна."
 "Start with the friends list open" = "Открывать список друзей при запуске"
@@ -540,7 +531,6 @@
 "Controller" = "Контроллер"
 "Privacy" = "Конфиденциальность"
 "Customization" = "Оформление"
-"Open friends and chat with Shift+Tab while playing." = "Открывайте друзей и чат по Shift+Tab во время игры."
 "Which language to download for this game." = "Какой язык загружать для этой игры."
 "Same as Ludoxide" = "Как в Ludoxide"
 "INSTALLED BUILD" = "УСТАНОВЛЕННАЯ СБОРКА"
@@ -921,7 +911,7 @@
 "You're invited to the {game} playtest" = "Вас пригласили в плейтест {game}"
 "Steam took action on content you reported" = "Steam принял меры по вашей жалобе"
 
-# --- Sign-in, overlay, window ---
+# --- Sign-in, window ---
 "Unofficial client, not affiliated with Valve. Using it may break Steam's agreement, and Steam could restrict your account." = "Неофициальный клиент, не связан с Valve. Его использование может нарушать соглашение Steam, и Steam может ограничить ваш аккаунт."
 "Signing in as {name}" = "Входим как {name}"
 "Who's playing?" = "Кто играет?"
@@ -930,17 +920,9 @@
 "Sign in with account name" = "Войти по имени аккаунта"
 "Help, I can't sign in" = "Не получается войти"
 "Use the Steam Mobile App to sign in with a QR code" = "Отсканируйте код в мобильном приложении Steam, чтобы войти"
-"{h} h {m} min this session" = "{h} ч {m} мин за этот сеанс"
 "Achievements" = "Достижения"
-"Close (Shift+Tab)" = "Закрыть (Shift+Tab)"
 "Power" = "Питание"
 "Sleep" = "Спящий режим"
-"Restart the PC" = "Перезагрузить ПК"
-"Shut down the PC" = "Выключить ПК"
-"Press again to confirm" = "Нажмите ещё раз для подтверждения"
-"Save your game first: all of these close it, except Sleep." = "Сначала сохраните игру: всё это закроет её, кроме спящего режима."
-"Shift+Tab or Esc to return to the game" = "Shift+Tab или Esc — вернуться в игру"
-"Esc to close" = "Esc — закрыть"
 "No friends match." = "Друзья не найдены."
 "Invite to play" = "Пригласить в игру"
 "Play {game} with me! steam://run/{id}" = "Сыграем в {game}? steam://run/{id}"
@@ -1177,19 +1159,7 @@
 "Remote Play Together" = "Remote Play Together"
 "Remote Play on TV" = "Remote Play на ТВ"
 
-# --- Overlay: game overview, achievements, pinning ---
-"Game overview" = "Обзор игры"
-"Overview" = "Обзор"
-"{h} h" = "{h} ч"
-"Unpin: hide this window when the overlay closes" = "Открепить: скрывать окно, когда оверлей закрыт"
-"Pin: keep this window over the game" = "Закрепить: оставить окно поверх игры"
-"Opacity over the game" = "Прозрачность поверх игры"
-"THIS SESSION" = "ЭТОТ СЕАНС"
-"PLAYED IN TOTAL" = "ВСЕГО В ИГРЕ"
-"LAST TWO WEEKS" = "ЗА ДВЕ НЕДЕЛИ"
-"ACHIEVEMENTS" = "ДОСТИЖЕНИЯ"
-"{done} of {all}" = "{done} из {all}"
-"View achievements" = "Показать достижения"
+# --- Achievements ---
 "This game has no achievements." = "В этой игре нет достижений."
 "Loading achievements…" = "Загрузка достижений…"
 "Couldn't load achievements: {error}" = "Не удалось загрузить достижения: {error}"
@@ -1218,7 +1188,6 @@
 "This video can't be played" = "Не удаётся воспроизвести видео"
 
 # --- Community pages: hub, guides, discussions, Workshop items, achievements ---
-"The store isn't available." = "Магазин недоступен."
 "Newer" = "Новее"
 "Older" = "Старее"
 "No achievements" = "Нет достижений"
@@ -2402,7 +2371,6 @@
 "{name} has added {game} to their wishlist." = "{name} добавляет {game} в список желаемого."
 "General Discussions" = "Общие обсуждения"
 
-"While a game you started from Ludoxide is running, press Shift+Tab to open the overlay: friends, chat, achievements, guides, notes and more. In most Windows games (Direct3D 11) it's drawn inside the game, so it works in exclusive fullscreen too. Other games get it as a window over the game." = "Пока запущенная из Ludoxide игра работает, нажмите Shift+Tab, чтобы открыть оверлей: друзья, чат, достижения, руководства, заметки и другое. В большинстве игр для Windows (Direct3D 11) он рисуется внутри игры, поэтому работает и в полноэкранном режиме. В остальных играх он открывается окном поверх игры."
 "Press F12 in a game to take a screenshot. It's saved in Steam's screenshot folder, where Steam can upload it to your profile." = "Нажмите F12 в игре, чтобы сделать скриншот. Он сохранится в папку скриншотов Steam, откуда Steam сможет загрузить его в ваш профиль."
 "Top left" = "Слева вверху"
 "Bottom left" = "Слева внизу"
@@ -2816,8 +2784,6 @@
 "How fast the selection moves while you hold a direction." = "Как быстро движется выделение, пока вы удерживаете направление."
 "Stick sensitivity" = "Чувствительность стика"
 "How little you need to push the stick to move the selection." = "Насколько слабо нужно нажать стик, чтобы сдвинуть выделение."
-"Show the overlay in games" = "Показывать оверлей в играх"
-"Open it in a game with Shift+Tab or the Guide button. A change applies to the next game you start." = "Открывается в игре по Shift+Tab или кнопке Guide. Изменение подействует в следующей запущенной игре."
 "Select again to sign out" = "Выберите ещё раз, чтобы выйти"
 
 "{n} gems" = "{n} самоцветов"
@@ -3237,13 +3203,8 @@
 "This wishlist is empty, or only its owner can see it." = "Этот список желаемого пуст или виден только владельцу."
 "Couldn't sign in to Steam Community to read this inventory. Try again in a moment." = "Не удалось войти в сообщество Steam, чтобы открыть этот инвентарь. Попробуйте ещё раз чуть позже."
 "Steam is limiting inventory requests. Try again in a minute." = "Steam ограничивает запросы инвентаря. Попробуйте через минуту."
-"Open it in a game with {key}." = "Откройте его в игре с помощью {key}."
-"Open the overlay" = "Открыть оверлей"
-"Press the keys…" = "Нажмите клавиши…"
 "Press your screenshot key in a game to take one." = "Нажмите в игре клавишу скриншота, чтобы сделать снимок."
 "View all" = "Показать все"
-"While a game you started from Ludoxide is running, press the shortcut to open the overlay: friends, chat, achievements, guides, notes and more. It's a window over the game." = "Пока открыта игра, запущенная из Ludoxide, нажмите сочетание клавиш, чтобы открыть оверлей: друзья, чат, достижения, руководства, заметки и другое. Это окно поверх игры."
-"Shift+Tab is Steam's; pick another if the game uses it." = "Shift+Tab — сочетание Steam; выберите другое, если игра его использует."
 
 "1 hour" = "1 час"
 "2 hours" = "2 часа"
@@ -3265,7 +3226,6 @@
 "Ludoxide closed unexpectedly" = "Ludoxide неожиданно закрылся"
 "Steps to reproduce or extra context…" = "Шаги для воспроизведения или дополнительный контекст…"
 "What happened? (optional)" = "Что произошло? (необязательно)"
-
 
 "{name}: {n} unread" = "{name}: {n} непрочитанных"
 

@@ -46,8 +46,6 @@ struct GameSettings {
     background: u8,
     /// 0 default, 1 force on, 2 force off.
     controller: u8,
-    #[serde(default = "yes")]
-    overlay_on: bool,
     private: bool,
     /// Download language ("" = interface language).
     language: String,
@@ -56,10 +54,6 @@ struct GameSettings {
     workshop_order: Vec<u64>,
     /// Workshop addons toggled off without unsubscribing.
     workshop_disabled: BTreeSet<u64>,
-}
-
-fn yes() -> bool {
-    true
 }
 
 /// Why a game can't be installed on this computer (in the player's
