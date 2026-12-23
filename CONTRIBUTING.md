@@ -11,9 +11,13 @@ Thanks for helping! A few things keep the project easy to work on.
   - `perf:`, `ui:`, `i18n:` (translations), `docs:`, `chore:`, `ci:`, `refactor:`, `test:`
   - Add `!` for breaking changes: `feat!: …`
 - PRs are **squash-merged**, so the title is what ends up in the history.
-- CI must pass: it builds on Windows and runs `cargo test --workspace`.
+- CI must pass: it builds on Linux and runs `cargo test --workspace`. Windows
+  and macOS are off for now (repository variable `CI_WINDOWS_MAC`), so take
+  extra care there: code for one system stays in `crates/plat`, and the shared
+  code never assumes Linux.
 - Work happens on `dev`; `master` is what gets released.
-- Every merge to `master` produces a test build (setup + portable zip) on the
+- With the Windows and macOS CI on, every merge to `master` produces a test
+  build (setup + portable zip) on the
   workflow run's page, so you can try your change before it's released.
 
 ## Releases (maintainers)
