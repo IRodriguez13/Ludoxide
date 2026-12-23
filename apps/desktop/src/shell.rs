@@ -275,7 +275,8 @@ fn top_bar(app: &mut SteamApp, ui: &mut Ui, t: &Theme, actions: &mut Vec<Action>
         crate::offline_ui::badge(app, ui, t);
         if t.layout.search == SearchPlace::TopBar {
             ui.add_space(t.spacing.sm);
-            let room = ui.available_width() - 420.0;
+            // The sections come first: the box shrinks to its icon before they're cut.
+            let room = ui.available_width() - 620.0;
             if room >= 160.0 {
                 global_search(app, ui, t, actions, room.min(300.0), false);
             } else if w::icon_button(ui, t, icons::SEARCH, t!("Search"), false, 0).clicked() {
