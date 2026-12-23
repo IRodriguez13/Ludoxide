@@ -115,7 +115,7 @@ impl Store {
             Ok(d) => d,
             Err(e) => {
                 w::empty(ui, t, icons::WARNING, t!("The store didn't load"), &e);
-                if w::button(ui, t, Some(icons::REFRESH), t!("Try again"), w::Kind::Secondary, w::Size::Md).clicked() {
+                if ui.vertical_centered(|ui| w::button(ui, t, Some(icons::REFRESH), t!("Try again"), w::Kind::Secondary, w::Size::Md).clicked()).inner {
                     self.front = None;
                 }
                 return;

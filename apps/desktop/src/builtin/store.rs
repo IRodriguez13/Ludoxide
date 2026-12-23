@@ -96,6 +96,8 @@ pub struct Store {
     front: Option<Shared<(Vec<Item>, Vec<Section>)>>,
     details: HashMap<AppId, Shared<Details>>,
     browse: HashMap<AppId, Shared<BrowseInfo>>,
+    /// The same, from the batches that load content ratings.
+    browse_seen: Arc<Mutex<HashMap<AppId, BrowseInfo>>>,
     /// People playing each game right now, refreshed every minute.
     players: HashMap<AppId, Players>,
     /// Up and down votes of the last 30 days, per game.
@@ -103,6 +105,7 @@ pub struct Store {
     tags: Option<Shared<HashMap<u32, String>>>,
     /// When the tag names were last asked for (to ask again if that failed).
     tags_asked: Option<std::time::Instant>,
+    tags_tries: u32,
     /// (country, language) the caches were loaded with.
     locale: (String, String),
     /// Content descriptors per app, for the mature content filter.
@@ -198,10 +201,12 @@ impl Store {
             front: None,
             details: HashMap::new(),
             browse: HashMap::new(),
+            browse_seen: Default::default(),
             players: HashMap::new(),
             recent: HashMap::new(),
             tags: None,
             tags_asked: None,
+            tags_tries: 0,
             locale: ("us".into(), "english".into()),
             ratings: Default::default(),
             ratings_pending: Vec::new(),
@@ -263,7 +268,10 @@ impl Store {
             let r = fut.await;
             *out.lock().unwrap() = match r {
                 Ok(v) => Load::Ready(v),
-                Err(e) => Load::Failed(e.to_string()),
+                Err(e) => {
+                    tracing::warn!("store: {e:?}");
+                    Load::Failed(i18n::tr_dyn(&e.to_string()))
+                }
             };
             ctx.request_repaint();
         });
@@ -284,6 +292,9 @@ impl Store {
 
     fn browse_info(&mut self, id: AppId) -> Option<BrowseInfo> {
         if !self.browse.contains_key(&id) {
+            if let Some(b) = self.browse_seen.lock().unwrap().get(&id) {
+                return Some(b.clone());
+            }
             let api = self.api.clone();
             let slot = self.fetch(async move { api.browse(&[id]).await.map(|mut v| v.pop().unwrap_or_default()) });
             self.browse.insert(id, slot);
@@ -351,19 +362,21 @@ impl Store {
     /// Steam's tag names, asked for once; asked again a little later when
     /// the answer failed or came back empty. True once they're here.
     fn tag_names_ready(&mut self) -> bool {
-        const RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+        // 10 seconds, then twice as long each time, up to about 5 minutes.
+        let wait = std::time::Duration::from_secs(10 << self.tags_tries.saturating_sub(1).min(5));
         let state = self.tags.as_ref().map(|s| match &*s.lock().unwrap() {
             Load::Ready(m) if !m.is_empty() => Some(true),
             Load::Loading => None,
             _ => Some(false),
         });
-        let retry = matches!(state, Some(Some(false))) && self.tags_asked.is_none_or(|a| a.elapsed() >= RETRY);
+        let retry = matches!(state, Some(Some(false))) && self.tags_asked.is_none_or(|a| a.elapsed() >= wait);
         if self.tags.is_none() || retry {
             let api = self.api.clone();
             self.tags = Some(self.fetch(async move { api.tag_names().await }));
             self.tags_asked = Some(std::time::Instant::now());
+            self.tags_tries += 1;
         } else if matches!(state, Some(Some(false))) {
-            self.egui.request_repaint_after(RETRY);
+            self.egui.request_repaint_after(wait);
         }
         matches!(state, Some(Some(true)))
     }
@@ -397,6 +410,8 @@ impl Store {
             self.front = None;
             self.details.clear();
             self.browse.clear();
+            // A new one: a batch still on its way is in the old language.
+            self.browse_seen = Default::default();
             // Browse results carry prices too: load them again in the new currency.
             self.query = None;
             self.tags = None;
@@ -425,9 +440,17 @@ impl Store {
         if self.ratings_pending.is_empty() || *self.ratings_busy.lock().unwrap() {
             return;
         }
+        // Asked for again on every frame while the answer was on its way.
+        {
+            let known = self.ratings.lock().unwrap();
+            self.ratings_pending.retain(|id| !known.contains_key(id));
+        }
+        if self.ratings_pending.is_empty() {
+            return;
+        }
         *self.ratings_busy.lock().unwrap() = true;
         let ids: Vec<AppId> = self.ratings_pending.drain(..).take(100).collect();
-        let (api, out, busy, ctx) = (self.api.clone(), self.ratings.clone(), self.ratings_busy.clone(), self.egui.clone());
+        let (api, out, seen, busy, ctx) = (self.api.clone(), self.ratings.clone(), self.browse_seen.clone(), self.ratings_busy.clone(), self.egui.clone());
         self.rt.spawn(async move {
             match api.browse(&ids).await {
                 Ok(items) => {
@@ -435,11 +458,17 @@ impl Store {
                     for id in &ids {
                         m.insert(*id, Vec::new());
                     }
+                    let mut seen = seen.lock().unwrap();
                     for i in items {
-                        m.insert(i.app_id, i.content_descriptors);
+                        m.insert(i.app_id, i.content_descriptors.clone());
+                        seen.insert(i.app_id, i);
                     }
                 }
-                Err(e) => tracing::warn!("content ratings: {e}"),
+                Err(e) => {
+                    tracing::warn!("content ratings: {e}");
+                    // The page asks again every frame: leave Steam alone for a bit.
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                }
             }
             *busy.lock().unwrap() = false;
             ctx.request_repaint();

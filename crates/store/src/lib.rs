@@ -23,12 +23,27 @@ const BASE: &str = "https://store.steampowered.com/api";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("network error: {0}")]
+    #[error("{}", http_reason(.0))]
     Http(#[from] reqwest::Error),
     #[error("app {0} isn't available in the store")]
     NotFound(AppId),
     #[error("This item isn't available")]
     Unavailable,
+}
+
+/// Why a request failed, for people. The details stay in `Debug`.
+fn http_reason(e: &reqwest::Error) -> &'static str {
+    if e.is_timeout() {
+        "Steam took too long to answer. Try again."
+    } else if e.is_connect() {
+        "Couldn't connect to Steam. Check your connection and try again."
+    } else if e.status() == Some(reqwest::StatusCode::TOO_MANY_REQUESTS) {
+        "Steam is busy right now. Try again in a minute."
+    } else if e.is_status() {
+        "Steam is having trouble right now. Try again later."
+    } else {
+        "Steam's answer couldn't be read. Try again."
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -141,6 +156,7 @@ impl StoreClient {
     pub fn new(country: &str, language: &str) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("SteamInRust/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(30))
             .build()
             .expect("http client");
         Self { http, country: country.into(), language: language.into() }
