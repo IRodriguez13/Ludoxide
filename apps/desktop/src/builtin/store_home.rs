@@ -177,13 +177,15 @@ impl Store {
             self.hero_changed += ui.input(|i| i.stable_dt).min(0.5) as f64;
         }
         let mut go = None;
+        let dot_w = t.dense(35.0);
         let elapsed = now - self.hero_changed;
         if elapsed > DWELL {
             go = Some((self.hero + 1) % n);
         }
         if focused {
-            // The page dot fills up over 8 s: 8 frames a second is plenty.
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(125));
+            // Only as often as the page dot filling up moves by a pixel.
+            let steps = (dot_w * ui.ctx().pixels_per_point()).max(1.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(DWELL / steps as f64));
         }
         let _ = resp;
 
@@ -210,7 +212,7 @@ impl Store {
         }
         ui.add_space(t.dense(22.0));
         let fill = (elapsed / DWELL) as f32;
-        if let Some(i) = w::pager(ui, t, n, self.hero, fill, t.dense(35.0)) {
+        if let Some(i) = w::pager(ui, t, n, self.hero, fill, dot_w) {
             go = Some(i);
         }
         if let Some(i) = go {
