@@ -589,9 +589,15 @@ impl Downloads {
         };
         let top = r.top() + 12.0;
         let color = if matches!(row.kind, Kind::Update { .. }) { t.away } else { t.text_dim };
-        p.text(pos2(r.right(), top), Align2::RIGHT_TOP, status, t.typography.body_m.font(), color);
+        let font = t.typography.body_m.font();
+        let status = p.layout_no_wrap(status, font.clone(), color);
+        let eta = eta.map(|e| p.layout_no_wrap(e, font, t.text));
+        // Side by side when both fit, else the status goes a line higher.
+        let fits = eta.as_ref().is_none_or(|e| e.size().x + status.size().x + t.spacing.sm <= r.width());
+        let status_y = if fits { top } else { top - status.size().y };
+        p.galley(pos2(r.right() - status.size().x, status_y), status, color);
         if let Some(eta) = eta {
-            p.text(pos2(r.left(), top), Align2::LEFT_TOP, eta, t.typography.body_m.font(), t.text);
+            p.galley(pos2(r.left(), top), eta, t.text);
         }
         let bar = Rect::from_min_size(pos2(r.left(), top + 30.0), vec2(r.width(), t.height_of(&t.components.progress, 6.0)));
         let mut bu = ui.new_child(UiBuilder::new().max_rect(bar));
