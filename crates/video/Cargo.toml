@@ -27,3 +27,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_KernelStreaming",
     "Win32_Media_Multimedia",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# GStreamer is the system's: loaded when a video plays, never linked.
+libloading = "0.8"

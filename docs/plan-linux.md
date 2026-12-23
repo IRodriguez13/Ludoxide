@@ -42,7 +42,7 @@ Controles con problemas en Linux, encontrados leyendo el código:
 | Control | Hoy en Linux | Trabajo |
 | --- | --- | --- |
 | Icono y menú de la bandeja | **Hecho en X11**, por D-Bus y sin GTK; sin bandeja, la X cierra de verdad | Wayland no deja ocultar ventanas: ahí no hay icono todavía |
-| Tráileres | Sin decodificador | Fase 5; hasta entonces, abrir en el navegador |
+| Tráileres | **Hecho** con el GStreamer del sistema; si falta, dice qué instalar | Retransmisiones en directo: usan lo mismo, sin probar |
 | Chat de voz y pulsar para hablar | Sin audio; la tecla nunca se detecta | Fase 5; hasta entonces, desactivar con explicación |
 | Ratón con mando, clic derecho y Alt+Tab en Big Picture | **Hecho en X11** (XTest), probado sin mando real | En Wayland solo llega a las ventanas de XWayland: `uinput` o portal |
 | Overlay sobre el juego | No sabe qué ventana está delante | EWMH en X11; en Wayland, según el compositor |
@@ -115,8 +115,9 @@ se cierra bien.
 
 ## Fase 5: audio, vídeo y voz
 
-Audio por PipeWire con PulseAudio de reserva, vídeo por GStreamer o FFmpeg con
-VA-API, y pulsar para hablar mediante el portal de atajos globales.
+El vídeo ya va por GStreamer (`crates/video/src/gst.rs`): se carga al reproducir,
+no se enlaza ni se distribuye ningún códec. Falta la voz: audio por PipeWire con
+PulseAudio de reserva, y pulsar para hablar mediante el portal de atajos globales.
 
 **Listo cuando:** un tráiler se ve con sonido y una llamada funciona en X11 y Wayland.
 
@@ -140,7 +141,7 @@ del sistema o una claramente más rápida:
 | Pieza | Decisión |
 | --- | --- |
 | Descompresión zstd | **Sí:** `libzstd` |
-| Audio y vídeo | **Sí:** PipeWire, y GStreamer o FFmpeg, por su API de C |
+| Audio y vídeo | **Sí:** PipeWire, y GStreamer, por su API de C |
 | Asignador | **Hecho:** `mallopt`, tres llamadas |
 | Biblioteca que cargan los juegos | Interfaz C, escrita en Rust, como ahora |
 | Seguimiento de procesos | Llamadas a Linux (`pidfd`, subreaper) desde Rust |

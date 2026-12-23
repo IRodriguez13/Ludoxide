@@ -117,6 +117,12 @@ Requires Rust 1.95 or newer (`rustup update stable`), a C compiler, `cmake` and 
 sudo apt install build-essential pkg-config cmake libudev-dev libssl-dev libdbus-1-dev
 ```
 
+Trailers play with the GStreamer of your system, loaded only when you open one. If they don't play:
+
+```bash
+sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
 ```bash
 git clone -b dev https://github.com/IRodriguez13/Rusteam.git
 cd Rusteam
@@ -142,7 +148,7 @@ make release   # optimized build: target/release/steam-rs
 ### What's missing on Linux
 
 - **Games** — Native games and Proton aren't ready: play through the official Steam client meanwhile.
-- **Sound and video** — Trailers and broadcasts don't play, and voice chat has no sound.
+- **Voice chat** — It has no sound yet.
 - **Wayland** — Built in, but untested; X11 is what's tested.
 
 The plan, step by step: [docs/plan-linux.md](docs/plan-linux.md) (in Spanish).

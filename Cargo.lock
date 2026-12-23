@@ -6595,6 +6595,7 @@ version = "0.24.1"
 dependencies = [
  "egui",
  "i18n",
+ "libloading",
  "reqwest",
  "tokio",
  "tracing",
